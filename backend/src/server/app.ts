@@ -25,6 +25,7 @@ import {
 } from "../users/settings.js";
 import { addEpisodeToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
+import { emptyProgress, getOverallProgress, getProgress } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 export interface AppDependencies {
@@ -199,13 +200,29 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Medien ----------------------------------------------------------
 
-  app.get("/api/media", async () => listMedia(db));
+  /** Bibliothek mit Lernfortschritt pro Serie/Film und pro Episode (im Lernmodus des Nutzers). */
+  app.get("/api/media", async (request) => {
+    const mode = getLearningMode(db, request.userId);
+    const byUnit = getProgress(db, request.userId, mode, "unit");
+    const byMedia = getProgress(db, request.userId, mode, "media");
+    return listMedia(db).map((entry) => ({
+      ...entry,
+      progress: byMedia.get(entry.id) ?? emptyProgress(),
+      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
+    }));
+  });
+
+  app.get("/api/progress", async (request) => {
+    const mode = getLearningMode(db, request.userId);
+    return { mode, ...getOverallProgress(db, request.userId, mode) };
+  });
 
   app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
     const id = toId(request.params.id);
     const unit = id && getMediaUnit(db, id);
     if (!unit) return reply.code(404).send({ error: "Episode nicht gefunden" });
-    return unit;
+    const progress = getProgress(db, request.userId, getLearningMode(db, request.userId), "unit", unit.id).get(unit.id);
+    return { ...unit, progress: progress ?? emptyProgress() };
   });
 
   app.delete<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {

@@ -1,6 +1,18 @@
 export type LearningMode = "form" | "lemma";
 export type ProgressStatus = "new" | "learning" | "known" | "ignored";
 
+/** Lernfortschritt (global: ein gelerntes Wort zählt überall, wo es vorkommt). */
+export interface VocabularyProgress {
+  total: number;
+  known: number;
+  mastered: number;
+  learning: number;
+  ignored: number;
+  new: number;
+  learned: number;
+  percent: number;
+}
+
 export interface MediaUnit {
   id: number;
   mediaId: number;
@@ -11,6 +23,7 @@ export interface MediaUnit {
   subtitleCount: number;
   jellyfinItemId: string | null;
   jellyfinMediaSourceId: string | null;
+  progress?: VocabularyProgress;
 }
 
 export interface Media {
@@ -18,7 +31,8 @@ export interface Media {
   title: string;
   type: string;
   language: string;
-  units: MediaUnit[];
+  progress: VocabularyProgress;
+  units: (MediaUnit & { progress: VocabularyProgress })[];
 }
 
 export interface VocabularyItem {
@@ -219,6 +233,7 @@ export const api = {
     request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
 
   listMedia: () => request<Media[]>("/api/media"),
+  overallProgress: () => request<VocabularyProgress & { mode: LearningMode }>("/api/progress"),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 

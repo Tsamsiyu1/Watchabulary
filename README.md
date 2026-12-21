@@ -45,6 +45,15 @@ Wörter mit dem Status „Lerne ich“ landen im Trainer. In einer Episode nimmt
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
 
+## Dashboard und Lernfortschritt
+
+Die Startseite zeigt alle Serien mit ihren Folgen und alle Filme, jeweils mit Fortschrittsbalken, Prozent und „gelernt / gesamt“. Oben steht der Gesamtstand.
+
+- Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
+- **Gelernt** = „Kenne ich“ oder im Trainer bestanden (Karte in der Wiederholungsphase). **In Arbeit** = im Trainer, aber noch in den Lernschritten. Ignorierte Wörter zählen nicht mit.
+- Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
+- Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
+
 ## Tokenizer
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
@@ -152,7 +161,8 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| `GET` | `/api/media` | Serien/Filme mit Episoden |
+| `GET` | `/api/media` | Serien/Filme mit Episoden und Lernfortschritt (`progress`) |
+| `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
 | `POST` | `/api/import` | Untertitel hochladen (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
 | `GET` | `/api/media-units/:id` | Episode |
 | `DELETE` | `/api/media-units/:id` | Episode löschen |
