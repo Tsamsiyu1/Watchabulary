@@ -1,0 +1,201 @@
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import { existsSync } from "node:fs";
+
+import type { Db } from "../db/index.js";
+import { learningModes, type LearningMode } from "../db/schema.js";
+import { ImportConflictError, importSubtitles } from "../import/import-subtitles.js";
+import type { Dictionary } from "../lib/japanese/dictionary.js";
+import { grammarLabels } from "../lib/japanese/grammar.js";
+import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { deleteMediaUnit, getMediaUnit, listMedia } from "../media/media.js";
+import { ensureDefaultUser, progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
+import { getLearningMode, setLearningMode } from "../users/settings.js";
+import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
+import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
+
+export interface AppDependencies {
+  db: Db;
+  tokenizer: Tokenizer;
+  dictionary: Dictionary | null;
+  /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
+  staticDir?: string;
+  logger?: boolean;
+}
+
+/** Maximale Größe einer Untertiteldatei. */
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+const isMode = (value: unknown): value is LearningMode =>
+  typeof value === "string" && (learningModes as readonly string[]).includes(value);
+
+const isStatus = (value: unknown): value is ProgressStatus =>
+  typeof value === "string" && (progressStatuses as readonly string[]).includes(value);
+
+const toId = (value: string) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const optionalNumber = (value: string | undefined) => {
+  if (value === undefined || value.trim() === "") return null;
+  const number = Number(value);
+  return Number.isInteger(number) ? number : null;
+};
+
+export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
+  const { db, tokenizer, dictionary } = deps;
+  const app = Fastify({ logger: deps.logger ?? false });
+
+  await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
+
+  // Bis zum Login über Jellyfin: ein Standardnutzer für alle Anfragen.
+  const userId = ensureDefaultUser(db);
+
+  app.get("/api/health", async () => ({ ok: true }));
+
+  app.get("/api/grammar-labels", async () => grammarLabels);
+
+  // --- Einstellungen ---------------------------------------------------
+
+  app.get("/api/settings", async () => ({ learningMode: getLearningMode(db, userId) }));
+
+  app.put<{ Body: { learningMode?: string } }>("/api/settings", async (request, reply) => {
+    const mode = request.body?.learningMode;
+    if (!isMode(mode)) {
+      return reply.code(400).send({ error: `learningMode muss ${learningModes.join(" oder ")} sein` });
+    }
+    setLearningMode(db, userId, mode);
+    return { learningMode: mode };
+  });
+
+  // --- Medien ----------------------------------------------------------
+
+  app.get("/api/media", async () => listMedia(db));
+
+  app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
+    const id = toId(request.params.id);
+    const unit = id && getMediaUnit(db, id);
+    if (!unit) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    return unit;
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !deleteMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    return reply.code(204).send();
+  });
+
+  // --- Vokabeln --------------------------------------------------------
+
+  app.get<{
+    Params: { id: string };
+    Querystring: { mode?: string; lang?: string; functionWords?: string };
+  }>("/api/media-units/:id/vocabulary", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+
+    const mode = isMode(request.query.mode) ? request.query.mode : getLearningMode(db, userId);
+    const items = getEpisodeVocabulary(db, id, {
+      mode,
+      userId,
+      language: request.query.lang ?? "ger",
+      includeFunctionWords: request.query.functionWords === "true",
+    });
+    return { mode, items };
+  });
+
+  app.get<{ Params: { id: string; kind: string; itemId: string } }>(
+    "/api/media-units/:id/vocabulary/:kind/:itemId/occurrences",
+    async (request, reply) => {
+      const id = toId(request.params.id);
+      const itemId = toId(request.params.itemId);
+      const { kind } = request.params;
+      if (!id || !itemId || !isMode(kind)) return reply.code(400).send({ error: "Ungültige Anfrage" });
+      return getOccurrences(db, id, kind, itemId);
+    },
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string } }>(
+    "/api/subtitles/:id/context",
+    async (request, reply) => {
+      const id = toId(request.params.id);
+      const before = Math.min(Number(request.query.before ?? 5), 60) * 1000;
+      const after = Math.min(Number(request.query.after ?? 5), 60) * 1000;
+      const context = id && getSubtitleContext(db, id, before, after);
+      if (!context) return reply.code(404).send({ error: "Untertitel nicht gefunden" });
+      return context;
+    },
+  );
+
+  app.put<{ Params: { kind: string; itemId: string }; Body: { status?: string } }>(
+    "/api/progress/:kind/:itemId",
+    async (request, reply) => {
+      const itemId = toId(request.params.itemId);
+      const { kind } = request.params;
+      const status = request.body?.status;
+      if (!itemId || !isMode(kind) || !isStatus(status)) {
+        return reply.code(400).send({ error: `status muss ${progressStatuses.join(", ")} sein` });
+      }
+      setProgress(db, userId, kind, itemId, status);
+      return { kind, id: itemId, status };
+    },
+  );
+
+  // --- Import ----------------------------------------------------------
+
+  app.post("/api/import", async (request, reply) => {
+    const file = await request.file();
+    if (!file) return reply.code(400).send({ error: "Keine Datei hochgeladen" });
+
+    const content = (await file.toBuffer()).toString("utf8");
+    const field = (name: string) => {
+      const value = file.fields[name];
+      return value && !Array.isArray(value) && value.type === "field" ? String(value.value) : undefined;
+    };
+
+    const title = field("title")?.trim();
+    if (!title) return reply.code(400).send({ error: "Titel fehlt" });
+
+    const season = optionalNumber(field("season"));
+    const number = optionalNumber(field("episode"));
+
+    try {
+      const result = await importSubtitles(db, tokenizer, dictionary, {
+        content,
+        media: { title, type: field("type") || "anime" },
+        unit: {
+          type: number === null ? "movie" : "episode",
+          season,
+          number,
+          title: field("unitTitle")?.trim() || null,
+        },
+        replace: field("replace") === "true",
+      });
+      return reply.code(201).send(result);
+    } catch (error) {
+      if (error instanceof ImportConflictError) {
+        return reply.code(409).send({ error: error.message, mediaUnitId: error.mediaUnitId });
+      }
+      throw error;
+    }
+  });
+
+  // --- Frontend --------------------------------------------------------
+
+  if (deps.staticDir && existsSync(deps.staticDir)) {
+    await app.register(fastifyStatic, { root: deps.staticDir });
+    // Single-Page-App: unbekannte Pfade außerhalb von /api liefern index.html
+    app.setNotFoundHandler((request, reply) => {
+      const path = request.url.split("?")[0];
+      // API-Aufrufe und fehlende Dateien (z. B. alte Assets) bekommen ein echtes 404
+      if (path.startsWith("/api/") || /\.[a-z0-9]+$/i.test(path)) {
+        return reply.code(404).send({ error: "Nicht gefunden" });
+      }
+      return reply.sendFile("index.html");
+    });
+  }
+
+  return app;
+}

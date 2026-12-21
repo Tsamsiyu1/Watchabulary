@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { ref, watch } from "vue";
+
+import {
+  api,
+  formatTime,
+  type ContextLine,
+  type Occurrence,
+  type ProgressStatus,
+  type VocabularyItem,
+} from "../api/client";
+import FuriganaText from "./FuriganaText.vue";
+
+const props = defineProps<{ unitId: number; item: VocabularyItem }>();
+defineEmits<{ close: []; status: [ProgressStatus] }>();
+
+const occurrences = ref<Occurrence[]>([]);
+const context = ref<Record<number, ContextLine[]>>({});
+
+watch(
+  () => [props.item.kind, props.item.id],
+  async () => {
+    context.value = {};
+    occurrences.value = await api.getOccurrences(props.unitId, props.item.kind, props.item.id);
+  },
+  { immediate: true },
+);
+
+async function toggleContext(subtitleId: number) {
+  if (context.value[subtitleId]) {
+    const { [subtitleId]: _, ...rest } = context.value;
+    context.value = rest;
+    return;
+  }
+  context.value = { ...context.value, [subtitleId]: await api.getContext(subtitleId) };
+}
+
+const parts = (o: Occurrence) => [
+  o.text.slice(0, o.positionStart),
+  o.text.slice(o.positionStart, o.positionEnd),
+  o.text.slice(o.positionEnd),
+];
+
+const actions: { status: ProgressStatus; label: string }[] = [
+  { status: "known", label: "Kenne ich" },
+  { status: "learning", label: "Lernen" },
+  { status: "ignored", label: "Ignorieren" },
+  { status: "new", label: "Zurücksetzen" },
+];
+</script>
+
+<template>
+  <aside class="card panel">
+    <button type="button" class="close" aria-label="Schließen" @click="$emit('close')">×</button>
+
+    <h2 lang="ja" class="panel-word">
+      <FuriganaText :text="item.baseForm" :reading="item.reading" />
+    </h2>
+    <p v-if="item.kind === 'form' && item.text !== item.baseForm" class="panel-form" lang="ja">
+      Form: <strong>{{ item.text }}</strong>
+    </p>
+    <p v-if="item.grammar" class="grammar">{{ item.grammar }}</p>
+
+    <ul v-if="item.meanings.length" class="meanings">
+      <li v-for="meaning in item.meanings" :key="meaning">{{ meaning }}</li>
+    </ul>
+    <p v-else class="muted">Keine Bedeutung im Wörterbuch.</p>
+
+    <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
+      Formen in dieser Folge: {{ item.forms.join("、") }}
+    </p>
+
+    <div class="actions">
+      <button
+        v-for="action in actions"
+        :key="action.status"
+        type="button"
+        :class="{ active: item.status === action.status }"
+        @click="$emit('status', action.status)"
+      >
+        {{ action.label }}
+      </button>
+    </div>
+
+    <h3>Vorkommen ({{ occurrences.length }})</h3>
+    <ul class="occurrences">
+      <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
+        <button type="button" class="time" title="Kontext anzeigen" @click="toggleContext(o.subtitleId)">
+          {{ formatTime(o.startTime) }}
+        </button>
+        <div lang="ja">
+          <template v-if="context[o.subtitleId]">
+            <p
+              v-for="line in context[o.subtitleId]"
+              :key="line.id"
+              :class="{ 'context-line': line.id !== o.subtitleId }"
+            >
+              <template v-if="line.id === o.subtitleId">
+                {{ parts(o)[0] }}<mark>{{ parts(o)[1] }}</mark>{{ parts(o)[2] }}
+              </template>
+              <template v-else>{{ line.text }}</template>
+            </p>
+          </template>
+          <p v-else class="sentence">{{ parts(o)[0] }}<mark>{{ parts(o)[1] }}</mark>{{ parts(o)[2] }}</p>
+        </div>
+      </li>
+    </ul>
+  </aside>
+</template>

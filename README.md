@@ -7,11 +7,14 @@ Danach lässt sich genau das Vokabular einer Episode lernen.
 ## Aufbau
 
 ```
+frontend/                Vue 3 + TypeScript + Vite
 backend/
   src/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
     db/                  Drizzle-Schema und Verbindung (SQLite)
     import/              Import von Untertiteln
+    media/               Serien, Filme, Episoden
+    server/              Fastify-API (und Auslieferung des Frontends)
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     users/               Nutzereinstellungen (Lernmodus)
@@ -83,9 +86,41 @@ Später holt Watchabulary sie direkt über die Jellyfin-API.
 Optionen: `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episode neu importieren), `--no-dictionary` (ohne JMdict).
 Der Import läuft in einer Transaktion: Bricht er ab, bleibt die Datenbank unverändert.
 
+## App starten
+
+Entwicklung (zwei Terminals, das Frontend leitet `/api` an das Backend weiter):
+
+```bash
+npm run dev:backend    # http://localhost:3000
+npm run dev:frontend   # http://localhost:5173
+```
+
+Produktiv: Frontend bauen, dann liefert das Backend alles unter einem Port aus.
+
+```bash
+npm run build
+npm start              # http://localhost:3000 (PORT, HOST anpassbar)
+```
+
+Bis zum Login über Jellyfin arbeiten alle Anfragen mit einem Standardnutzer.
+
+### API
+
+| Methode | Pfad | Zweck |
+| --- | --- | --- |
+| `GET` | `/api/media` | Serien/Filme mit Episoden |
+| `POST` | `/api/import` | Untertitel hochladen (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
+| `GET` | `/api/media-units/:id` | Episode |
+| `DELETE` | `/api/media-units/:id` | Episode löschen |
+| `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
+| `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
+| `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
+| `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
+| `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`) |
+
 ## Tests
 
 ```bash
-npm test
-npm run typecheck
+npm test               # Backend (Vitest)
+npm run typecheck      # Backend und Frontend
 ```

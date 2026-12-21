@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
+
+import { createDb, runMigrations } from "../src/db/index.js";
+import type { Dictionary } from "../src/lib/japanese/dictionary.js";
+import { Tokenizer } from "../src/lib/japanese/tokenize.js";
+import { buildApp } from "../src/server/app.js";
+
+const srt = `1
+00:00:01,000 --> 00:00:03,000
+昨日パンを食べました。
+
+2
+00:00:04,000 --> 00:00:06,000
+パンを食べません。
+`;
+
+const dictionary: Dictionary = {
+  async lookup(baseForm) {
+    return baseForm === "食べる"
+      ? { jmdictId: "1", reading: "たべる", meanings: [{ language: "ger", text: "essen" }] }
+      : null;
+  },
+};
+
+let app: FastifyInstance;
+let tokenizer: Tokenizer;
+
+/** Baut einen multipart/form-data-Body von Hand (ohne Zusatzpaket). */
+function multipartBody(fields: Record<string, string>, file: { name: string; content: string }) {
+  const boundary = "----watchabulary-test";
+  const parts = Object.entries(fields).map(
+    ([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+  );
+  parts.push(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\n` +
+      `Content-Type: application/x-subrip\r\n\r\n${file.content}\r\n`,
+  );
+  parts.push(`--${boundary}--\r\n`);
+  return {
+    payload: Buffer.from(parts.join(""), "utf8"),
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+  };
+}
+
+beforeAll(async () => {
+  tokenizer = await Tokenizer.create();
+  const db = createDb(":memory:");
+  runMigrations(db);
+  app = await buildApp({ db, tokenizer, dictionary });
+});
+
+afterAll(async () => {
+  await app.close();
+  tokenizer.close();
+});
+
+describe("API", () => {
+  let unitId: number;
+
+  it("importiert eine hochgeladene Datei", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/import",
+      ...multipartBody({ title: "Test", season: "1", episode: "2" }, { name: "a.srt", content: srt }),
+    });
+    expect(response.statusCode).toBe(201);
+    unitId = response.json().mediaUnitId;
+    expect(response.json().subtitleCount).toBe(2);
+  });
+
+  it("meldet einen doppelten Import mit 409", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/import",
+      ...multipartBody({ title: "Test", season: "1", episode: "2" }, { name: "a.srt", content: srt }),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().mediaUnitId).toBe(unitId);
+  });
+
+  it("verlangt einen Titel", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/import",
+      ...multipartBody({}, { name: "a.srt", content: srt }),
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("listet Serien mit Episoden", async () => {
+    const media = (await app.inject("/api/media")).json();
+    expect(media).toMatchObject([
+      { title: "Test", units: [{ id: unitId, season: 1, number: 2, subtitleCount: 2 }] },
+    ]);
+  });
+
+  it("liefert die Vokabeln im eingestellten Modus", async () => {
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form" });
+
+    const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
+    expect(byForm.mode).toBe("form");
+    expect(byForm.items.filter((i: { baseForm: string }) => i.baseForm === "食べる")).toHaveLength(2);
+
+    const put = await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "lemma" } });
+    expect(put.statusCode).toBe(200);
+
+    const byLemma = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
+    const taberu = byLemma.items.find((i: { text: string }) => i.text === "食べる");
+    expect(taberu).toMatchObject({ kind: "lemma", reading: "たべる", meanings: ["essen"], occurrenceCount: 2 });
+
+    const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "x" } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {
+    const { items } = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
+    const taberu = items.find((i: { text: string }) => i.text === "食べる");
+
+    const occurrences = (
+      await app.inject(`/api/media-units/${unitId}/vocabulary/lemma/${taberu.id}/occurrences`)
+    ).json();
+    expect(occurrences.map((o: { surface: string; startTime: number }) => [o.surface, o.startTime])).toEqual([
+      ["食べました", 1000],
+      ["食べません", 4000],
+    ]);
+    const first = occurrences[0];
+    expect(first.text.slice(first.positionStart, first.positionEnd)).toBe("食べました");
+
+    const context = (await app.inject(`/api/subtitles/${first.subtitleId}/context`)).json();
+    expect(context).toHaveLength(2);
+  });
+
+  it("speichert den Lernstand", async () => {
+    const { items } = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
+    const taberu = items.find((i: { text: string }) => i.text === "食べる");
+
+    for (const status of ["known", "learning"]) {
+      const response = await app.inject({
+        method: "PUT",
+        url: `/api/progress/lemma/${taberu.id}`,
+        payload: { status },
+      });
+      expect(response.statusCode).toBe(200);
+    }
+
+    const after = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
+    expect(after.items.find((i: { text: string }) => i.text === "食べる").status).toBe("learning");
+  });
+
+  it("löscht eine Episode", async () => {
+    expect((await app.inject({ method: "DELETE", url: `/api/media-units/${unitId}` })).statusCode).toBe(204);
+    expect((await app.inject(`/api/media-units/${unitId}`)).statusCode).toBe(404);
+  });
+});
