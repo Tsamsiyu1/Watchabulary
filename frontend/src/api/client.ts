@@ -71,11 +71,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Wird aufgerufen, wenn die Sitzung abgelaufen ist (401 außerhalb von /api/auth). */
+let unauthorizedHandler: () => void = () => {};
+export function onUnauthorized(handler: () => void) {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const response = await fetch(path, { credentials: "same-origin", ...init });
   if (response.status === 204) return undefined as T;
 
   const body = await response.json().catch(() => ({}));
+  if (response.status === 401 && !path.startsWith("/api/auth/")) unauthorizedHandler();
   if (!response.ok) {
     throw new ApiError(body.error ?? `Fehler ${response.status}`, response.status, body);
   }

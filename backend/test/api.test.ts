@@ -5,6 +5,7 @@ import { createDb, runMigrations } from "../src/db/index.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
+import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 
 const srt = `1
 00:00:01,000 --> 00:00:03,000
@@ -25,6 +26,7 @@ const dictionary: Dictionary = {
 
 let app: FastifyInstance;
 let tokenizer: Tokenizer;
+let cookie: string;
 
 /** Baut einen multipart/form-data-Body von Hand (ohne Zusatzpaket). */
 function multipartBody(fields: Record<string, string>, file: { name: string; content: string }) {
@@ -47,7 +49,21 @@ beforeAll(async () => {
   tokenizer = await Tokenizer.create();
   const db = createDb(":memory:");
   runMigrations(db);
-  app = await buildApp({ db, tokenizer, dictionary });
+  app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db }) });
+
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-up/email",
+    headers: { origin: ORIGIN },
+    payload: { username: "marcel", password: "geheim123" },
+  });
+  cookie = cookieOf(response);
+  const inject = app.inject.bind(app);
+  // Alle folgenden Anfragen laufen mit dem Session-Cookie
+  app.inject = ((options: string | Record<string, unknown>) => {
+    const opts = typeof options === "string" ? { url: options } : options;
+    return inject({ ...opts, headers: { ...(opts.headers as object), cookie } } as never);
+  }) as typeof app.inject;
 });
 
 afterAll(async () => {

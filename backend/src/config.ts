@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +25,24 @@ function findDictionaryFile(pattern: RegExp): string | undefined {
   return match ? resolve(dictionaryDir, match) : undefined;
 }
 
+/**
+ * Geheimnis für Better Auth. Ohne BETTER_AUTH_SECRET wird beim ersten
+ * Start eins erzeugt und in DATA_DIR/auth-secret gespeichert.
+ */
+function loadAuthSecret(): string {
+  const fromEnv = process.env.BETTER_AUTH_SECRET?.trim();
+  if (fromEnv) return fromEnv;
+  const file = resolve(dataDir, "auth-secret");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  mkdirSync(dataDir, { recursive: true });
+  const secret = randomBytes(32).toString("base64url");
+  writeFileSync(file, secret, { mode: 0o600 });
+  return secret;
+}
+
+const list = (value: string | undefined) =>
+  (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+
 export const config = {
   dataDir,
   databasePath: resolve(process.env.DATABASE_PATH ?? resolve(dataDir, "watchabulary.db")),
@@ -48,6 +67,19 @@ export const config = {
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */
   meaningLanguages: (process.env.MEANING_LANGUAGES ?? "ger,eng").split(",").map((l) => l.trim()),
   migrationsFolder: resolve(repoRoot, "backend/drizzle"),
+  /** Optionaler Jellyfin-Server für Anmeldung und Bibliothek */
+  jellyfinUrl: process.env.JELLYFIN_URL?.trim() || null,
+  /** Dürfen sich neue Nutzer selbst registrieren? */
+  allowRegistration: process.env.ALLOW_REGISTRATION !== "false",
+  /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */
+  baseUrl: process.env.BASE_URL?.trim() || undefined,
+  /** Weitere erlaubte Herkunftsadressen für Anmeldeanfragen, kommagetrennt */
+  trustedOrigins: list(process.env.TRUSTED_ORIGINS),
+  get authSecret() {
+    return loadAuthSecret();
+  },
+  /** Session-Cookie nur über HTTPS senden (hinter einem Reverse-Proxy mit TLS auf true setzen) */
+  secureCookies: process.env.SECURE_COOKIES === "true",
   /** Gebautes Frontend, das der Server unter / ausliefert */
   staticDir: resolve(process.env.STATIC_DIR ?? resolve(repoRoot, "frontend/dist")),
 };

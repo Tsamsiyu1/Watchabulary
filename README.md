@@ -102,7 +102,26 @@ npm run build
 npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 ```
 
-Bis zum Login über Jellyfin arbeiten alle Anfragen mit einem Standardnutzer.
+### Konten und Jellyfin
+
+Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
+Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
+
+Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Dann kann man
+
+- sich direkt mit dem Jellyfin-Konto anmelden (beim ersten Mal wird ein Konto angelegt), oder
+- ein bestehendes Konto unter „Konto“ mit Jellyfin verknüpfen.
+
+Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet hat: Das erste registrierte Konto übernimmt den bisherigen Lernstand.
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `JELLYFIN_URL` | leer | z. B. `https://jellyfin.example.org` |
+| `ALLOW_REGISTRATION` | `true` | `false` verhindert neue Konten (Jellyfin-Login geht weiter) |
+| `SECURE_COOKIES` | `false` | `true` hinter HTTPS (Reverse-Proxy) |
+| `BETTER_AUTH_SECRET` | wird erzeugt | Geheimnis für die Sitzungen. Ohne Angabe beim ersten Start erzeugt und in `DATA_DIR/auth-secret` gespeichert |
+| `BASE_URL` | aus der Anfrage | Öffentliche Adresse, z. B. `https://watchabulary.example.org` |
+| `TRUSTED_ORIGINS` | leer | Weitere erlaubte Adressen für Anmeldeanfragen, kommagetrennt |
 
 ### API
 
@@ -117,6 +136,13 @@ Bis zum Login über Jellyfin arbeiten alle Anfragen mit einem Standardnutzer.
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`) |
+| `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
+| `GET` | `/api/auth/app-config` | Registrierung offen? Jellyfin eingerichtet? |
+| `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |
+| `POST` | `/api/auth/jellyfin/link`, `/api/auth/jellyfin/unlink` | Konto mit Jellyfin verknüpfen / lösen |
+| `POST` | `/api/auth/set-password` | Passwort für ein Nur-Jellyfin-Konto festlegen |
+
+Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung.
 
 ## Tests
 

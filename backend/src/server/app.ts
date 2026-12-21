@@ -10,7 +10,10 @@ import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { deleteMediaUnit, getMediaUnit, listMedia } from "../media/media.js";
-import { ensureDefaultUser, progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
+import { fromNodeHeaders } from "better-auth/node";
+
+import type { Auth } from "../auth/auth.js";
+import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import { getLearningMode, setLearningMode } from "../users/settings.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
@@ -21,8 +24,20 @@ export interface AppDependencies {
   dictionary: Dictionary | null;
   /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
   staticDir?: string;
+  /** Better Auth, siehe auth/auth.ts */
+  auth: Auth;
   logger?: boolean;
 }
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Angemeldeter Nutzer, gesetzt vom Auth-Hook */
+    userId: number;
+  }
+}
+
+/** Routen außerhalb von /api/auth, die ohne Anmeldung erreichbar sind. */
+const PUBLIC_ROUTES = new Set(["/api/health"]);
 
 /** Maximale Größe einer Untertiteldatei. */
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -48,10 +63,46 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const { db, tokenizer, dictionary } = deps;
   const app = Fastify({ logger: deps.logger ?? false });
 
+  const { auth } = deps;
+
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
-  // Bis zum Login über Jellyfin: ein Standardnutzer für alle Anfragen.
-  const userId = ensureDefaultUser(db);
+  // --- Anmeldung (Better Auth) -----------------------------------------
+
+  app.route({
+    method: ["GET", "POST"],
+    url: "/api/auth/*",
+    async handler(request, reply) {
+      const url = new URL(request.url, `${request.protocol}://${request.host}`);
+      const headers = fromNodeHeaders(request.headers);
+      headers.delete("content-length");
+      const response = await auth.handler(
+        new Request(url, {
+          method: request.method,
+          headers,
+          body: request.body === undefined ? undefined : JSON.stringify(request.body),
+        }),
+      );
+      reply.status(response.status);
+      response.headers.forEach((value, key) => {
+        if (key !== "set-cookie") reply.header(key, value);
+      });
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length > 0) reply.header("set-cookie", cookies);
+      return reply.send(response.body ? await response.text() : null);
+    },
+  });
+
+  app.decorateRequest("userId", 0);
+
+  app.addHook("onRequest", async (request, reply) => {
+    const path = request.url.split("?")[0];
+    if (!path.startsWith("/api/") || path.startsWith("/api/auth/") || PUBLIC_ROUTES.has(path)) return;
+
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    if (!session) return reply.code(401).send({ error: "Nicht angemeldet" });
+    request.userId = Number(session.user.id);
+  });
 
   app.get("/api/health", async () => ({ ok: true }));
 
@@ -59,14 +110,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Einstellungen ---------------------------------------------------
 
-  app.get("/api/settings", async () => ({ learningMode: getLearningMode(db, userId) }));
+  app.get("/api/settings", async (request) => ({ learningMode: getLearningMode(db, request.userId) }));
 
   app.put<{ Body: { learningMode?: string } }>("/api/settings", async (request, reply) => {
     const mode = request.body?.learningMode;
     if (!isMode(mode)) {
       return reply.code(400).send({ error: `learningMode muss ${learningModes.join(" oder ")} sein` });
     }
-    setLearningMode(db, userId, mode);
+    setLearningMode(db, request.userId, mode);
     return { learningMode: mode };
   });
 
@@ -96,10 +147,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const id = toId(request.params.id);
     if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
 
-    const mode = isMode(request.query.mode) ? request.query.mode : getLearningMode(db, userId);
+    const mode = isMode(request.query.mode) ? request.query.mode : getLearningMode(db, request.userId);
     const items = getEpisodeVocabulary(db, id, {
       mode,
-      userId,
+      userId: request.userId,
       language: request.query.lang ?? "ger",
       includeFunctionWords: request.query.functionWords === "true",
     });
@@ -138,7 +189,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (!itemId || !isMode(kind) || !isStatus(status)) {
         return reply.code(400).send({ error: `status muss ${progressStatuses.join(", ")} sein` });
       }
-      setProgress(db, userId, kind, itemId, status);
+      setProgress(db, request.userId, kind, itemId, status);
       return { kind, id: itemId, status };
     },
   );

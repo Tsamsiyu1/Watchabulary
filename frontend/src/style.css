@@ -535,3 +535,92 @@ mark {
     gap: 0.3rem;
   }
 }
+
+/* Anmeldung und Konto */
+.auth {
+  display: grid;
+  place-items: center;
+  min-height: 70vh;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.auth-card label,
+.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.auth-card .hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 0.5rem 0.75rem;
+  color: var(--muted);
+}
+
+.tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.account {
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.account h1,
+.account p {
+  margin: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.stack button {
+  align-self: flex-start;
+}
+
+.success {
+  color: var(--known);
+  background: #f0fdf4;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+}
+
+.user-link {
+  font-weight: 600;
+  margin-left: 0.75rem;
+}
+
+.account .card > button {
+  margin-top: 0.75rem;
+}
