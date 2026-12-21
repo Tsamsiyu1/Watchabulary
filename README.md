@@ -34,6 +34,17 @@ Jede Vokabel wird doppelt erfasst:
 Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`, Standard) oder nur die Grundform (`lemma`) gelernt wird.
 `getEpisodeVocabulary()` liefert die Liste einer Episode im jeweiligen Modus.
 
+## Vokabeltrainer (Spaced Repetition)
+
+Wörter mit dem Status „Lerne ich“ landen im Trainer. In einer Episode nimmt „Alle neuen in den Trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Gelernt wird wie in Anki:
+
+- Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
+- Bewertung mit Nochmal / Schwer / Gut / Einfach (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Gut“). Unter jedem Knopf steht, wann die Karte wiederkommt.
+- Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Lernkarten, die in den nächsten 20 Minuten fällig werden, werden vorgezogen, wenn sonst nichts ansteht.
+- Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Konto“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
+- Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
+- Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
+
 ## Tokenizer
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
@@ -41,6 +52,8 @@ UniDic liefert pro Wort Grundform, Lesung und Konjugationsform, erkennt viele Ei
 Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel.
 
 ## Einrichtung
+
+Voraussetzung: Node.js 24 oder neuer (ts-fsrs 6 verlangt das).
 
 ```bash
 npm install
@@ -135,7 +148,11 @@ Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet 
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
-| `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`) |
+| `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
+| `GET` | `/api/review/next?mediaUnitId=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen) |
+| `GET` | `/api/review/counts?mediaUnitId=&dayStart=` | Nur die Zähler |
+| `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Registrierung offen? Jellyfin eingerichtet? |
 | `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |

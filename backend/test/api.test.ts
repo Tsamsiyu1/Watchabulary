@@ -112,7 +112,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form" });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20 });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -162,6 +162,26 @@ describe("API", () => {
 
     const after = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
     expect(after.items.find((i: { text: string }) => i.text === "食べる").status).toBe("learning");
+  });
+
+  it("lernt eine Episode im Vokabeltrainer", async () => {
+    await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "lemma", newCardsPerDay: 5 } });
+    const deck = await app.inject({ method: "POST", url: `/api/media-units/${unitId}/deck` });
+    expect(deck.json().added).toBeGreaterThan(0);
+
+    const next = (await app.inject(`/api/review/next?mediaUnitId=${unitId}`)).json();
+    expect(next.counts.new).toBeGreaterThan(0);
+    expect(next.card).toMatchObject({ kind: "lemma", state: "new" });
+
+    const bad = await app.inject({ method: "POST", url: `/api/review/${next.card.progressId}`, payload: { rating: "super" } });
+    expect(bad.statusCode).toBe(400);
+    const answered = await app.inject({ method: "POST", url: `/api/review/${next.card.progressId}`, payload: { rating: "good" } });
+    expect(answered.json().progressId).toBe(next.card.progressId);
+    expect(["learning", "review"]).toContain(answered.json().state);
+
+    const counts = (await app.inject(`/api/review/counts?mediaUnitId=${unitId}`)).json();
+    expect(counts.new).toBe(next.counts.new - 1);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardsPerDay: -1 } })).statusCode).toBe(400);
   });
 
   it("löscht eine Episode", async () => {

@@ -104,7 +104,7 @@ describe("Lokale Konten", () => {
     const userId = Number(response.json().user.id);
     expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
     expect(db.select().from(learningProgress).all()).toMatchObject([{ userId, status: "known" }]);
-    expect((await get("/api/settings", cookieOf(response))).json()).toEqual({ learningMode: "lemma" });
+    expect((await get("/api/settings", cookieOf(response))).json()).toMatchObject({ learningMode: "lemma" });
   });
 
   it("lässt sich die Registrierung abschalten", async () => {

@@ -14,7 +14,14 @@ import { fromNodeHeaders } from "better-auth/node";
 
 import type { Auth } from "../auth/auth.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
-import { getLearningMode, setLearningMode } from "../users/settings.js";
+import {
+  getLearningMode,
+  getNewCardsPerDay,
+  MAX_NEW_CARDS_PER_DAY,
+  setLearningMode,
+  setNewCardsPerDay,
+} from "../users/settings.js";
+import { addEpisodeToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
@@ -110,15 +117,80 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Einstellungen ---------------------------------------------------
 
-  app.get("/api/settings", async (request) => ({ learningMode: getLearningMode(db, request.userId) }));
+  const settingsOf = (userId: number) => ({
+    learningMode: getLearningMode(db, userId),
+    newCardsPerDay: getNewCardsPerDay(db, userId),
+  });
 
-  app.put<{ Body: { learningMode?: string } }>("/api/settings", async (request, reply) => {
-    const mode = request.body?.learningMode;
-    if (!isMode(mode)) {
+  app.get("/api/settings", async (request) => settingsOf(request.userId));
+
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay } = request.body ?? {};
+    if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode muss ${learningModes.join(" oder ")} sein` });
     }
-    setLearningMode(db, request.userId, mode);
-    return { learningMode: mode };
+    if (
+      newCardsPerDay !== undefined &&
+      (!Number.isInteger(newCardsPerDay) || newCardsPerDay < 0 || newCardsPerDay > MAX_NEW_CARDS_PER_DAY)
+    ) {
+      return reply.code(400).send({ error: `newCardsPerDay muss zwischen 0 und ${MAX_NEW_CARDS_PER_DAY} liegen` });
+    }
+    if (mode !== undefined) setLearningMode(db, request.userId, mode);
+    if (newCardsPerDay !== undefined) setNewCardsPerDay(db, request.userId, newCardsPerDay);
+    return settingsOf(request.userId);
+  });
+
+  // --- Vokabeltrainer --------------------------------------------------
+
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; dayStart?: string; lang?: string } };
+
+  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional eine Episode, Tagesbeginn beim Nutzer. */
+  const reviewScope = (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
+    const dayStart = new Date(request.query.dayStart ?? "");
+    const fallback = new Date();
+    fallback.setHours(0, 0, 0, 0);
+    return {
+      mode: getLearningMode(db, request.userId),
+      mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
+      dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
+      language: request.query.lang ?? "ger",
+    };
+  };
+
+  app.get<ReviewQuery>("/api/review/counts", async (request) =>
+    getReviewCounts(db, request.userId, reviewScope(request)),
+  );
+
+  app.get<ReviewQuery>("/api/review/next", async (request) => {
+    const scope = reviewScope(request);
+    return {
+      card: getNextCard(db, request.userId, scope),
+      counts: getReviewCounts(db, request.userId, scope),
+    };
+  });
+
+  app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(
+    "/api/review/:progressId",
+    async (request, reply) => {
+      const progressId = toId(request.params.progressId);
+      const rating = request.body?.rating;
+      if (!progressId || !rating || !(rating in ratings)) {
+        return reply.code(400).send({ error: `rating muss ${Object.keys(ratings).join(", ")} sein` });
+      }
+      try {
+        return answerCard(db, request.userId, progressId, ratings[rating as keyof typeof ratings]);
+      } catch (error) {
+        if (error instanceof ReviewError) return reply.code(404).send({ error: error.message });
+        throw error;
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>("/api/media-units/:id/deck", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    const added = addEpisodeToDeck(db, request.userId, id, getLearningMode(db, request.userId));
+    return { added };
   });
 
   // --- Medien ----------------------------------------------------------

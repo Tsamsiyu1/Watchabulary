@@ -624,3 +624,287 @@ mark {
 .account .card > button {
   margin-top: 0.75rem;
 }
+
+/* --- Vokabeltrainer ------------------------------------------------- */
+
+a.button {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.45rem 0.85rem;
+  color: var(--text);
+  background: white;
+}
+
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+a.button.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.review-link {
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text);
+  margin-right: 0.75rem;
+}
+
+.due-pill {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 0.35rem;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.review-counts {
+  display: flex;
+  gap: 0.9rem;
+  font-weight: 700;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.count-new {
+  color: #1d4ed8;
+}
+
+.count-learning {
+  color: #b91c1c;
+}
+
+.count-review {
+  color: var(--known);
+}
+
+.due-card {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.due-card h2 {
+  margin: 0;
+}
+
+.deck-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1.1rem;
+}
+
+.deck-bar > div:first-child {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.deck-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.success-text {
+  color: var(--known);
+}
+
+.review {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.review-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+
+.review-head h1 {
+  margin: 0.25rem 0;
+}
+
+.review-head p {
+  margin: 0;
+}
+
+.review-done {
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+}
+
+.flashcard {
+  position: relative;
+  padding: 2.5rem 2rem 1.5rem;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
+
+.state-badge {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+}
+
+.flashcard.state-new .state-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.flashcard.state-learning .state-badge,
+.flashcard.state-relearning .state-badge {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.flashcard.state-review .state-badge {
+  background: #dcfce7;
+  color: var(--known);
+}
+
+.flash-front {
+  text-align: center;
+}
+
+.flash-word {
+  font-size: 3rem;
+  line-height: 1.6;
+}
+
+.flash-word rt {
+  font-size: 0.4em;
+}
+
+.flash-sentence {
+  font-size: 1.3rem;
+  color: var(--muted);
+  margin: 0.5rem 0 0;
+}
+
+.flash-sentence mark,
+.flash-examples mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 3px;
+  padding: 0 0.1em;
+}
+
+.flash-front .source {
+  display: inline-block;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.flash-back {
+  border-top: 1px solid var(--line);
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+}
+
+.flash-base {
+  font-size: 1.15rem;
+  margin: 0 0 0.5rem;
+}
+
+.flash-meanings {
+  margin: 0.75rem 0;
+  padding-left: 1.4rem;
+  font-size: 1.1rem;
+}
+
+.flash-examples {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.flash-examples li {
+  display: flex;
+  flex-direction: column;
+}
+
+.flash-examples .source {
+  font-size: 0.85rem;
+}
+
+.flash-actions {
+  margin-top: auto;
+  padding-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.flash-actions .show-answer {
+  grid-column: 1 / -1;
+}
+
+.rate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem;
+  font-weight: 600;
+}
+
+.rate-interval {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rate-again {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.rate-hard {
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.rate-good {
+  border-color: #86efac;
+  color: var(--known);
+}
+
+.rate-easy {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 400;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 0.3em;
+  opacity: 0.6;
+  margin-left: 0.3rem;
+}
+
+.rate kbd {
+  margin-left: 0;
+}

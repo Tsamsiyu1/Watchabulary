@@ -61,6 +61,61 @@ export interface ImportResult {
   formCount: number;
 }
 
+export type Rating = "again" | "hard" | "good" | "easy";
+
+export interface ReviewCounts {
+  new: number;
+  learning: number;
+  review: number;
+  nextDueAt: string | null;
+}
+
+export interface ReviewExample {
+  mediaUnitId: number;
+  source: string;
+  subtitleId: number;
+  startTime: number;
+  text: string;
+  positionStart: number;
+  positionEnd: number;
+}
+
+export interface ReviewCard {
+  progressId: number;
+  kind: LearningMode;
+  state: "new" | "learning" | "review" | "relearning";
+  text: string;
+  baseForm: string;
+  reading: string | null;
+  pos: string;
+  grammar: string | null;
+  meanings: string[];
+  examples: ReviewExample[];
+  intervals: Record<Rating, string>;
+}
+
+export interface Settings {
+  learningMode: LearningMode;
+  newCardsPerDay: number;
+}
+
+/**
+ * Beginn des Lerntags wie in Anki: 4 Uhr morgens Ortszeit.
+ * Wer nach Mitternacht noch lernt, zählt zum Vortag.
+ */
+export function learningDayStart(now = new Date()): Date {
+  const start = new Date(now);
+  start.setHours(4, 0, 0, 0);
+  if (now < start) start.setDate(start.getDate() - 1);
+  return start;
+}
+
+const reviewQuery = (mediaUnitId?: number | null) => {
+  const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
+  if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
+  return params.toString();
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -96,9 +151,16 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const api = {
-  getSettings: () => request<{ learningMode: LearningMode }>("/api/settings"),
-  setLearningMode: (learningMode: LearningMode) =>
-    request<{ learningMode: LearningMode }>("/api/settings", json("PUT", { learningMode })),
+  getSettings: () => request<Settings>("/api/settings"),
+  saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
+
+  reviewCounts: (mediaUnitId?: number | null) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(mediaUnitId)}`),
+  nextReview: (mediaUnitId?: number | null) =>
+    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(mediaUnitId)}`),
+  answerReview: (progressId: number, rating: Rating) =>
+    request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
+  addEpisodeToDeck: (mediaUnitId: number) =>
+    request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
 
   listMedia: () => request<Media[]>("/api/media"),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),

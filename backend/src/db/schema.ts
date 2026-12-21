@@ -47,6 +47,8 @@ export const users = sqliteTable("users", {
   learningMode: text("learning_mode", { enum: learningModes })
     .notNull()
     .default("form"),
+  /** Höchstens so viele neue Karten pro Tag im Vokabeltrainer */
+  newCardsPerDay: integer("new_cards_per_day").notNull().default(20),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()
@@ -318,7 +320,12 @@ export const learningProgress = sqliteTable(
     correctCount: integer("correct_count").notNull().default(0),
     wrongCount: integer("wrong_count").notNull().default(0),
     lastSeenAt: integer("last_seen_at", { mode: "timestamp" }),
+    /** Fälligkeit im Vokabeltrainer (= card.dueAt), leer solange die Karte neu ist */
     nextReviewAt: integer("next_review_at", { mode: "timestamp" }),
+    /** Zeitpunkt, an dem das Wort in den Trainer kam (Reihenfolge neuer Karten) */
+    addedAt: integer("added_at", { mode: "timestamp_ms" }),
+    /** FSRS-Karte (ts-fsrs) als JSON, leer solange noch nie gelernt */
+    card: text("card", { mode: "json" }).$type<Record<string, unknown>>(),
   },
   (table) => [
     check(
@@ -335,5 +342,30 @@ export const learningProgress = sqliteTable(
       table.userId,
       table.nextReviewAt,
     ),
+  ],
+);
+
+/** Jede Bewertung im Vokabeltrainer, z. B. für Statistik und spätere FSRS-Optimierung. */
+export const reviewLogs = sqliteTable(
+  "review_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    progressId: integer("progress_id")
+      .notNull()
+      .references(() => learningProgress.id, { onDelete: "cascade" }),
+    /** 1 = Nochmal, 2 = Schwer, 3 = Gut, 4 = Einfach */
+    rating: integer("rating").notNull(),
+    /** Zustand der Karte vor der Bewertung: 0 neu, 1 lernen, 2 wiederholen, 3 neu lernen */
+    state: integer("state").notNull(),
+    reviewedAt: integer("reviewed_at", { mode: "timestamp" }).notNull(),
+    /** Vollständiges Revlog von ts-fsrs */
+    log: text("log", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    index("review_logs_user_reviewed_idx").on(table.userId, table.reviewedAt),
+    index("review_logs_progress_idx").on(table.progressId),
   ],
 );

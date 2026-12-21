@@ -7,11 +7,12 @@ import {
   unitLabel,
   type MediaUnit,
   type ProgressStatus,
+  type ReviewCounts,
   type VocabularyItem,
 } from "../api/client";
 import FuriganaText from "../components/FuriganaText.vue";
 import OccurrencesPanel from "../components/OccurrencesPanel.vue";
-import { learningMode } from "../settings";
+import { learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{ id: number }>();
 
@@ -52,12 +53,25 @@ const stats = computed(() => {
   return { total, known, percent: total ? Math.round((known / total) * 100) : 0 };
 });
 
+const reviewCounts = ref<ReviewCounts | null>(null);
+const deckMessage = ref<string | null>(null);
+const reviewDue = computed(() =>
+  reviewCounts.value ? reviewCounts.value.new + reviewCounts.value.learning + reviewCounts.value.review : 0,
+);
+const openCount = computed(() => items.value.filter((i) => i.status === "new").length);
+
+async function loadReviewCounts() {
+  reviewCounts.value = await api.reviewCounts(props.id);
+}
+
 async function load() {
   loading.value = true;
   selected.value = null;
+  deckMessage.value = null;
   const [unitData, vocabulary] = await Promise.all([
     api.getMediaUnit(props.id),
     api.getVocabulary(props.id, learningMode.value),
+    loadReviewCounts(),
   ]);
   unit.value = unitData;
   items.value = vocabulary.items;
@@ -67,6 +81,15 @@ async function load() {
 async function setStatus(item: VocabularyItem, status: ProgressStatus) {
   await api.setProgress(item.kind, item.id, status);
   item.status = status;
+  await Promise.all([loadReviewCounts(), refreshDueCounts()]);
+}
+
+/** Alle neuen Vokabeln der Episode in den Trainer aufnehmen. */
+async function addAllToDeck() {
+  const { added } = await api.addEpisodeToDeck(props.id);
+  for (const item of items.value) if (item.status === "new") item.status = "learning";
+  deckMessage.value = `${added} ${added === 1 ? "Vokabel" : "Vokabeln"} im Trainer.`;
+  await Promise.all([loadReviewCounts(), refreshDueCounts()]);
 }
 
 watch(() => [props.id, learningMode.value], load, { immediate: true });
@@ -84,6 +107,22 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <strong>{{ stats.percent }} %</strong>
         <span class="muted">{{ stats.known }} von {{ stats.total }} bekannt</span>
         <div class="progress"><div :style="{ width: `${stats.percent}%` }" /></div>
+      </div>
+    </div>
+
+    <div class="deck-bar card">
+      <div>
+        <strong>Vokabeltrainer</strong>
+        <span v-if="reviewCounts" class="muted">
+          {{ reviewCounts.new }} neu · {{ reviewCounts.learning + reviewCounts.review }} fällig
+        </span>
+        <span v-if="deckMessage" class="success-text">{{ deckMessage }}</span>
+      </div>
+      <div class="deck-actions">
+        <button v-if="openCount" type="button" @click="addAllToDeck">Alle {{ openCount }} neuen in den Trainer</button>
+        <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
+          Diese Episode lernen
+        </RouterLink>
       </div>
     </div>
 

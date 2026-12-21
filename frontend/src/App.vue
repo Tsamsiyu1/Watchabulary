@@ -4,7 +4,9 @@ import { useRouter } from "vue-router";
 
 import { currentUser, logout } from "./auth";
 import ModeToggle from "./components/ModeToggle.vue";
-import { learningMode, loadSettings, saveLearningMode } from "./settings";
+import { computed } from "vue";
+
+import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
 
 const router = useRouter();
 
@@ -14,6 +16,8 @@ watch(
   (id) => id && loadSettings(),
   { immediate: true },
 );
+
+const dueTotal = computed(() => (dueCounts.value ? dueCounts.value.new + dueCounts.value.learning + dueCounts.value.review : 0));
 
 async function signOut() {
   await logout();
@@ -28,6 +32,9 @@ async function signOut() {
       Watchabulary
     </RouterLink>
     <div v-if="currentUser" class="topbar-setting">
+      <RouterLink to="/lernen" class="review-link">
+        Lernen<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
+      </RouterLink>
       <span class="muted">Lernen nach</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
       <RouterLink to="/konto" class="user-link">{{ currentUser.displayName }}</RouterLink>

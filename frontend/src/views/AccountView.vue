@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
+
+import { newCardsPerDay, saveNewCardsPerDay } from "../settings";
 
 import { authConfig, currentUser, linkJellyfin, savePassword as save, unlinkJellyfin, type User } from "../auth";
 
@@ -30,6 +32,20 @@ async function savePassword() {
   );
   currentPassword.value = "";
   newPassword.value = "";
+}
+
+const newPerDay = ref(newCardsPerDay.value);
+watch(newCardsPerDay, (value) => (newPerDay.value = value));
+
+async function saveTrainer() {
+  message.value = null;
+  error.value = null;
+  try {
+    await saveNewCardsPerDay(Number(newPerDay.value));
+    message.value = "Einstellung gespeichert.";
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
 }
 
 async function link() {
@@ -67,6 +83,18 @@ async function unlink() {
         <label>
           Neues Passwort (mindestens 8 Zeichen)
           <input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" required />
+        </label>
+        <button type="submit">Speichern</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Vokabeltrainer</h2>
+      <p class="muted">Wie viele neue Wörter pro Tag dazukommen. Fällige Wiederholungen kommen immer.</p>
+      <form class="stack" @submit.prevent="saveTrainer">
+        <label>
+          Neue Karten pro Tag
+          <input v-model.number="newPerDay" type="number" min="0" max="500" required />
         </label>
         <button type="submit">Speichern</button>
       </form>
