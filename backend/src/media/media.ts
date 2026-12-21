@@ -1,6 +1,7 @@
 import { asc, count, eq, inArray, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
+import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
 import { media, mediaUnits, subtitles } from "../db/schema.js";
 
 export interface MediaUnitSummary {
@@ -14,6 +15,7 @@ export interface MediaUnitSummary {
   /** Verknüpftes Jellyfin-Video, sonst null */
   jellyfinItemId: string | null;
   jellyfinMediaSourceId: string | null;
+  artwork: UnitArtwork;
 }
 
 export interface MediaSummary {
@@ -21,6 +23,10 @@ export interface MediaSummary {
   title: string;
   type: string;
   language: string;
+  artwork: MediaArtwork;
+  /** "tv" oder "movie", falls bei TMDB gefunden */
+  tmdbType: string | null;
+  tmdbId: number | null;
   units: MediaUnitSummary[];
 }
 
@@ -29,13 +35,25 @@ export function listMedia(db: Db): MediaSummary[] {
   const mediaRows = db.select().from(media).orderBy(asc(media.title)).all();
   const unitRows = listUnits(db);
 
-  return mediaRows.map((m) => ({
-    id: m.id,
-    title: m.title,
-    type: m.type,
-    language: m.language,
-    units: unitRows.filter((u) => u.mediaId === m.id),
-  }));
+  return mediaRows.map((m) => toSummary(m, unitRows.filter((u) => u.mediaId === m.id)));
+}
+
+const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): MediaSummary => ({
+  id: m.id,
+  title: m.title,
+  type: m.type,
+  language: m.language,
+  artwork: mediaArtwork(m),
+  tmdbType: m.tmdbType,
+  tmdbId: m.tmdbId,
+  units,
+});
+
+/** Eine Serie bzw. ein Film mit allen Folgen. */
+export function getMedia(db: Db, id: number): MediaSummary | null {
+  const row = db.select().from(media).where(eq(media.id, id)).get();
+  if (!row) return null;
+  return toSummary(row, listUnits(db).filter((u) => u.mediaId === id));
 }
 
 export function getMediaUnit(db: Db, id: number): (MediaUnitSummary & { mediaTitle: string }) | null {
@@ -52,6 +70,9 @@ export function deleteMediaUnit(db: Db, id: number): boolean {
 function listUnits(db: Db, id?: number): MediaUnitSummary[] {
   return db
     .select({
+      jellyfinSeasonId: mediaUnits.jellyfinSeasonId,
+      tmdbStillPath: mediaUnits.tmdbStillPath,
+      tmdbSeasonPosterPath: mediaUnits.tmdbSeasonPosterPath,
       id: mediaUnits.id,
       mediaId: mediaUnits.mediaId,
       season: mediaUnits.season,
@@ -67,7 +88,19 @@ function listUnits(db: Db, id?: number): MediaUnitSummary[] {
     .where(id === undefined ? undefined : eq(mediaUnits.id, id))
     .groupBy(mediaUnits.id)
     .orderBy(sql`${mediaUnits.season} IS NULL`, asc(mediaUnits.season), asc(mediaUnits.number))
-    .all();
+    .all()
+    .map(({ jellyfinSeasonId, tmdbStillPath, tmdbSeasonPosterPath, ...unit }) => ({
+      ...unit,
+      artwork: unitArtwork({ jellyfinItemId: unit.jellyfinItemId, jellyfinSeasonId, tmdbStillPath, tmdbSeasonPosterPath }),
+    }));
+}
+
+/** Merkt sich Serie/Film und Staffel aus Jellyfin (für Poster und Staffelbilder). */
+export function setJellyfinArtwork(db: Db, unitId: number, ids: { mediaItemId: string | null; seasonId: string | null }) {
+  const unit = db.select({ mediaId: mediaUnits.mediaId }).from(mediaUnits).where(eq(mediaUnits.id, unitId)).get();
+  if (!unit) return;
+  if (ids.mediaItemId) db.update(media).set({ jellyfinItemId: ids.mediaItemId }).where(eq(media.id, unit.mediaId)).run();
+  db.update(mediaUnits).set({ jellyfinSeasonId: ids.seasonId }).where(eq(mediaUnits.id, unitId)).run();
 }
 
 /** Verknüpft eine Episode mit einem Video in Jellyfin. */

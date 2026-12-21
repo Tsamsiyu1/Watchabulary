@@ -1,23 +1,38 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { api, unitLabel, type ImportResult, type Media } from "../api/client";
+import { api, type ImportResult, type JlptLevelStats, type Media, type VocabularyProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
 import ImportForm from "../components/ImportForm.vue";
 import JellyfinImport from "../components/JellyfinImport.vue";
-import { dueCounts } from "../settings";
+import JlptOverview from "../components/JlptOverview.vue";
+import MediaPoster from "../components/MediaPoster.vue";
+import ProgressBar from "../components/ProgressBar.vue";
+import { dueCounts, learningMode } from "../settings";
 
 const router = useRouter();
 const media = ref<Media[]>([]);
+const overall = ref<VocabularyProgress | null>(null);
 const loading = ref(true);
+const jlpt = ref<JlptLevelStats[]>([]);
 
 const titles = computed(() => media.value.map((m) => m.title));
+const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
+const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
+const vocabWord = computed(() => (learningMode.value === "form" ? "Formen" : "Wörter"));
 
 async function load() {
-  media.value = await api.listMedia();
+  [media.value, overall.value, jlpt.value] = await Promise.all([
+    api.listMedia(),
+    api.overallProgress(),
+    api.jlptStats(),
+  ]);
   loading.value = false;
 }
+
+// Lernmodus gewechselt: Fortschritt neu berechnen
+watch(learningMode, load);
 
 function onImported(result: ImportResult) {
   router.push({ name: "episode", params: { id: result.mediaUnitId } });
@@ -35,17 +50,59 @@ onMounted(load);
         <p>Noch nichts importiert.</p>
         <p class="muted">Lade rechts eine Untertiteldatei hoch, um loszulegen.</p>
       </div>
-      <div v-for="entry in media" :key="entry.id" class="card media-card">
-        <h2>{{ entry.title }}</h2>
-        <ul class="unit-list">
-          <li v-for="unit in entry.units" :key="unit.id">
-            <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">
-              <span>{{ unitLabel(unit) }}<span v-if="unit.jellyfinItemId" class="jf-linked" title="Video in Jellyfin"> ▶</span></span>
-              <span class="muted">{{ unit.subtitleCount }} Zeilen</span>
-            </RouterLink>
-          </li>
-        </ul>
-      </div>
+
+      <template v-else>
+        <div v-if="overall" class="card overall">
+          <div class="overall-percent">
+            <strong>{{ overall.percent }} %</strong>
+            <span class="muted">aller {{ vocabWord }} gelernt</span>
+          </div>
+          <ProgressBar :progress="overall" />
+          <dl class="overall-stats">
+            <div><dt>Kenne ich</dt><dd>{{ overall.known }}</dd></div>
+            <div><dt>Im Trainer gelernt</dt><dd>{{ overall.mastered }}</dd></div>
+            <div><dt>In Arbeit</dt><dd>{{ overall.learning }}</dd></div>
+            <div><dt>Neu</dt><dd>{{ overall.new }}</dd></div>
+          </dl>
+          <p class="muted hint">
+            Gelernt ist gelernt: Ein Wort zählt in jeder Folge und jedem Film, in dem es vorkommt.
+          </p>
+        </div>
+
+        <h2 v-if="series.length" class="section-title">Serien</h2>
+        <div v-if="series.length" class="poster-grid">
+          <RouterLink
+            v-for="entry in series"
+            :key="entry.id"
+            :to="{ name: 'series', params: { id: entry.id } }"
+            class="poster-link"
+          >
+            <MediaPoster
+              :src="entry.artwork.posterUrl"
+              :title="entry.title"
+              :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'Folge' : 'Folgen'}`"
+              :progress="entry.progress"
+            />
+          </RouterLink>
+        </div>
+
+        <h2 v-if="movies.length" class="section-title">Filme</h2>
+        <div v-if="movies.length" class="poster-grid">
+          <RouterLink
+            v-for="entry in movies"
+            :key="entry.id"
+            :to="{ name: 'episode', params: { id: entry.units[0].id } }"
+            class="poster-link"
+          >
+            <MediaPoster
+              :src="entry.artwork.posterUrl"
+              :title="entry.title"
+              :subtitle="`${entry.progress.learned} / ${entry.progress.total - entry.progress.ignored} ${vocabWord}`"
+              :progress="entry.progress"
+            />
+          </RouterLink>
+        </div>
+      </template>
     </section>
     <aside>
       <div v-if="dueCounts" class="card due-card">
@@ -64,6 +121,7 @@ onMounted(load);
         </RouterLink>
         <p v-else class="muted">Gerade nichts fällig.</p>
       </div>
+      <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
       <JellyfinImport
         v-if="authConfig.jellyfin && currentUser?.jellyfinLinked"
         @imported="onImported"

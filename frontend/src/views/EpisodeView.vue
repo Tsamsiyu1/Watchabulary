@@ -10,8 +10,10 @@ import {
   type ReviewCounts,
   type VocabularyItem,
 } from "../api/client";
+import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import OccurrencesPanel from "../components/OccurrencesPanel.vue";
+import ProgressBar from "../components/ProgressBar.vue";
 import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
@@ -48,12 +50,6 @@ const filtered = computed(() => {
   });
 });
 
-const stats = computed(() => {
-  const total = items.value.length;
-  const known = items.value.filter((i) => i.status === "known").length;
-  return { total, known, percent: total ? Math.round((known / total) * 100) : 0 };
-});
-
 const reviewCounts = ref<ReviewCounts | null>(null);
 const deckMessage = ref<string | null>(null);
 const reviewDue = computed(() =>
@@ -82,7 +78,11 @@ async function load() {
 async function setStatus(item: VocabularyItem, status: ProgressStatus) {
   await api.setProgress(item.kind, item.id, status);
   item.status = status;
-  await Promise.all([loadReviewCounts(), refreshDueCounts()]);
+  await Promise.all([loadReviewCounts(), refreshDueCounts(), refreshUnit()]);
+}
+
+async function refreshUnit() {
+  unit.value = await api.getMediaUnit(props.id);
 }
 
 /** Alle neuen Vokabeln der Episode in den Trainer aufnehmen. */
@@ -90,7 +90,7 @@ async function addAllToDeck() {
   const { added } = await api.addEpisodeToDeck(props.id);
   for (const item of items.value) if (item.status === "new") item.status = "learning";
   deckMessage.value = `${added} ${added === 1 ? "Vokabel" : "Vokabeln"} im Trainer.`;
-  await Promise.all([loadReviewCounts(), refreshDueCounts()]);
+  await Promise.all([loadReviewCounts(), refreshDueCounts(), refreshUnit()]);
 }
 
 watch(() => [props.id, learningMode.value], load, { immediate: true });
@@ -100,7 +100,12 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
   <div v-if="unit" class="episode">
     <div class="episode-head">
       <div>
-        <RouterLink to="/" class="muted back">← Bibliothek</RouterLink>
+        <RouterLink
+          :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : '/'"
+          class="muted back"
+        >
+          ← {{ unit.number !== null ? unit.mediaTitle : "Bibliothek" }}
+        </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} Untertitelzeilen</p>
         <button
@@ -113,9 +118,11 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         </button>
       </div>
       <div class="stat">
-        <strong>{{ stats.percent }} %</strong>
-        <span class="muted">{{ stats.known }} von {{ stats.total }} bekannt</span>
-        <div class="progress"><div :style="{ width: `${stats.percent}%` }" /></div>
+        <template v-if="unit.progress">
+          <strong>{{ unit.progress.percent }} %</strong>
+          <span class="muted">{{ unit.progress.learned }} von {{ unit.progress.total - unit.progress.ignored }} gelernt</span>
+          <ProgressBar :progress="unit.progress" />
+        </template>
       </div>
     </div>
 
@@ -170,6 +177,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             <span v-if="item.grammar" class="grammar">{{ item.grammar }}</span>
           </div>
           <div class="vocab-meta muted">
+            <JlptBadge :level="item.jlpt" />
             <span title="Vorkommen">{{ item.occurrenceCount }}×</span>
             <span title="Erstes Vorkommen">{{ formatTime(item.firstStartTime) }}</span>
             <span :class="['badge', `badge-${item.status}`]">{{ statusLabels[item.status] }}</span>

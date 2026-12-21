@@ -45,6 +45,27 @@ Wörter mit dem Status „Lerne ich“ landen im Trainer. In einer Episode nimmt
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
 
+## Dashboard und Lernfortschritt
+
+Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
+
+- Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
+- **Gelernt** = „Kenne ich“ oder im Trainer bestanden (Karte in der Wiederholungsphase). **In Arbeit** = im Trainer, aber noch in den Lernschritten. Ignorierte Wörter zählen nicht mit.
+- Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
+- Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
+
+### JLPT
+
+Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen.
+
+Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) mit JMdict-IDs, Lizenz CC BY-SA 4.0 (siehe `backend/resources/README.md`). Zugeordnet wird über die JMdict-ID, sonst über Schreibung und Lesung. Die offiziellen JLPT-Listen gibt es seit 2010 nicht mehr, die Stufen sind also eine gute Näherung.
+
+### Bilder (Jellyfin oder TMDB)
+
+- Aus Jellyfin importierte Folgen und Filme nehmen die Bilder direkt aus Jellyfin: Serienposter, Hintergrund, Staffelposter und Folgenbild. Sie laufen über den Watchabulary-Server, das Jellyfin-Token bleibt dort.
+- Für hochgeladene Untertitel holt der Server die Bilder von [TMDB](https://www.themoviedb.org/), wenn `TMDB_API_KEY` gesetzt ist: nach Titel gesucht, inklusive Staffelposter und Folgenbilder. Hat die Suche das falsche Ergebnis gefunden, lässt sich auf der Serienseite die TMDB-ID angeben („Bilder von TMDB laden“).
+- Ohne Bild gibt es einen farbigen Platzhalter mit dem Titel.
+
 ## Tokenizer
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
@@ -147,12 +168,19 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `BETTER_AUTH_SECRET` | wird erzeugt | Geheimnis für die Sitzungen. Ohne Angabe beim ersten Start erzeugt und in `DATA_DIR/auth-secret` gespeichert |
 | `BASE_URL` | aus der Anfrage | Öffentliche Adresse, z. B. `https://watchabulary.example.org` |
 | `TRUSTED_ORIGINS` | leer | Weitere erlaubte Adressen für Anmeldeanfragen, kommagetrennt |
+| `TMDB_API_KEY` | leer | Optional: TMDB-API-Key (v3) oder Lese-Token (v4) für Poster und Folgenbilder |
+| `TMDB_LANGUAGE` | `de-DE` | Sprache für TMDB-Suche und Bilder |
 
 ### API
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| `GET` | `/api/media` | Serien/Filme mit Episoden |
+| `GET` | `/api/media` | Serien/Filme mit Episoden und Lernfortschritt (`progress`) |
+| `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
+| `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
+| `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
+| `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, in Arbeit) |
+| `GET` | `/api/features` | Welche Dienste eingerichtet sind (`tmdb`, `jellyfin`) |
 | `POST` | `/api/import` | Untertitel hochladen (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
 | `GET` | `/api/media-units/:id` | Episode |
 | `DELETE` | `/api/media-units/:id` | Episode löschen |

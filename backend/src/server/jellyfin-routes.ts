@@ -9,7 +9,7 @@ import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jel
 import { getJellyfinSession } from "../jellyfin/session.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
-import { getMediaUnit, linkMediaUnitToJellyfin, unitsByJellyfinItem } from "../media/media.js";
+import { getMediaUnit, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
   db: Db;
@@ -78,11 +78,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     return jf.client.mediaSources(jf.session, request.params.id);
   });
 
-  /** Vorschaubild (Cover) einer Serie oder Folge. */
-  app.get<{ Params: { id: string } }>("/api/jellyfin/items/:id/image", async (request, reply) => {
+  /** Bild einer Serie, Staffel oder Folge: Primary (Poster/Standbild) oder Backdrop (Hintergrund). */
+  app.get<{ Params: { id: string }; Querystring: { type?: string } }>("/api/jellyfin/items/:id/image", async (request, reply) => {
     const jf = session(request, reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
-    const response = await jf.client.fetchRaw(jf.session, `/Items/${request.params.id}/Images/Primary?maxHeight=360&quality=85`);
+    const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
+    const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";
+    const response = await jf.client.fetchRaw(jf.session, `/Items/${request.params.id}/Images/${type}?${size}&quality=85`);
     if (!response.ok || !response.body) return reply.code(404).send({ error: "Kein Bild" });
     reply.header("content-type", response.headers.get("content-type") ?? "image/jpeg");
     reply.header("cache-control", "private, max-age=86400");
@@ -130,6 +132,10 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
         replace,
       });
       linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
+      setJellyfinArtwork(db, result.mediaUnitId, {
+        mediaItemId: isMovie ? item.id : item.seriesId,
+        seasonId: isMovie ? null : item.seasonId,
+      });
       return reply.code(201).send(result);
     } catch (error) {
       if (error instanceof ImportConflictError) {

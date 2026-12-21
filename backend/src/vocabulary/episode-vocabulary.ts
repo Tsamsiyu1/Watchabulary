@@ -11,6 +11,7 @@ import {
   type LearningMode,
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
+import { jlptLevelsFor } from "./jlpt.js";
 
 /** Wortarten, die man meist nicht als eigene Vokabel lernen will. */
 export const FUNCTION_WORD_POS = ["PARTICLE", "AUX", "SYMBOL", "OTHER"];
@@ -34,6 +35,8 @@ export interface EpisodeVocabularyItem {
   firstStartTime: number;
   firstSubtitleId: number;
   status: string;
+  /** JLPT-Stufe der Grundform (5 = N5 … 1 = N1), sonst null */
+  jlpt: number | null;
 }
 
 export interface EpisodeVocabularyOptions {
@@ -108,6 +111,7 @@ export function getEpisodeVocabulary(
       firstStartTime: row.startTime,
       firstSubtitleId: row.subtitleId,
       status: "new",
+      jlpt: null,
     });
   }
 
@@ -134,6 +138,9 @@ export function getEpisodeVocabulary(
       (m) => m.meaning,
     );
   }
+
+  const jlpt = jlptLevelsFor(db, lemmaIds);
+  for (const item of items.values()) item.jlpt = jlpt.get(item.lemmaId) ?? null;
 
   // Lernstand im passenden Modus
   if (userId !== undefined) {

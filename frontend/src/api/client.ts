@@ -1,6 +1,18 @@
 export type LearningMode = "form" | "lemma";
 export type ProgressStatus = "new" | "learning" | "known" | "ignored";
 
+/** Lernfortschritt (global: ein gelerntes Wort zählt überall, wo es vorkommt). */
+export interface VocabularyProgress {
+  total: number;
+  known: number;
+  mastered: number;
+  learning: number;
+  ignored: number;
+  new: number;
+  learned: number;
+  percent: number;
+}
+
 export interface MediaUnit {
   id: number;
   mediaId: number;
@@ -11,6 +23,8 @@ export interface MediaUnit {
   subtitleCount: number;
   jellyfinItemId: string | null;
   jellyfinMediaSourceId: string | null;
+  artwork: { thumbUrl: string | null; seasonPosterUrl: string | null };
+  progress?: VocabularyProgress;
 }
 
 export interface Media {
@@ -18,7 +32,11 @@ export interface Media {
   title: string;
   type: string;
   language: string;
-  units: MediaUnit[];
+  artwork: { posterUrl: string | null; backdropUrl: string | null };
+  tmdbType: string | null;
+  tmdbId: number | null;
+  progress: VocabularyProgress;
+  units: (MediaUnit & { progress: VocabularyProgress })[];
 }
 
 export interface VocabularyItem {
@@ -35,6 +53,16 @@ export interface VocabularyItem {
   firstStartTime: number;
   firstSubtitleId: number;
   status: ProgressStatus;
+  /** JLPT-Stufe (5 = N5 … 1 = N1) */
+  jlpt: number | null;
+}
+
+export interface JlptLevelStats {
+  level: number;
+  listTotal: number;
+  inMedia: number;
+  learned: number;
+  learning: number;
 }
 
 export interface Occurrence {
@@ -95,6 +123,7 @@ export interface ReviewCard {
   pos: string;
   grammar: string | null;
   meanings: string[];
+  jlpt: number | null;
   examples: ReviewExample[];
   intervals: Record<Rating, string>;
 }
@@ -219,6 +248,12 @@ export const api = {
     request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
 
   listMedia: () => request<Media[]>("/api/media"),
+  getMedia: (id: number) => request<Media>(`/api/media/${id}`),
+  jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
+  features: () => request<{ tmdb: boolean; jellyfin: boolean }>("/api/features"),
+  refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
+    request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
+  overallProgress: () => request<VocabularyProgress & { mode: LearningMode }>("/api/progress"),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 

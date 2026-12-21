@@ -12,6 +12,7 @@ import {
   type VocabularyItem,
 } from "../api/client";
 import { playScene } from "../scene";
+import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
 
 const props = defineProps<{ unit: MediaUnit & { mediaTitle: string }; item: VocabularyItem }>();
@@ -71,6 +72,7 @@ const actions: { status: ProgressStatus; label: string }[] = [
 
     <h2 lang="ja" class="panel-word">
       <FuriganaText :text="item.baseForm" :reading="item.reading" />
+      <JlptBadge :level="item.jlpt" />
     </h2>
     <p v-if="item.kind === 'form' && item.text !== item.baseForm" class="panel-form" lang="ja">
       Form: <strong>{{ item.text }}</strong>

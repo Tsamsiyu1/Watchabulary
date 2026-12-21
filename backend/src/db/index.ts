@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { config } from "../config.js";
+import { syncJlptWords } from "../vocabulary/jlpt.js";
 import * as schema from "./schema.js";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -27,6 +28,7 @@ export function createDb(path: string = config.databasePath): Db {
 
 export function runMigrations(db: Db) {
   migrate(db, { migrationsFolder: config.migrationsFolder });
+  syncJlptWords(db);
 }
 
 let defaultDb: Db | undefined;
