@@ -50,21 +50,35 @@ Für Bedeutungen und Lesungen wird [jmdict-simplified](https://github.com/script
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
 Beim ersten Import wird daraus ein Index unter `data/jmdict/db` gebaut, das dauert einige Minuten.
 
+Optional, aber für Anime sehr nützlich: `jmnedict-all-*.json` (Namenswörterbuch) aus demselben Release ebenfalls nach `data/jmdict/` legen.
+Dann bekommen auch Figuren- und Ortsnamen Lesung und Erklärung (z. B. 目暮 → めぐれ, „Megure (Nachname)“).
+JMnedict wird nur gefragt, wenn JMdict ein Nomen nicht kennt.
+
+Die neueste passende Datei im Ordner wird automatisch gefunden, ein Update braucht keine Konfiguration.
+
 Pfade lassen sich über Umgebungsvariablen anpassen:
 
 | Variable | Standard |
 | --- | --- |
 | `DATA_DIR` | `data/` |
 | `DATABASE_PATH` | `$DATA_DIR/watchabulary.db` |
-| `JMDICT_JSON_PATH` | `$DATA_DIR/jmdict/jmdict-all-3.6.2.json` |
+| `JMDICT_JSON_PATH` | neueste `$DATA_DIR/jmdict/jmdict-all-*.json` |
 | `JMDICT_DB_PATH` | `$DATA_DIR/jmdict/db` |
+| `JMNEDICT_JSON_PATH` | neueste `$DATA_DIR/jmdict/jmnedict-*.json` |
+| `JMNEDICT_DB_PATH` | `$DATA_DIR/jmdict/jmnedict-db` |
 | `MEANING_LANGUAGES` | `ger,eng` |
 
 ## Untertitel importieren
 
+Unterstützt werden SRT, WebVTT und ASS/SSA (das übliche Format in Anime-MKVs). Das Format wird am Inhalt erkannt.
+Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) werden übersprungen.
+
 ```bash
-npm run import:srt -w backend -- /pfad/zur/datei.srt --title "Detektiv Conan" --season 1 --episode 1
+npm run import -w backend -- /pfad/zur/datei.ass --title "Detektiv Conan" --season 1 --episode 1
 ```
+
+Eingebettete Spuren aus einer MKV lassen sich z. B. mit ffmpeg herausziehen (`ffmpeg -i folge.mkv -map 0:s:0 folge.ass`).
+Später holt Watchabulary sie direkt über die Jellyfin-API.
 
 Optionen: `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episode neu importieren), `--no-dictionary` (ohne JMdict).
 Der Import läuft in einer Transaktion: Bricht er ab, bleibt die Datenbank unverändert.
