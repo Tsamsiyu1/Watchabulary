@@ -87,10 +87,13 @@ export async function importSubtitles(
   }
 
   // 2. Neue Grundformen im Wörterbuch nachschlagen
-  const wanted = new Map<string, { baseForm: string; pos: string }>();
+  const wanted = new Map<string, { baseForm: string; pos: string; reading: string | null }>();
   for (const subtitle of prepared) {
     for (const unit of subtitle.units) {
-      wanted.set(lemmaKey(unit.baseForm, unit.pos), { baseForm: unit.baseForm, pos: unit.pos });
+      const key = lemmaKey(unit.baseForm, unit.pos);
+      if (!wanted.has(key)) {
+        wanted.set(key, { baseForm: unit.baseForm, pos: unit.pos, reading: unit.reading });
+      }
     }
   }
 
@@ -148,14 +151,15 @@ export async function importSubtitles(
     }
 
     // Grundformen inkl. Bedeutungen und Kanji
-    for (const [key, { baseForm, pos }] of missing) {
+    for (const [key, { baseForm, pos, reading }] of missing) {
       const entry = lookups.get(key) ?? null;
       const [row] = tx
         .insert(lemmas)
         .values({
           baseForm,
           pos,
-          reading: entry?.reading ?? furiganaReadings.get(baseForm) ?? null,
+          // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
+          reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null,
           jmdictId: entry?.jmdictId ?? null,
         })
         .onConflictDoNothing()

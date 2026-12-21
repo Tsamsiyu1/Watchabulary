@@ -26,7 +26,7 @@ export interface Dictionary {
 
 /**
  * Prüft, ob eine JMdict-Wortart (z. B. "v5k", "adj-i") zu einer
- * Suzume-Wortart (z. B. "VERB", "ADJ") passt.
+ * Tokenizer-Wortart (z. B. "VERB", "ADJ") passt.
  */
 export function matchesWordClass(jmdictPos: string, wordClass: string): boolean {
   switch (wordClass) {

@@ -12,7 +12,7 @@ backend/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
     db/                  Drizzle-Schema und Verbindung (SQLite)
     import/              Import von Untertiteln
-    lib/japanese/        Tokenizer (Suzume), Grammatik-Erkennung, JMdict
+    lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     users/               Nutzereinstellungen (Lernmodus)
     vocabulary/          Vokabellisten pro Episode
@@ -30,6 +30,12 @@ Jede Vokabel wird doppelt erfasst:
 
 Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`, Standard) oder nur die Grundform (`lemma`) gelernt wird.
 `getEpisodeVocabulary()` liefert die Liste einer Episode im jeweiligen Modus.
+
+## Tokenizer
+
+Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
+UniDic liefert pro Wort Grundform, Lesung und Konjugationsform, erkennt viele Eigennamen und läuft ohne externe Dienste.
+Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel.
 
 ## Einrichtung
 
