@@ -48,4 +48,6 @@ export const config = {
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */
   meaningLanguages: (process.env.MEANING_LANGUAGES ?? "ger,eng").split(",").map((l) => l.trim()),
   migrationsFolder: resolve(repoRoot, "backend/drizzle"),
+  /** Gebautes Frontend, das der Server unter / ausliefert */
+  staticDir: resolve(process.env.STATIC_DIR ?? resolve(repoRoot, "frontend/dist")),
 };
