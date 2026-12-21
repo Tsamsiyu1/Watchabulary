@@ -1,0 +1,30 @@
+{
+  "name": "watchabulary",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tsamsiyu1/Watchabulary.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Tsamsiyu1/Watchabulary/issues"
+  },
+  "homepage": "https://github.com/Tsamsiyu1/Watchabulary#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@libraz/suzume": "^0.9.11",
+    "jmdict-simplified-node": "^1.1.2"
+  }
+}
