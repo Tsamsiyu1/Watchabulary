@@ -145,9 +145,14 @@ export const mediaUnits = sqliteTable(
     title: text("title"),
     /** z. B. "episode", "movie" */
     type: text("type").notNull(),
+    /** Verknüpftes Video in Jellyfin (Item-ID), z. B. für Szenen zu einer Vokabel */
+    jellyfinItemId: text("jellyfin_item_id"),
+    /** Jellyfin-Medienquelle (bei mehreren Versionen einer Folge) */
+    jellyfinMediaSourceId: text("jellyfin_media_source_id"),
     createdAt: createdAt(),
   },
   (table) => [
+    index("media_units_jellyfin_item_idx").on(table.jellyfinItemId),
     index("media_units_media_id_idx").on(table.mediaId),
     uniqueIndex("media_units_media_season_number_idx").on(
       table.mediaId,

@@ -4,14 +4,17 @@ import { ref, watch } from "vue";
 import {
   api,
   formatTime,
+  unitLabel,
   type ContextLine,
+  type MediaUnit,
   type Occurrence,
   type ProgressStatus,
   type VocabularyItem,
 } from "../api/client";
+import { playScene } from "../scene";
 import FuriganaText from "./FuriganaText.vue";
 
-const props = defineProps<{ unitId: number; item: VocabularyItem }>();
+const props = defineProps<{ unit: MediaUnit & { mediaTitle: string }; item: VocabularyItem }>();
 defineEmits<{ close: []; status: [ProgressStatus] }>();
 
 const occurrences = ref<Occurrence[]>([]);
@@ -21,7 +24,7 @@ watch(
   () => [props.item.kind, props.item.id],
   async () => {
     context.value = {};
-    occurrences.value = await api.getOccurrences(props.unitId, props.item.kind, props.item.id);
+    occurrences.value = await api.getOccurrences(props.unit.id, props.item.kind, props.item.id);
   },
   { immediate: true },
 );
@@ -40,6 +43,19 @@ const parts = (o: Occurrence) => [
   o.text.slice(o.positionStart, o.positionEnd),
   o.text.slice(o.positionEnd),
 ];
+
+/** Szene aus Jellyfin abspielen (nur wenn die Episode mit einem Video verknüpft ist). */
+function play(o: Occurrence) {
+  if (!props.unit.jellyfinItemId) return;
+  playScene({
+    itemId: props.unit.jellyfinItemId,
+    mediaSourceId: props.unit.jellyfinMediaSourceId,
+    title: `${props.unit.mediaTitle} · ${unitLabel(props.unit)}`,
+    startTime: o.startTime,
+    endTime: o.endTime,
+    text: o.text,
+  });
+}
 
 const actions: { status: ProgressStatus; label: string }[] = [
   { status: "known", label: "Kenne ich" },
@@ -85,9 +101,12 @@ const actions: { status: ProgressStatus; label: string }[] = [
     <h3>Vorkommen ({{ occurrences.length }})</h3>
     <ul class="occurrences">
       <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
-        <button type="button" class="time" title="Kontext anzeigen" @click="toggleContext(o.subtitleId)">
-          {{ formatTime(o.startTime) }}
-        </button>
+        <div class="occurrence-buttons">
+          <button type="button" class="time" title="Kontext anzeigen" @click="toggleContext(o.subtitleId)">
+            {{ formatTime(o.startTime) }}
+          </button>
+          <button v-if="unit.jellyfinItemId" type="button" class="play" title="Szene ansehen" @click="play(o)">▶</button>
+        </div>
         <div lang="ja">
           <template v-if="context[o.subtitleId]">
             <p

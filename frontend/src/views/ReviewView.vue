@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, formatTime, unitLabel, type Rating, type ReviewCard, type ReviewCounts } from "../api/client";
+import { api, formatTime, unitLabel, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample } from "../api/client";
 import FuriganaText from "../components/FuriganaText.vue";
+import { currentScene, playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{ episode: number | null }>();
@@ -83,9 +84,26 @@ const nextDue = computed(() => {
 /** Satz in drei Teile, damit das gelernte Wort hervorgehoben werden kann. */
 const split = (text: string, start: number, end: number) => [text.slice(0, start), text.slice(start, end), text.slice(end)];
 
+function play(example: ReviewExample) {
+  if (!example.jellyfinItemId) return;
+  playScene({
+    itemId: example.jellyfinItemId,
+    mediaSourceId: example.jellyfinMediaSourceId,
+    title: example.source,
+    startTime: example.startTime,
+    endTime: example.endTime,
+    text: example.text,
+  });
+}
+
 function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (!card.value) return;
+  if (!card.value || currentScene.value) return;
+  // S: Szene zum ersten Beispiel abspielen
+  if ((event.key === "s" || event.key === "S") && card.value.examples[0]?.jellyfinItemId) {
+    play(card.value.examples[0]);
+    return;
+  }
   if (!revealed.value && (event.key === " " || event.key === "Enter")) {
     event.preventDefault();
     revealed.value = true;
@@ -177,6 +195,9 @@ watch(
         >
           {{ card.examples[0].source }} · {{ formatTime(card.examples[0].startTime) }}
         </RouterLink>
+        <button v-if="card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
+          ▶ Szene ansehen <kbd>S</kbd>
+        </button>
       </div>
 
       <div v-if="revealed" class="flash-back">
@@ -200,6 +221,7 @@ watch(
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
               {{ example.source }} · {{ formatTime(example.startTime) }}
             </RouterLink>
+            <button v-if="example.jellyfinItemId" type="button" class="play" title="Szene ansehen" @click="play(example)">▶</button>
           </li>
         </ul>
       </div>

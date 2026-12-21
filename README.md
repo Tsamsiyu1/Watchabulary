@@ -127,6 +127,18 @@ Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Dann kann ma
 
 Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet hat: Das erste registrierte Konto übernimmt den bisherigen Lernstand.
 
+#### Folgen aus Jellyfin und Szenen zu jeder Vokabel
+
+Mit verknüpftem Jellyfin-Konto gibt es in der Bibliothek „Aus Jellyfin importieren“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+
+Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
+
+- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Weiter ansehen“ läuft weiter),
+- im Trainer „▶ Szene ansehen“ (Taste S) zum Beispielsatz,
+- auf der Episodenseite „▶ Folge ansehen“.
+
+Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token des Nutzers bleibt auf dem Server.
+
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `JELLYFIN_URL` | leer | z. B. `https://jellyfin.example.org` |
@@ -153,6 +165,12 @@ Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet 
 | `GET` | `/api/review/counts?mediaUnitId=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
+| `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
+| `GET` | `/api/jellyfin/series/:id/episodes` | Folgen einer Serie (mit `mediaUnitId`, falls importiert) |
+| `GET` | `/api/jellyfin/items/:id/sources` | Versionen einer Folge mit Untertitel- und japanischer Tonspur |
+| `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex`, `replace`) |
+| `PUT` | `/api/media-units/:id/jellyfin` | Episode mit einem Jellyfin-Video verknüpfen oder lösen |
+| `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für Szenen und ganze Folgen |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Registrierung offen? Jellyfin eingerichtet? |
 | `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |

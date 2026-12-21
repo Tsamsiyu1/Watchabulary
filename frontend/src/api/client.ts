@@ -9,6 +9,8 @@ export interface MediaUnit {
   title: string | null;
   type: string;
   subtitleCount: number;
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
 }
 
 export interface Media {
@@ -78,6 +80,9 @@ export interface ReviewExample {
   text: string;
   positionStart: number;
   positionEnd: number;
+  endTime: number;
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
 }
 
 export interface ReviewCard {
@@ -116,6 +121,50 @@ const reviewQuery = (mediaUnitId?: number | null) => {
   return params.toString();
 };
 
+export interface JellyfinItem {
+  id: string;
+  name: string;
+  type: "Series" | "Movie" | "Episode" | string;
+  year: number | null;
+  seriesName: string | null;
+  season: number | null;
+  episode: number | null;
+  hasImage: boolean;
+  /** Nur bei Folgen: schon importiert? */
+  mediaUnitId?: number | null;
+}
+
+export interface JellyfinSubtitleTrack {
+  index: number;
+  language: string | null;
+  title: string;
+  codec: string;
+  external: boolean;
+  isDefault: boolean;
+  textBased: boolean;
+}
+
+export interface JellyfinMediaSource {
+  id: string;
+  name: string;
+  subtitles: JellyfinSubtitleTrack[];
+  japaneseAudioIndex: number | null;
+}
+
+/** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
+export interface SceneRequest {
+  itemId: string;
+  mediaSourceId: string | null;
+  title: string;
+  /** Millisekunden; leer = ganze Folge von vorn */
+  startTime?: number;
+  endTime?: number;
+  /** Untertitelzeile, die unter dem Video steht */
+  text?: string;
+}
+
+export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -153,6 +202,13 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   getSettings: () => request<Settings>("/api/settings"),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
+
+  jellyfinLibrary: (search: string) =>
+    request<JellyfinItem[]>(`/api/jellyfin/library?search=${encodeURIComponent(search)}`),
+  jellyfinEpisodes: (seriesId: string) => request<JellyfinItem[]>(`/api/jellyfin/series/${seriesId}/episodes`),
+  jellyfinSources: (itemId: string) => request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources`),
+  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; replace?: boolean }) =>
+    request<ImportResult>("/api/jellyfin/import", json("POST", body)),
 
   reviewCounts: (mediaUnitId?: number | null) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(mediaUnitId)}`),
   nextReview: (mediaUnitId?: number | null) =>

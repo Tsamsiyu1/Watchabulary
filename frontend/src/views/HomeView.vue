@@ -3,7 +3,9 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { api, unitLabel, type ImportResult, type Media } from "../api/client";
+import { authConfig, currentUser } from "../auth";
 import ImportForm from "../components/ImportForm.vue";
+import JellyfinImport from "../components/JellyfinImport.vue";
 import { dueCounts } from "../settings";
 
 const router = useRouter();
@@ -38,7 +40,7 @@ onMounted(load);
         <ul class="unit-list">
           <li v-for="unit in entry.units" :key="unit.id">
             <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">
-              <span>{{ unitLabel(unit) }}</span>
+              <span>{{ unitLabel(unit) }}<span v-if="unit.jellyfinItemId" class="jf-linked" title="Video in Jellyfin"> ▶</span></span>
               <span class="muted">{{ unit.subtitleCount }} Zeilen</span>
             </RouterLink>
           </li>
@@ -62,6 +64,15 @@ onMounted(load);
         </RouterLink>
         <p v-else class="muted">Gerade nichts fällig.</p>
       </div>
+      <JellyfinImport
+        v-if="authConfig.jellyfin && currentUser?.jellyfinLinked"
+        @imported="onImported"
+        @changed="load"
+      />
+      <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
+        Verknüpfe unter <RouterLink to="/konto">Konto</RouterLink> dein Jellyfin, um Folgen direkt aus deiner Bibliothek
+        zu importieren und zu jeder Vokabel die Szene anzusehen.
+      </p>
       <ImportForm :known-titles="titles" @imported="onImported" />
     </aside>
   </div>

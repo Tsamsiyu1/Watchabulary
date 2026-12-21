@@ -153,6 +153,10 @@ export interface ReviewExample {
   text: string;
   positionStart: number;
   positionEnd: number;
+  endTime: number;
+  /** Verknüpftes Jellyfin-Video, falls vorhanden (für die Szene) */
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
 }
 
 export interface ReviewCard {
@@ -277,7 +281,10 @@ function findExamples(db: Db, kind: LearningMode, id: number, mediaUnitId?: numb
       mediaUnitId: subtitles.mediaUnitId,
       subtitleId: subtitles.id,
       startTime: subtitles.startTime,
+      endTime: subtitles.endTime,
       text: subtitles.text,
+      jellyfinItemId: mediaUnits.jellyfinItemId,
+      jellyfinMediaSourceId: mediaUnits.jellyfinMediaSourceId,
       positionStart: occurrences.positionStart,
       positionEnd: occurrences.positionEnd,
       title: media.title,

@@ -7,20 +7,13 @@ import { createJellyfinClient, type JellyfinClient } from "../src/jellyfin/clien
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
+import { createFakeJellyfin } from "./helpers/fake-jellyfin.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
 let app: FastifyInstance;
 
-/** Jellyfin-Attrappe: akzeptiert nur anna / jellypass. */
-const fakeJellyfin: JellyfinClient = {
-  url: "https://jellyfin.test",
-  async authenticate(username, password) {
-    return username === "anna" && password === "jellypass"
-      ? { userId: "jf-anna-id", userName: "anna", accessToken: "token-anna" }
-      : null;
-  },
-};
+const fakeJellyfin = createFakeJellyfin().client;
 
 async function setup(options: { jellyfin?: JellyfinClient | null; allowRegistration?: boolean } = {}) {
   db = createDb(":memory:");

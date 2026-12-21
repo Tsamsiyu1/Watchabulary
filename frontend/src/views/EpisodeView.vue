@@ -12,6 +12,7 @@ import {
 } from "../api/client";
 import FuriganaText from "../components/FuriganaText.vue";
 import OccurrencesPanel from "../components/OccurrencesPanel.vue";
+import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{ id: number }>();
@@ -102,6 +103,14 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <RouterLink to="/" class="muted back">← Bibliothek</RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} Untertitelzeilen</p>
+        <button
+          v-if="unit.jellyfinItemId"
+          type="button"
+          class="watch-button"
+          @click="playScene({ itemId: unit.jellyfinItemId, mediaSourceId: unit.jellyfinMediaSourceId, title: `${unit.mediaTitle} · ${unitLabel(unit)}` })"
+        >
+          ▶ Folge ansehen
+        </button>
       </div>
       <div class="stat">
         <strong>{{ stats.percent }} %</strong>
@@ -170,7 +179,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
 
       <OccurrencesPanel
         v-if="selected"
-        :unit-id="unit.id"
+        :unit="unit"
         :item="selected"
         @close="selected = null"
         @status="(status) => selected && setStatus(selected, status)"

@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { computed, defineAsyncComponent, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { currentUser, logout } from "./auth";
 import ModeToggle from "./components/ModeToggle.vue";
-import { computed } from "vue";
-
+import { currentScene } from "./scene";
 import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
 
 const router = useRouter();
+// Der Player (mit hls.js) wird erst geladen, wenn jemand eine Szene ansieht
+const ScenePlayer = defineAsyncComponent(() => import("./components/ScenePlayer.vue"));
 
 // Einstellungen laden, sobald jemand angemeldet ist
 watch(
@@ -44,4 +45,5 @@ async function signOut() {
   <main class="container">
     <RouterView />
   </main>
+  <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>

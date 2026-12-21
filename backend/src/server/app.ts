@@ -13,6 +13,8 @@ import { deleteMediaUnit, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
 import type { Auth } from "../auth/auth.js";
+import type { JellyfinClient } from "../jellyfin/client.js";
+import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
   getLearningMode,
@@ -33,6 +35,8 @@ export interface AppDependencies {
   staticDir?: string;
   /** Better Auth, siehe auth/auth.ts */
   auth: Auth;
+  /** Optionaler Jellyfin-Server (Import, Szenen) */
+  jellyfin?: JellyfinClient | null;
   logger?: boolean;
 }
 
@@ -304,6 +308,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       throw error;
     }
   });
+
+  // --- Jellyfin -------------------------------------------------------
+
+  await registerJellyfinRoutes(app, { db, tokenizer, dictionary, jellyfin: deps.jellyfin ?? null });
 
   // --- Frontend --------------------------------------------------------
 

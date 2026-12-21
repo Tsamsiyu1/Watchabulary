@@ -1,4 +1,4 @@
-import { asc, count, eq, sql } from "drizzle-orm";
+import { asc, count, eq, inArray, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { media, mediaUnits, subtitles } from "../db/schema.js";
@@ -11,6 +11,9 @@ export interface MediaUnitSummary {
   title: string | null;
   type: string;
   subtitleCount: number;
+  /** Verknüpftes Jellyfin-Video, sonst null */
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
 }
 
 export interface MediaSummary {
@@ -56,6 +59,8 @@ function listUnits(db: Db, id?: number): MediaUnitSummary[] {
       title: mediaUnits.title,
       type: mediaUnits.type,
       subtitleCount: count(subtitles.id),
+      jellyfinItemId: mediaUnits.jellyfinItemId,
+      jellyfinMediaSourceId: mediaUnits.jellyfinMediaSourceId,
     })
     .from(mediaUnits)
     .leftJoin(subtitles, eq(subtitles.mediaUnitId, mediaUnits.id))
@@ -63,4 +68,23 @@ function listUnits(db: Db, id?: number): MediaUnitSummary[] {
     .groupBy(mediaUnits.id)
     .orderBy(sql`${mediaUnits.season} IS NULL`, asc(mediaUnits.season), asc(mediaUnits.number))
     .all();
+}
+
+/** Verknüpft eine Episode mit einem Video in Jellyfin. */
+export function linkMediaUnitToJellyfin(db: Db, id: number, itemId: string | null, mediaSourceId: string | null) {
+  db.update(mediaUnits)
+    .set({ jellyfinItemId: itemId, jellyfinMediaSourceId: mediaSourceId })
+    .where(eq(mediaUnits.id, id))
+    .run();
+}
+
+/** Welche Jellyfin-Items schon importiert sind: Item-ID → media_unit-ID. */
+export function unitsByJellyfinItem(db: Db, itemIds: string[]): Map<string, number> {
+  if (itemIds.length === 0) return new Map();
+  const rows = db
+    .select({ id: mediaUnits.id, itemId: mediaUnits.jellyfinItemId })
+    .from(mediaUnits)
+    .where(inArray(mediaUnits.jellyfinItemId, itemIds))
+    .all();
+  return new Map(rows.map((row) => [row.itemId!, row.id]));
 }
