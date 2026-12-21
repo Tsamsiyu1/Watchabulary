@@ -17,6 +17,7 @@ import {
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
+import { jlptLevelsFor } from "../vocabulary/jlpt.js";
 
 /**
  * Vokabeltrainer im Stil von Anki mit FSRS (ts-fsrs, Modell FSRS-7).
@@ -171,6 +172,8 @@ export interface ReviewCard {
   pos: string;
   grammar: string | null;
   meanings: string[];
+  /** JLPT-Stufe (5 = N5 … 1 = N1), sonst null */
+  jlpt: number | null;
   /** Beispielsätze aus den Untertiteln */
   examples: ReviewExample[];
   /** Nächste Fälligkeit je Bewertung (ISO-Zeit), für die Beschriftung der Knöpfe */
@@ -269,6 +272,7 @@ function describeCard(
     pos: lemma.pos,
     grammar: form && form.grammar.length ? formatGrammar(form.grammar) : null,
     meanings,
+    jlpt: jlptLevelsFor(db, [lemma.id]).get(lemma.id) ?? null,
     examples: findExamples(db, kind, form?.id ?? lemma.id, options.mediaUnitId),
     intervals,
   };

@@ -2,10 +2,12 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { api, unitLabel, type ImportResult, type Media, type VocabularyProgress } from "../api/client";
+import { api, type ImportResult, type JlptLevelStats, type Media, type VocabularyProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
 import ImportForm from "../components/ImportForm.vue";
 import JellyfinImport from "../components/JellyfinImport.vue";
+import JlptOverview from "../components/JlptOverview.vue";
+import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import { dueCounts, learningMode } from "../settings";
 
@@ -13,8 +15,7 @@ const router = useRouter();
 const media = ref<Media[]>([]);
 const overall = ref<VocabularyProgress | null>(null);
 const loading = ref(true);
-/** Serien, deren Folgenliste eingeklappt ist */
-const collapsed = ref(new Set<number>());
+const jlpt = ref<JlptLevelStats[]>([]);
 
 const titles = computed(() => media.value.map((m) => m.title));
 const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
@@ -22,15 +23,12 @@ const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.n
 const vocabWord = computed(() => (learningMode.value === "form" ? "Formen" : "Wörter"));
 
 async function load() {
-  [media.value, overall.value] = await Promise.all([api.listMedia(), api.overallProgress()]);
+  [media.value, overall.value, jlpt.value] = await Promise.all([
+    api.listMedia(),
+    api.overallProgress(),
+    api.jlptStats(),
+  ]);
   loading.value = false;
-}
-
-function toggle(id: number) {
-  const next = new Set(collapsed.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  collapsed.value = next;
 }
 
 // Lernmodus gewechselt: Fortschritt neu berechnen
@@ -72,52 +70,37 @@ onMounted(load);
         </div>
 
         <h2 v-if="series.length" class="section-title">Serien</h2>
-        <div v-for="entry in series" :key="entry.id" class="card media-card">
-          <button type="button" class="media-head" @click="toggle(entry.id)">
-            <span class="media-title">
-              <span class="chevron">{{ collapsed.has(entry.id) ? "▸" : "▾" }}</span>
-              <h3>{{ entry.title }}</h3>
-              <span class="muted">{{ entry.units.length }} {{ entry.units.length === 1 ? "Folge" : "Folgen" }}</span>
-            </span>
-            <span class="media-stat">
-              <strong>{{ entry.progress.percent }} %</strong>
-              <span class="muted">{{ entry.progress.learned }} / {{ entry.progress.total - entry.progress.ignored }}</span>
-            </span>
-          </button>
-          <ProgressBar :progress="entry.progress" />
-
-          <ul v-if="!collapsed.has(entry.id)" class="unit-list">
-            <li v-for="unit in entry.units" :key="unit.id">
-              <RouterLink :to="{ name: 'episode', params: { id: unit.id } }" class="unit-row">
-                <span class="unit-name">
-                  {{ unitLabel(unit) }}<span v-if="unit.jellyfinItemId" class="jf-linked" title="Video in Jellyfin"> ▶</span>
-                </span>
-                <ProgressBar :progress="unit.progress" compact />
-                <span class="unit-stat">
-                  <strong>{{ unit.progress.percent }} %</strong>
-                  <span class="muted">{{ unit.progress.learned }} / {{ unit.progress.total - unit.progress.ignored }} {{ vocabWord }}</span>
-                </span>
-              </RouterLink>
-            </li>
-          </ul>
+        <div v-if="series.length" class="poster-grid">
+          <RouterLink
+            v-for="entry in series"
+            :key="entry.id"
+            :to="{ name: 'series', params: { id: entry.id } }"
+            class="poster-link"
+          >
+            <MediaPoster
+              :src="entry.artwork.posterUrl"
+              :title="entry.title"
+              :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'Folge' : 'Folgen'}`"
+              :progress="entry.progress"
+            />
+          </RouterLink>
         </div>
 
         <h2 v-if="movies.length" class="section-title">Filme</h2>
-        <div v-if="movies.length" class="card media-card">
-          <ul class="unit-list">
-            <li v-for="entry in movies" :key="entry.id">
-              <RouterLink :to="{ name: 'episode', params: { id: entry.units[0].id } }" class="unit-row">
-                <span class="unit-name">
-                  {{ entry.title }}<span v-if="entry.units[0].jellyfinItemId" class="jf-linked" title="Video in Jellyfin"> ▶</span>
-                </span>
-                <ProgressBar :progress="entry.progress" compact />
-                <span class="unit-stat">
-                  <strong>{{ entry.progress.percent }} %</strong>
-                  <span class="muted">{{ entry.progress.learned }} / {{ entry.progress.total - entry.progress.ignored }} {{ vocabWord }}</span>
-                </span>
-              </RouterLink>
-            </li>
-          </ul>
+        <div v-if="movies.length" class="poster-grid">
+          <RouterLink
+            v-for="entry in movies"
+            :key="entry.id"
+            :to="{ name: 'episode', params: { id: entry.units[0].id } }"
+            class="poster-link"
+          >
+            <MediaPoster
+              :src="entry.artwork.posterUrl"
+              :title="entry.title"
+              :subtitle="`${entry.progress.learned} / ${entry.progress.total - entry.progress.ignored} ${vocabWord}`"
+              :progress="entry.progress"
+            />
+          </RouterLink>
         </div>
       </template>
     </section>
@@ -138,6 +121,7 @@ onMounted(load);
         </RouterLink>
         <p v-else class="muted">Gerade nichts fällig.</p>
       </div>
+      <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
       <JellyfinImport
         v-if="authConfig.jellyfin && currentUser?.jellyfinLinked"
         @imported="onImported"

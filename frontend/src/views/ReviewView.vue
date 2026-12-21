@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api, formatTime, unitLabel, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample } from "../api/client";
+import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import { currentScene, playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
@@ -175,7 +176,10 @@ watch(
     </div>
 
     <article v-else class="card flashcard" :class="`state-${card.state}`">
-      <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
+      <span class="state-badges">
+        <JlptBadge :level="card.jlpt" />
+        <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
+      </span>
 
       <div class="flash-front">
         <FuriganaText

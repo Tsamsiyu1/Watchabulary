@@ -11,6 +11,7 @@ import {
 import { Tokenizer } from "../lib/japanese/tokenize.js";
 import { createAuth } from "../auth/auth.js";
 import { createJellyfinClient } from "../jellyfin/client.js";
+import { createTmdbClient } from "../artwork/tmdb.js";
 import { buildApp } from "./app.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -46,6 +47,7 @@ const app = await buildApp({
   dictionary: await openDictionary(),
   staticDir: config.staticDir,
   jellyfin,
+  tmdb: config.tmdbApiKey ? createTmdbClient(config.tmdbApiKey, { language: config.tmdbLanguage }) : null,
   auth: createAuth({
     db,
     secret: config.authSecret,

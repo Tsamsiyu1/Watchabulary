@@ -9,11 +9,13 @@ import { ImportConflictError, importSubtitles } from "../import/import-subtitles
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
-import { deleteMediaUnit, getMediaUnit, listMedia } from "../media/media.js";
+import { deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
 import type { Auth } from "../auth/auth.js";
 import type { JellyfinClient } from "../jellyfin/client.js";
+import { refreshTmdbArtwork } from "../artwork/artwork.js";
+import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
@@ -25,6 +27,7 @@ import {
 } from "../users/settings.js";
 import { addEpisodeToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
+import { getJlptStats } from "../vocabulary/jlpt.js";
 import { emptyProgress, getOverallProgress, getProgress } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
@@ -38,6 +41,8 @@ export interface AppDependencies {
   auth: Auth;
   /** Optionaler Jellyfin-Server (Import, Szenen) */
   jellyfin?: JellyfinClient | null;
+  /** Optional: TMDB für Poster von Medien ohne Jellyfin */
+  tmdb?: TmdbClient | null;
   logger?: boolean;
 }
 
@@ -76,6 +81,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const app = Fastify({ logger: deps.logger ?? false });
 
   const { auth } = deps;
+  const tmdb = deps.tmdb ?? null;
 
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
@@ -212,6 +218,45 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     }));
   });
 
+  /** Eine Serie bzw. ein Film mit Folgen, Bildern und Fortschritt. */
+  app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {
+    const id = toId(request.params.id);
+    const entry = id && getMedia(db, id);
+    if (!entry) return reply.code(404).send({ error: "Nicht gefunden" });
+    const mode = getLearningMode(db, request.userId);
+    const byUnit = getProgress(db, request.userId, mode, "unit");
+    return {
+      ...entry,
+      progress: getProgress(db, request.userId, mode, "media", entry.id).get(entry.id) ?? emptyProgress(),
+      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
+    };
+  });
+
+  app.get("/api/features", async () => ({ tmdb: Boolean(tmdb), jellyfin: Boolean(deps.jellyfin) }));
+
+  /** Bilder von TMDB (neu) laden, optional mit fester TMDB-ID, falls die Suche danebenlag. */
+  app.post<{ Params: { id: string }; Body: { tmdbId?: number; type?: string } }>(
+    "/api/media/:id/artwork",
+    async (request, reply) => {
+      if (!tmdb) return reply.code(404).send({ error: "Kein TMDB-API-Key eingerichtet (TMDB_API_KEY)" });
+      const id = toId(request.params.id);
+      if (!id || !getMedia(db, id)) return reply.code(404).send({ error: "Nicht gefunden" });
+      const { tmdbId, type } = request.body ?? {};
+      const override =
+        Number.isInteger(tmdbId) && (type === "tv" || type === "movie") ? { tmdbId: tmdbId as number, type } : undefined;
+      try {
+        const found = await refreshTmdbArtwork(db, tmdb, id, override);
+        if (!found) return reply.code(404).send({ error: "Bei TMDB nichts gefunden" });
+      } catch (error) {
+        if (error instanceof TmdbError) return reply.code(502).send({ error: error.message });
+        throw error;
+      }
+      return getMedia(db, id);
+    },
+  );
+
+  app.get("/api/jlpt", async (request) => getJlptStats(db, request.userId, getLearningMode(db, request.userId)));
+
   app.get("/api/progress", async (request) => {
     const mode = getLearningMode(db, request.userId);
     return { mode, ...getOverallProgress(db, request.userId, mode) };
@@ -317,6 +362,11 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         },
         replace: field("replace") === "true",
       });
+      // Poster im Hintergrund von TMDB holen, falls noch keins da ist
+      const entry = getMedia(db, result.mediaId);
+      if (tmdb && entry && !entry.artwork.posterUrl) {
+        refreshTmdbArtwork(db, tmdb, entry.id).catch((error) => request.log.warn({ error }, "TMDB-Bilder fehlgeschlagen"));
+      }
       return reply.code(201).send(result);
     } catch (error) {
       if (error instanceof ImportConflictError) {

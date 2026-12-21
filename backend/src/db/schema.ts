@@ -126,6 +126,12 @@ export const media = sqliteTable(
     /** z. B. "anime", "series", "movie" */
     type: text("type").notNull(),
     language: text("language").notNull().default("ja"),
+    /** Serie bzw. Film in Jellyfin (für Poster) */
+    jellyfinItemId: text("jellyfin_item_id"),
+    /** Eintrag bei TMDB ("tv" oder "movie") und Posterpfad (image.tmdb.org) */
+    tmdbType: text("tmdb_type"),
+    tmdbId: integer("tmdb_id"),
+    tmdbPosterPath: text("tmdb_poster_path"),
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex("media_title_type_idx").on(table.title, table.type)],
@@ -149,6 +155,11 @@ export const mediaUnits = sqliteTable(
     jellyfinItemId: text("jellyfin_item_id"),
     /** Jellyfin-Medienquelle (bei mehreren Versionen einer Folge) */
     jellyfinMediaSourceId: text("jellyfin_media_source_id"),
+    /** Staffel in Jellyfin (für das Staffelbild) */
+    jellyfinSeasonId: text("jellyfin_season_id"),
+    /** TMDB: Standbild der Folge und Poster der Staffel */
+    tmdbStillPath: text("tmdb_still_path"),
+    tmdbSeasonPosterPath: text("tmdb_season_poster_path"),
     createdAt: createdAt(),
   },
   (table) => [
@@ -373,4 +384,19 @@ export const reviewLogs = sqliteTable(
     index("review_logs_user_reviewed_idx").on(table.userId, table.reviewedAt),
     index("review_logs_progress_idx").on(table.progressId),
   ],
+);
+
+/**
+ * JLPT-Stufen (5 = N5 … 1 = N1) je JMdict-Eintrag, aus resources/jlpt.csv
+ * beim Start geladen. Zuordnung zu Grundformen über die View lemma_jlpt.
+ */
+export const jlptWords = sqliteTable(
+  "jlpt_words",
+  {
+    jmdictId: text("jmdict_id").primaryKey(),
+    level: integer("level").notNull(),
+    kanji: text("kanji").notNull().default(""),
+    kana: text("kana").notNull(),
+  },
+  (table) => [index("jlpt_words_kanji_idx").on(table.kanji), index("jlpt_words_kana_idx").on(table.kana)],
 );

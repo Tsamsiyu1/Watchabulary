@@ -13,6 +13,8 @@ const episode: JellyfinItem = {
   season: 1,
   episode: 3,
   hasImage: true,
+  seriesId: SERIES_ID,
+  seasonId: "e".repeat(32),
 };
 
 const sources: JellyfinMediaSource[] = [
@@ -49,7 +51,7 @@ export function createFakeJellyfin() {
         : null;
     },
     async searchLibrary(_session, search) {
-      const series: JellyfinItem = { ...episode, id: SERIES_ID, name: "Detektiv Conan", type: "Series", seriesName: null, season: null, episode: null };
+      const series: JellyfinItem = { ...episode, id: SERIES_ID, name: "Detektiv Conan", type: "Series", seriesName: null, season: null, episode: null, seriesId: null, seasonId: null };
       return [series].filter((item) => item.name.includes(search));
     },
     async episodes(_session, seriesId) {

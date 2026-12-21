@@ -25,6 +25,9 @@ export interface JellyfinItem {
   episode: number | null;
   /** Hat Jellyfin ein Vorschaubild? */
   hasImage: boolean;
+  /** Bei Folgen: Serie und Staffel in Jellyfin */
+  seriesId: string | null;
+  seasonId: string | null;
 }
 
 export interface JellyfinSubtitleTrack {
@@ -90,6 +93,8 @@ interface RawItem {
   ParentIndexNumber?: number;
   IndexNumber?: number;
   ImageTags?: Record<string, string>;
+  SeriesId?: string;
+  SeasonId?: string;
 }
 
 const toItem = (raw: RawItem): JellyfinItem => ({
@@ -101,6 +106,8 @@ const toItem = (raw: RawItem): JellyfinItem => ({
   season: raw.ParentIndexNumber ?? null,
   episode: raw.IndexNumber ?? null,
   hasImage: Boolean(raw.ImageTags?.Primary),
+  seriesId: raw.SeriesId ?? null,
+  seasonId: raw.SeasonId ?? null,
 });
 
 interface RawStream {

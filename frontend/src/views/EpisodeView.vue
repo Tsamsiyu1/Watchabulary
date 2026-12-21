@@ -10,6 +10,7 @@ import {
   type ReviewCounts,
   type VocabularyItem,
 } from "../api/client";
+import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import OccurrencesPanel from "../components/OccurrencesPanel.vue";
 import ProgressBar from "../components/ProgressBar.vue";
@@ -99,7 +100,12 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
   <div v-if="unit" class="episode">
     <div class="episode-head">
       <div>
-        <RouterLink to="/" class="muted back">← Bibliothek</RouterLink>
+        <RouterLink
+          :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : '/'"
+          class="muted back"
+        >
+          ← {{ unit.number !== null ? unit.mediaTitle : "Bibliothek" }}
+        </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} Untertitelzeilen</p>
         <button
@@ -171,6 +177,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             <span v-if="item.grammar" class="grammar">{{ item.grammar }}</span>
           </div>
           <div class="vocab-meta muted">
+            <JlptBadge :level="item.jlpt" />
             <span title="Vorkommen">{{ item.occurrenceCount }}×</span>
             <span title="Erstes Vorkommen">{{ formatTime(item.firstStartTime) }}</span>
             <span :class="['badge', `badge-${item.status}`]">{{ statusLabels[item.status] }}</span>

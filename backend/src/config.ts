@@ -69,6 +69,10 @@ export const config = {
   migrationsFolder: resolve(repoRoot, "backend/drizzle"),
   /** Optionaler Jellyfin-Server für Anmeldung und Bibliothek */
   jellyfinUrl: process.env.JELLYFIN_URL?.trim() || null,
+  /** Optional: TMDB-API-Key (v3) oder Lesetoken (v4) für Poster und Standbilder */
+  tmdbApiKey: process.env.TMDB_API_KEY?.trim() || null,
+  /** Sprache der TMDB-Abfragen (beeinflusst, welches Poster gewählt wird) */
+  tmdbLanguage: process.env.TMDB_LANGUAGE?.trim() || "de-DE",
   /** Dürfen sich neue Nutzer selbst registrieren? */
   allowRegistration: process.env.ALLOW_REGISTRATION !== "false",
   /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */
