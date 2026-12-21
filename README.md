@@ -34,6 +34,17 @@ Jede Vokabel wird doppelt erfasst:
 Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`, Standard) oder nur die Grundform (`lemma`) gelernt wird.
 `getEpisodeVocabulary()` liefert die Liste einer Episode im jeweiligen Modus.
 
+## Vokabeltrainer (Spaced Repetition)
+
+Wörter mit dem Status „Lerne ich“ landen im Trainer. In einer Episode nimmt „Alle neuen in den Trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Gelernt wird wie in Anki:
+
+- Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
+- Bewertung mit Nochmal / Schwer / Gut / Einfach (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Gut“). Unter jedem Knopf steht, wann die Karte wiederkommt.
+- Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Lernkarten, die in den nächsten 20 Minuten fällig werden, werden vorgezogen, wenn sonst nichts ansteht.
+- Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Konto“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
+- Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
+- Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
+
 ## Tokenizer
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
@@ -41,6 +52,8 @@ UniDic liefert pro Wort Grundform, Lesung und Konjugationsform, erkennt viele Ei
 Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel.
 
 ## Einrichtung
+
+Voraussetzung: Node.js 24 oder neuer (ts-fsrs 6 verlangt das).
 
 ```bash
 npm install
@@ -114,6 +127,18 @@ Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Dann kann ma
 
 Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet hat: Das erste registrierte Konto übernimmt den bisherigen Lernstand.
 
+#### Folgen aus Jellyfin und Szenen zu jeder Vokabel
+
+Mit verknüpftem Jellyfin-Konto gibt es in der Bibliothek „Aus Jellyfin importieren“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+
+Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
+
+- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Weiter ansehen“ läuft weiter),
+- im Trainer „▶ Szene ansehen“ (Taste S) zum Beispielsatz,
+- auf der Episodenseite „▶ Folge ansehen“.
+
+Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token des Nutzers bleibt auf dem Server.
+
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `JELLYFIN_URL` | leer | z. B. `https://jellyfin.example.org` |
@@ -135,7 +160,17 @@ Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet 
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
-| `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`) |
+| `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
+| `GET` | `/api/review/next?mediaUnitId=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen) |
+| `GET` | `/api/review/counts?mediaUnitId=&dayStart=` | Nur die Zähler |
+| `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
+| `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
+| `GET` | `/api/jellyfin/series/:id/episodes` | Folgen einer Serie (mit `mediaUnitId`, falls importiert) |
+| `GET` | `/api/jellyfin/items/:id/sources` | Versionen einer Folge mit Untertitel- und japanischer Tonspur |
+| `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex`, `replace`) |
+| `PUT` | `/api/media-units/:id/jellyfin` | Episode mit einem Jellyfin-Video verknüpfen oder lösen |
+| `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für Szenen und ganze Folgen |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Registrierung offen? Jellyfin eingerichtet? |
 | `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |

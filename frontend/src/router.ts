@@ -6,12 +6,19 @@ import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
+import ReviewView from "./views/ReviewView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", name: "home", component: HomeView },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
+    {
+      path: "/lernen",
+      name: "review",
+      component: ReviewView,
+      props: (route) => ({ episode: route.query.episode ? Number(route.query.episode) : null }),
+    },
     { path: "/konto", name: "account", component: AccountView },
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
   ],

@@ -16,14 +16,19 @@ export function setProgress(
 ) {
   const column = kind === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const existing = db
-    .select({ id: learningProgress.id })
+    .select({ id: learningProgress.id, addedAt: learningProgress.addedAt })
     .from(learningProgress)
     .where(and(eq(learningProgress.userId, userId), eq(column, id)))
     .get();
 
   if (existing) {
     db.update(learningProgress)
-      .set({ status, lastSeenAt: new Date() })
+      .set({
+        status,
+        lastSeenAt: new Date(),
+        // Erstes Mal "lernen": ab jetzt im Vokabeltrainer
+        ...(status === "learning" && !existing.addedAt ? { addedAt: new Date() } : {}),
+      })
       .where(eq(learningProgress.id, existing.id))
       .run();
     return;
@@ -36,6 +41,7 @@ export function setProgress(
       lemmaId: kind === "lemma" ? id : null,
       status,
       lastSeenAt: new Date(),
+      addedAt: status === "learning" ? new Date() : null,
     })
     .run();
 }

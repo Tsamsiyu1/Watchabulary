@@ -38,17 +38,20 @@ async function openDictionary(): Promise<Dictionary | null> {
   return new ChainedDictionary([jmdict, jmnedict]);
 }
 
+const jellyfin = config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null;
+
 const app = await buildApp({
   db,
   tokenizer,
   dictionary: await openDictionary(),
   staticDir: config.staticDir,
+  jellyfin,
   auth: createAuth({
     db,
     secret: config.authSecret,
     baseURL: config.baseUrl,
     trustedOrigins: config.trustedOrigins,
-    jellyfin: config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null,
+    jellyfin,
     allowRegistration: config.allowRegistration,
     secureCookies: config.secureCookies,
   }),

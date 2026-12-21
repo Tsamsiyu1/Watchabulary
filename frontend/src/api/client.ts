@@ -9,6 +9,8 @@ export interface MediaUnit {
   title: string | null;
   type: string;
   subtitleCount: number;
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
 }
 
 export interface Media {
@@ -61,6 +63,108 @@ export interface ImportResult {
   formCount: number;
 }
 
+export type Rating = "again" | "hard" | "good" | "easy";
+
+export interface ReviewCounts {
+  new: number;
+  learning: number;
+  review: number;
+  nextDueAt: string | null;
+}
+
+export interface ReviewExample {
+  mediaUnitId: number;
+  source: string;
+  subtitleId: number;
+  startTime: number;
+  text: string;
+  positionStart: number;
+  positionEnd: number;
+  endTime: number;
+  jellyfinItemId: string | null;
+  jellyfinMediaSourceId: string | null;
+}
+
+export interface ReviewCard {
+  progressId: number;
+  kind: LearningMode;
+  state: "new" | "learning" | "review" | "relearning";
+  text: string;
+  baseForm: string;
+  reading: string | null;
+  pos: string;
+  grammar: string | null;
+  meanings: string[];
+  examples: ReviewExample[];
+  intervals: Record<Rating, string>;
+}
+
+export interface Settings {
+  learningMode: LearningMode;
+  newCardsPerDay: number;
+}
+
+/**
+ * Beginn des Lerntags wie in Anki: 4 Uhr morgens Ortszeit.
+ * Wer nach Mitternacht noch lernt, zählt zum Vortag.
+ */
+export function learningDayStart(now = new Date()): Date {
+  const start = new Date(now);
+  start.setHours(4, 0, 0, 0);
+  if (now < start) start.setDate(start.getDate() - 1);
+  return start;
+}
+
+const reviewQuery = (mediaUnitId?: number | null) => {
+  const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
+  if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
+  return params.toString();
+};
+
+export interface JellyfinItem {
+  id: string;
+  name: string;
+  type: "Series" | "Movie" | "Episode" | string;
+  year: number | null;
+  seriesName: string | null;
+  season: number | null;
+  episode: number | null;
+  hasImage: boolean;
+  /** Nur bei Folgen: schon importiert? */
+  mediaUnitId?: number | null;
+}
+
+export interface JellyfinSubtitleTrack {
+  index: number;
+  language: string | null;
+  title: string;
+  codec: string;
+  external: boolean;
+  isDefault: boolean;
+  textBased: boolean;
+}
+
+export interface JellyfinMediaSource {
+  id: string;
+  name: string;
+  subtitles: JellyfinSubtitleTrack[];
+  japaneseAudioIndex: number | null;
+}
+
+/** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
+export interface SceneRequest {
+  itemId: string;
+  mediaSourceId: string | null;
+  title: string;
+  /** Millisekunden; leer = ganze Folge von vorn */
+  startTime?: number;
+  endTime?: number;
+  /** Untertitelzeile, die unter dem Video steht */
+  text?: string;
+}
+
+export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -96,9 +200,23 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const api = {
-  getSettings: () => request<{ learningMode: LearningMode }>("/api/settings"),
-  setLearningMode: (learningMode: LearningMode) =>
-    request<{ learningMode: LearningMode }>("/api/settings", json("PUT", { learningMode })),
+  getSettings: () => request<Settings>("/api/settings"),
+  saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
+
+  jellyfinLibrary: (search: string) =>
+    request<JellyfinItem[]>(`/api/jellyfin/library?search=${encodeURIComponent(search)}`),
+  jellyfinEpisodes: (seriesId: string) => request<JellyfinItem[]>(`/api/jellyfin/series/${seriesId}/episodes`),
+  jellyfinSources: (itemId: string) => request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources`),
+  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; replace?: boolean }) =>
+    request<ImportResult>("/api/jellyfin/import", json("POST", body)),
+
+  reviewCounts: (mediaUnitId?: number | null) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(mediaUnitId)}`),
+  nextReview: (mediaUnitId?: number | null) =>
+    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(mediaUnitId)}`),
+  answerReview: (progressId: number, rating: Rating) =>
+    request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
+  addEpisodeToDeck: (mediaUnitId: number) =>
+    request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
 
   listMedia: () => request<Media[]>("/api/media"),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),

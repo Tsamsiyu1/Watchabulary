@@ -7,20 +7,13 @@ import { createJellyfinClient, type JellyfinClient } from "../src/jellyfin/clien
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
+import { createFakeJellyfin } from "./helpers/fake-jellyfin.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
 let app: FastifyInstance;
 
-/** Jellyfin-Attrappe: akzeptiert nur anna / jellypass. */
-const fakeJellyfin: JellyfinClient = {
-  url: "https://jellyfin.test",
-  async authenticate(username, password) {
-    return username === "anna" && password === "jellypass"
-      ? { userId: "jf-anna-id", userName: "anna", accessToken: "token-anna" }
-      : null;
-  },
-};
+const fakeJellyfin = createFakeJellyfin().client;
 
 async function setup(options: { jellyfin?: JellyfinClient | null; allowRegistration?: boolean } = {}) {
   db = createDb(":memory:");
@@ -104,7 +97,7 @@ describe("Lokale Konten", () => {
     const userId = Number(response.json().user.id);
     expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
     expect(db.select().from(learningProgress).all()).toMatchObject([{ userId, status: "known" }]);
-    expect((await get("/api/settings", cookieOf(response))).json()).toEqual({ learningMode: "lemma" });
+    expect((await get("/api/settings", cookieOf(response))).json()).toMatchObject({ learningMode: "lemma" });
   });
 
   it("lässt sich die Registrierung abschalten", async () => {

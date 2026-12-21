@@ -15,6 +15,20 @@
       "when": 1797881232713,
       "tag": "0001_better_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797881918878,
+      "tag": "0002_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797882671398,
+      "tag": "0003_jellyfin_media",
+      "breakpoints": true
     }
   ]
 }
