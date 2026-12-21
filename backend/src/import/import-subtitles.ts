@@ -1,0 +1,332 @@
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+
+import type { Db } from "../db/index.js";
+import {
+  kanji,
+  lemmaKanji,
+  lemmaMeanings,
+  lemmas,
+  media,
+  mediaUnits,
+  occurrences,
+  subtitles,
+  wordForms,
+} from "../db/schema.js";
+import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
+import type { LearningUnit, Tokenizer } from "../lib/japanese/tokenize.js";
+import { cleanSubtitleText } from "../lib/subtitles/clean.js";
+import { parseSrt } from "../lib/subtitles/srt.js";
+
+export interface ImportSubtitlesInput {
+  /** Inhalt der SRT- oder VTT-Datei */
+  content: string;
+  media: { title: string; type: string; language?: string };
+  unit: { type: string; season?: number | null; number?: number | null; title?: string | null };
+  /** Vorhandene Episode ersetzen statt abzubrechen */
+  replace?: boolean;
+}
+
+export interface ImportSubtitlesResult {
+  mediaId: number;
+  mediaUnitId: number;
+  subtitleCount: number;
+  occurrenceCount: number;
+  newLemmaCount: number;
+  formCount: number;
+}
+
+export class ImportConflictError extends Error {
+  constructor(readonly mediaUnitId: number) {
+    super(
+      `Diese Episode wurde bereits importiert (media_unit ${mediaUnitId}). ` +
+        `Mit "replace" wird sie neu importiert.`,
+    );
+  }
+}
+
+interface PreparedSubtitle {
+  number: number;
+  startTime: number;
+  endTime: number;
+  text: string;
+  units: LearningUnit[];
+}
+
+const lemmaKey = (baseForm: string, pos: string) => `${pos}\u0000${baseForm}`;
+const HAN = /\p{Script=Han}/u;
+const CHUNK = 500;
+
+/**
+ * Importiert eine Untertiteldatei: Untertitel, Grundformen (mit Bedeutungen
+ * und Lesung aus dem Wörterbuch), konkrete Formen und ihre Vorkommen.
+ *
+ * Ablauf: Analyse und Wörterbuch-Lookups laufen vorab (asynchron),
+ * geschrieben wird danach in einer einzigen Transaktion. Bricht etwas ab,
+ * bleibt die Datenbank unverändert.
+ */
+export async function importSubtitles(
+  db: Db,
+  tokenizer: Tokenizer,
+  dictionary: Dictionary | null,
+  input: ImportSubtitlesInput,
+): Promise<ImportSubtitlesResult> {
+  // 1. Parsen, bereinigen, tokenisieren
+  const furiganaReadings = new Map<string, string>();
+  const prepared: PreparedSubtitle[] = [];
+
+  for (const cue of parseSrt(input.content)) {
+    const cleaned = cleanSubtitleText(cue.text);
+    if (!cleaned.text) continue;
+
+    for (const { base, reading } of cleaned.furigana) {
+      if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);
+    }
+
+    const { text, units } = tokenizer.tokenize(cleaned.text);
+    prepared.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text, units });
+  }
+
+  // 2. Neue Grundformen im Wörterbuch nachschlagen
+  const wanted = new Map<string, { baseForm: string; pos: string; reading: string | null }>();
+  for (const subtitle of prepared) {
+    for (const unit of subtitle.units) {
+      const key = lemmaKey(unit.baseForm, unit.pos);
+      if (!wanted.has(key)) {
+        wanted.set(key, { baseForm: unit.baseForm, pos: unit.pos, reading: unit.reading });
+      }
+    }
+  }
+
+  const existing = new Set(
+    (await selectLemmas(db, [...wanted.values()])).map((l) => lemmaKey(l.baseForm, l.pos)),
+  );
+  const missing = [...wanted.entries()].filter(([key]) => !existing.has(key));
+
+  const lookups = new Map<string, DictionaryEntry | null>();
+  if (dictionary) {
+    for (const [key, { baseForm, pos }] of missing) {
+      lookups.set(key, await dictionary.lookup(baseForm, pos));
+    }
+  }
+
+  // 3. Alles in einer Transaktion schreiben
+  return db.transaction((tx) => {
+    const mediaId = upsertMedia(tx, input.media);
+
+    const existingUnit = findMediaUnit(tx, mediaId, input.unit);
+    if (existingUnit) {
+      if (!input.replace) throw new ImportConflictError(existingUnit);
+      tx.delete(mediaUnits).where(eq(mediaUnits.id, existingUnit)).run();
+    }
+
+    const [unitRow] = tx
+      .insert(mediaUnits)
+      .values({
+        mediaId,
+        type: input.unit.type,
+        season: input.unit.season ?? null,
+        number: input.unit.number ?? null,
+        title: input.unit.title ?? null,
+      })
+      .returning({ id: mediaUnits.id })
+      .all();
+
+    // Untertitel
+    const subtitleIds: number[] = [];
+    for (const batch of chunks(prepared)) {
+      const rows = tx
+        .insert(subtitles)
+        .values(
+          batch.map((s) => ({
+            mediaUnitId: unitRow.id,
+            number: s.number,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            text: s.text,
+          })),
+        )
+        .returning({ id: subtitles.id })
+        .all();
+      subtitleIds.push(...rows.map((r) => r.id));
+    }
+
+    // Grundformen inkl. Bedeutungen und Kanji
+    for (const [key, { baseForm, pos, reading }] of missing) {
+      const entry = lookups.get(key) ?? null;
+      const [row] = tx
+        .insert(lemmas)
+        .values({
+          baseForm,
+          pos,
+          // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
+          reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null,
+          jmdictId: entry?.jmdictId ?? null,
+        })
+        .onConflictDoNothing()
+        .returning({ id: lemmas.id })
+        .all();
+
+      if (!row) continue;
+
+      if (entry?.meanings.length) {
+        tx.insert(lemmaMeanings)
+          .values(
+            entry.meanings.map((m, position) => ({
+              lemmaId: row.id,
+              language: m.language,
+              meaning: m.text,
+              position,
+            })),
+          )
+          .onConflictDoNothing()
+          .run();
+      }
+
+      insertKanji(tx, row.id, baseForm);
+    }
+
+    const lemmaIds = new Map(
+      selectLemmasSync(tx, [...wanted.values()]).map((l) => [lemmaKey(l.baseForm, l.pos), l.id]),
+    );
+
+    // Formen
+    const formValues = new Map<string, { lemmaId: number; surface: string; grammar: string[] }>();
+    for (const subtitle of prepared) {
+      for (const unit of subtitle.units) {
+        const lemmaId = lemmaIds.get(lemmaKey(unit.baseForm, unit.pos))!;
+        formValues.set(`${lemmaId}\u0000${unit.surface}`, {
+          lemmaId,
+          surface: unit.surface,
+          grammar: unit.grammar,
+        });
+      }
+    }
+
+    for (const batch of chunks([...formValues.values()])) {
+      tx.insert(wordForms).values(batch).onConflictDoNothing().run();
+    }
+
+    const formIds = new Map<string, number>();
+    for (const batch of chunks([...formValues.values()])) {
+      const rows = tx
+        .select({ id: wordForms.id, lemmaId: wordForms.lemmaId, surface: wordForms.surface })
+        .from(wordForms)
+        .where(
+          sql.join(
+            batch.map(
+              (f) => sql`(${wordForms.lemmaId} = ${f.lemmaId} AND ${wordForms.surface} = ${f.surface})`,
+            ),
+            sql` OR `,
+          ),
+        )
+        .all();
+      for (const row of rows) formIds.set(`${row.lemmaId}\u0000${row.surface}`, row.id);
+    }
+
+    // Vorkommen
+    const occurrenceValues = prepared.flatMap((subtitle, index) =>
+      subtitle.units.map((unit) => ({
+        formId: formIds.get(
+          `${lemmaIds.get(lemmaKey(unit.baseForm, unit.pos))}\u0000${unit.surface}`,
+        )!,
+        subtitleId: subtitleIds[index],
+        positionStart: unit.start,
+        positionEnd: unit.end,
+      })),
+    );
+
+    for (const batch of chunks(occurrenceValues)) {
+      tx.insert(occurrences).values(batch).run();
+    }
+
+    return {
+      mediaId,
+      mediaUnitId: unitRow.id,
+      subtitleCount: prepared.length,
+      occurrenceCount: occurrenceValues.length,
+      newLemmaCount: missing.length,
+      formCount: formValues.size,
+    };
+  });
+}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+function upsertMedia(tx: Tx, input: ImportSubtitlesInput["media"]): number {
+  const found = tx
+    .select({ id: media.id })
+    .from(media)
+    .where(and(eq(media.title, input.title), eq(media.type, input.type)))
+    .get();
+  if (found) return found.id;
+
+  const [row] = tx
+    .insert(media)
+    .values({ title: input.title, type: input.type, language: input.language ?? "ja" })
+    .returning({ id: media.id })
+    .all();
+  return row.id;
+}
+
+function findMediaUnit(tx: Tx, mediaId: number, unit: ImportSubtitlesInput["unit"]): number | null {
+  const eqOrNull = (column: typeof mediaUnits.season | typeof mediaUnits.number, value: number | null | undefined): SQL =>
+    value == null ? isNull(column) : eq(column, value);
+
+  const found = tx
+    .select({ id: mediaUnits.id })
+    .from(mediaUnits)
+    .where(
+      and(
+        eq(mediaUnits.mediaId, mediaId),
+        eqOrNull(mediaUnits.season, unit.season),
+        eqOrNull(mediaUnits.number, unit.number),
+      ),
+    )
+    .get();
+  return found?.id ?? null;
+}
+
+function insertKanji(tx: Tx, lemmaId: number, baseForm: string) {
+  const characters = [...baseForm];
+  for (const [position, character] of characters.entries()) {
+    if (!HAN.test(character)) continue;
+
+    tx.insert(kanji).values({ character }).onConflictDoNothing().run();
+    const row = tx.select({ id: kanji.id }).from(kanji).where(eq(kanji.character, character)).get()!;
+    tx.insert(lemmaKanji)
+      .values({ lemmaId, kanjiId: row.id, position })
+      .onConflictDoNothing()
+      .run();
+  }
+}
+
+type LemmaRef = { baseForm: string; pos: string };
+
+function lemmaFilter(refs: LemmaRef[]) {
+  const baseForms = [...new Set(refs.map((r) => r.baseForm))];
+  return inArray(lemmas.baseForm, baseForms);
+}
+
+async function selectLemmas(db: Db, refs: LemmaRef[]) {
+  return selectLemmasSync(db, refs);
+}
+
+function selectLemmasSync(db: Db | Tx, refs: LemmaRef[]) {
+  const result: { id: number; baseForm: string; pos: string }[] = [];
+  for (const batch of chunks(refs)) {
+    result.push(
+      ...db
+        .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos })
+        .from(lemmas)
+        .where(lemmaFilter(batch))
+        .all(),
+    );
+  }
+  return result;
+}
+
+function* chunks<T>(items: T[], size = CHUNK): Generator<T[]> {
+  for (let i = 0; i < items.length; i += size) {
+    yield items.slice(i, i + size);
+  }
+}

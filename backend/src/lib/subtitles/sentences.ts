@@ -1,74 +1,54 @@
-
-export interface SubtitleCue {
-  start: number; // Sekunden
-  end: number;
+export interface TimedText {
+  /** Millisekunden */
+  startTime: number;
+  /** Millisekunden */
+  endTime: number;
   text: string;
 }
 
-export interface SubtitleSentence {
-  start: number;
-  end: number;
-  text: string;
+export interface SubtitleSentence extends TimedText {
   cueIndexes: number[];
 }
 
 const SENTENCE_END = /[。！？.!?…]["'」』）】]*$/;
 
 /**
- * Combines subtitle cues into sentence-like context blocks.
- * Japanese sentence-ending punctuation is a strong signal,
- * but time gaps are also used as a fallback.
+ * Fasst Untertitel zu satzähnlichen Blöcken zusammen.
+ * Japanische Satzzeichen sind das stärkste Signal, längere
+ * Pausen beenden einen Block ebenfalls.
  */
 export function combineSubtitleCues(
-  cues: SubtitleCue[],
-  maxGapSeconds = 1.5,
+  cues: TimedText[],
+  maxGapMs = 1500,
 ): SubtitleSentence[] {
   const sentences: SubtitleSentence[] = [];
-
   let current: SubtitleSentence | null = null;
 
   for (const [index, cue] of cues.entries()) {
-    const text = cue.text
-      .replace(/\s+/g, " ")
-      .trim();
-
+    const text = cue.text.replace(/\s+/g, " ").trim();
     if (!text) continue;
 
-    const gap = current
-      ? cue.start - current.end
-      : 0;
-
-    // Start a new context block after a long pause.
-    if (current && gap > maxGapSeconds) {
+    if (current && cue.startTime - current.endTime > maxGapMs) {
       sentences.push(current);
       current = null;
     }
 
     if (!current) {
-      current = {
-        start: cue.start,
-        end: cue.end,
-        text,
-        cueIndexes: [index],
-      };
+      current = { startTime: cue.startTime, endTime: cue.endTime, text, cueIndexes: [index] };
     } else {
-      // Japanese normally doesn't need a space between words.
+      // Japanisch braucht keine Leerzeichen zwischen Wörtern.
       current.text += text;
-      current.end = cue.end;
+      current.endTime = cue.endTime;
       current.cueIndexes.push(index);
     }
 
-    // End the block when sentence-ending punctuation is found.
     if (SENTENCE_END.test(current.text)) {
       sentences.push(current);
       current = null;
     }
   }
 
-  // Keep any final text, even if it has no punctuation.
-  if (current) {
-    sentences.push(current);
-  }
+  if (current) sentences.push(current);
 
   return sentences;
 }
