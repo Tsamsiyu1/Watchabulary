@@ -1,16 +1,22 @@
 /**
- * Importiert eine SRT/VTT-Datei.
+ * Importiert eine Untertiteldatei (SRT, WebVTT oder ASS/SSA, wird erkannt).
  *
  *   npm run import:srt -w backend -- <datei> --title "Detektiv Conan" --episode 1 [--season 1]
  *     [--type anime] [--unit-type episode] [--unit-title "..."] [--replace] [--no-dictionary]
  */
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import { config } from "../config.js";
 import { getDb, runMigrations } from "../db/index.js";
 import { ImportConflictError, importSubtitles } from "../import/import-subtitles.js";
-import { JmdictDictionary } from "../lib/japanese/dictionary.js";
+import {
+  ChainedDictionary,
+  JmdictDictionary,
+  JmnedictDictionary,
+  type Dictionary,
+} from "../lib/japanese/dictionary.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
 
 const { values, positionals } = parseArgs({
@@ -39,11 +45,27 @@ const db = getDb();
 runMigrations(db);
 
 const tokenizer = await Tokenizer.create();
+const opened: { close(): Promise<void> }[] = [];
 const dictionary = values["no-dictionary"] ? null : await openDictionary();
 
-async function openDictionary() {
+async function openDictionary(): Promise<Dictionary> {
   try {
-    return await JmdictDictionary.open({ ...config.jmdict, languages: config.meaningLanguages, verbose: true });
+    const jmdict = await JmdictDictionary.open({
+      ...config.jmdict,
+      languages: config.meaningLanguages,
+      verbose: true,
+    });
+    opened.push(jmdict);
+
+    // JMnedict ist optional: nur nutzen, wenn Datei oder Index vorhanden sind.
+    if (!existsSync(config.jmnedict.jsonPath) && !existsSync(config.jmnedict.dbPath)) {
+      console.log(`Kein JMnedict gefunden (${config.jmnedict.jsonPath}), Namen ohne Lesung aus dem Wörterbuch.`);
+      return jmdict;
+    }
+
+    const jmnedict = await JmnedictDictionary.open({ ...config.jmnedict, verbose: true });
+    opened.push(jmnedict);
+    return new ChainedDictionary([jmdict, jmnedict]);
   } catch (error) {
     console.error(
       `JMdict konnte nicht geöffnet werden (${(error as Error).message}).\n` +
@@ -81,5 +103,5 @@ try {
   }
 } finally {
   tokenizer.close();
-  await dictionary?.close();
+  for (const d of opened) await d.close();
 }

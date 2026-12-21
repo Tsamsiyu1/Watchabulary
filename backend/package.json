@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "import": "tsx src/cli/import-srt.ts",
     "import:srt": "tsx src/cli/import-srt.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/cli/migrate.ts",

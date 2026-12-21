@@ -101,6 +101,18 @@ describe("importSubtitles", () => {
     expect(db.select().from(subtitles).all()).toHaveLength(3);
   });
 
+  it("importiert ASS und überspringt Zeilen ohne Japanisch", async () => {
+    const content = [
+      "[Events]",
+      "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+      "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}パンを食べました。",
+      "Dialogue: 0,0:00:01.00,0:00:02.00,Romaji,,0,0,0,,Pan o tabemashita.",
+    ].join("\n");
+    const result = await importSubtitles(db, tokenizer, fakeDictionary, { ...input, content });
+    expect(result.subtitleCount).toBe(1);
+    expect(db.select().from(subtitles).all().map((s) => s.text)).toEqual(["パンを食べました。"]);
+  });
+
   it("funktioniert ohne Wörterbuch", async () => {
     const result = await importSubtitles(db, tokenizer, null, input);
     expect(result.occurrenceCount).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import type { Word } from "jmdict-simplified-node";
+import type { NameEntry, Word } from "jmdict-simplified-node";
 
 // Das Paket ist CommonJS und liefert neben index.js auch die rohe index.ts aus.
 // tsx würde sonst die .ts-Datei laden, daher explizit die gebaute index.js.
@@ -132,8 +132,8 @@ export class JmdictDictionary implements Dictionary {
 
   async lookup(baseForm: string, pos: string): Promise<DictionaryEntry | null> {
     const ids = new Set([
-      ...(await this.exactIds("kanji", baseForm)),
-      ...(await this.exactIds("kana", baseForm)),
+      ...(await exactIds(this.db, "kanji", baseForm)),
+      ...(await exactIds(this.db, "kana", baseForm)),
     ]);
 
     if (ids.size === 0) return null;
@@ -146,16 +146,101 @@ export class JmdictDictionary implements Dictionary {
     await this.db.close();
   }
 
-  /** Nur exakte Treffer: Schlüssel haben das Format `indexes/kanji/<text>-<id>`. */
-  private exactIds(key: "kanji" | "kana", text: string): Promise<string[]> {
-    const gte = `indexes/${key}/${text}-`;
-    return new Promise((resolve, reject) => {
-      const ids: string[] = [];
-      this.db
-        .createValueStream({ gte, lt: `${gte}\uFFFF`, valueAsBuffer: false })
-        .on("data", (id: string) => ids.push(id))
-        .on("error", reject)
-        .on("end", () => resolve(ids));
-    });
+}
+
+/** Nur exakte Treffer: Schlüssel haben das Format `indexes/kanji/<text>-<id>`. */
+function exactIds(db: LevelDb, key: "kanji" | "kana", text: string): Promise<string[]> {
+  const gte = `indexes/${key}/${text}-`;
+  return new Promise((resolve, reject) => {
+    const ids: string[] = [];
+    db.createValueStream({ gte, lt: `${gte}\uFFFF`, valueAsBuffer: false })
+      .on("data", (id: string) => ids.push(id))
+      .on("error", reject)
+      .on("end", () => resolve(ids));
+  });
+}
+
+const NAME_TYPES: Record<string, string> = {
+  surname: "Nachname",
+  given: "Vorname",
+  fem: "Vorname (weiblich)",
+  masc: "Vorname (männlich)",
+  person: "Person",
+  place: "Ort",
+  station: "Bahnhof",
+  company: "Firma",
+  organization: "Organisation",
+  product: "Produkt",
+  work: "Werk",
+  char: "Figur",
+  group: "Gruppe",
+};
+
+/** Wählt aus JMnedict-Treffern Lesung und Namen, z. B. "Megure (Nachname)". */
+export function pickNameEntry(entries: NameEntry[], name: string): DictionaryEntry | null {
+  const entry = entries[0];
+  if (!entry) return null;
+
+  const kanjiMatch = entry.kanji.some((k) => k.text === name);
+  const reading = kanjiMatch
+    ? (entry.kana.find((k) => k.appliesToKanji.includes("*") || k.appliesToKanji.includes(name))
+        ?.text ?? null)
+    : null;
+
+  const meanings: DictionaryMeaning[] = [];
+  for (const translation of entry.translation) {
+    const types = translation.type.map((t) => NAME_TYPES[t] ?? t).join(", ");
+    for (const t of translation.translation) {
+      const text = types ? `${t.text} (${types})` : t.text;
+      if (!meanings.some((m) => m.text === text)) meanings.push({ language: t.lang, text });
+    }
+  }
+
+  return { jmdictId: `name:${entry.id}`, reading, meanings };
+}
+
+/** Namen aus JMnedict, gleicher LevelDB-Aufbau wie JMdict. */
+export class JmnedictDictionary implements Dictionary {
+  private constructor(private readonly db: LevelDb) {}
+
+  static async open(options: { dbPath: string; jsonPath: string; verbose?: boolean }) {
+    const { db } = await setup(options.dbPath, options.jsonPath, options.verbose ?? false);
+    return new JmnedictDictionary(db);
+  }
+
+  /** Namen sind immer Nomen, für andere Wortarten wird nicht gesucht. */
+  async lookup(baseForm: string, pos: string): Promise<DictionaryEntry | null> {
+    if (pos !== "NOUN") return null;
+
+    const ids = new Set([
+      ...(await exactIds(this.db, "kanji", baseForm)),
+      ...(await exactIds(this.db, "kana", baseForm)),
+    ]);
+    if (ids.size === 0) return null;
+
+    const entries = (await idsToWords(this.db, [...ids])) as unknown as NameEntry[];
+    return pickNameEntry(entries, baseForm);
+  }
+
+  async close() {
+    await this.db.close();
+  }
+}
+
+/**
+ * Fragt mehrere Wörterbücher der Reihe nach, z. B. erst JMdict, dann
+ * JMnedict für Namen. Der erste Treffer mit Bedeutungen gewinnt.
+ */
+export class ChainedDictionary implements Dictionary {
+  constructor(private readonly dictionaries: Dictionary[]) {}
+
+  async lookup(baseForm: string, pos: string): Promise<DictionaryEntry | null> {
+    let fallback: DictionaryEntry | null = null;
+    for (const dictionary of this.dictionaries) {
+      const entry = await dictionary.lookup(baseForm, pos);
+      if (entry?.meanings.length) return entry;
+      fallback ??= entry;
+    }
+    return fallback;
   }
 }

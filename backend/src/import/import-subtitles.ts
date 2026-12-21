@@ -15,11 +15,13 @@ import {
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { LearningUnit, Tokenizer } from "../lib/japanese/tokenize.js";
 import { cleanSubtitleText } from "../lib/subtitles/clean.js";
-import { parseSrt } from "../lib/subtitles/srt.js";
+import { parseSubtitles, type SubtitleFormat } from "../lib/subtitles/parse.js";
 
 export interface ImportSubtitlesInput {
-  /** Inhalt der SRT- oder VTT-Datei */
+  /** Inhalt der Untertiteldatei (SRT, WebVTT oder ASS/SSA) */
   content: string;
+  /** Wird sonst am Inhalt erkannt */
+  format?: SubtitleFormat;
   media: { title: string; type: string; language?: string };
   unit: { type: string; season?: number | null; number?: number | null; title?: string | null };
   /** Vorhandene Episode ersetzen statt abzubrechen */
@@ -54,6 +56,7 @@ interface PreparedSubtitle {
 
 const lemmaKey = (baseForm: string, pos: string) => `${pos}\u0000${baseForm}`;
 const HAN = /\p{Script=Han}/u;
+const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 const CHUNK = 500;
 
 /**
@@ -74,9 +77,10 @@ export async function importSubtitles(
   const furiganaReadings = new Map<string, string>();
   const prepared: PreparedSubtitle[] = [];
 
-  for (const cue of parseSrt(input.content)) {
+  for (const cue of parseSubtitles(input.content, input.format)) {
     const cleaned = cleanSubtitleText(cue.text);
-    if (!cleaned.text) continue;
+    // Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) überspringen
+    if (!JAPANESE.test(cleaned.text)) continue;
 
     for (const { base, reading } of cleaned.furigana) {
       if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);

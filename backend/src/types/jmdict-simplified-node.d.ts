@@ -43,6 +43,17 @@ declare module "jmdict-simplified-node" {
     sense: Sense[];
   }
 
+  /** Eintrag aus JMnedict (Namenswörterbuch) */
+  export interface NameEntry {
+    id: string;
+    kanji: { text: string; tags: string[] }[];
+    kana: { text: string; tags: string[]; appliesToKanji: string[] }[];
+    translation: {
+      type: string[];
+      translation: { lang: string; text: string }[];
+    }[];
+  }
+
   export interface LevelDb {
     createValueStream(options: {
       gte?: string;
