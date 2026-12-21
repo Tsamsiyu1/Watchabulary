@@ -1,4 +1,3 @@
-import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -11,18 +10,9 @@ import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { deleteMediaUnit, getMediaUnit, listMedia } from "../media/media.js";
-import {
-  AccountError,
-  changePassword,
-  getPublicUser,
-  linkJellyfin,
-  login,
-  loginWithJellyfin,
-  register,
-  unlinkJellyfin,
-} from "../auth/accounts.js";
-import { createSession, deleteExpiredSessions, deleteSession, getSessionUser, SESSION_DURATION_MS } from "../auth/sessions.js";
-import { JellyfinError, type JellyfinClient } from "../jellyfin/client.js";
+import { fromNodeHeaders } from "better-auth/node";
+
+import type { Auth } from "../auth/auth.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import { getLearningMode, setLearningMode } from "../users/settings.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
@@ -34,10 +24,8 @@ export interface AppDependencies {
   dictionary: Dictionary | null;
   /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
   staticDir?: string;
-  /** Optional: Jellyfin-Server für Anmeldung */
-  jellyfin?: JellyfinClient | null;
-  allowRegistration?: boolean;
-  secureCookies?: boolean;
+  /** Better Auth, siehe auth/auth.ts */
+  auth: Auth;
   logger?: boolean;
 }
 
@@ -48,16 +36,8 @@ declare module "fastify" {
   }
 }
 
-export const SESSION_COOKIE = "wb_session";
-
-/** Routen, die ohne Anmeldung erreichbar sind. */
-const PUBLIC_ROUTES = new Set([
-  "/api/health",
-  "/api/auth/config",
-  "/api/auth/register",
-  "/api/auth/login",
-  "/api/auth/jellyfin",
-]);
+/** Routen außerhalb von /api/auth, die ohne Anmeldung erreichbar sind. */
+const PUBLIC_ROUTES = new Set(["/api/health"]);
 
 /** Maximale Größe einer Untertiteldatei. */
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -83,107 +63,45 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const { db, tokenizer, dictionary } = deps;
   const app = Fastify({ logger: deps.logger ?? false });
 
-  const { jellyfin = null, allowRegistration = true, secureCookies = false } = deps;
+  const { auth } = deps;
 
-  await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
-  deleteExpiredSessions(db);
+  // --- Anmeldung (Better Auth) -----------------------------------------
 
-  // --- Anmeldung -------------------------------------------------------
+  app.route({
+    method: ["GET", "POST"],
+    url: "/api/auth/*",
+    async handler(request, reply) {
+      const url = new URL(request.url, `${request.protocol}://${request.host}`);
+      const headers = fromNodeHeaders(request.headers);
+      headers.delete("content-length");
+      const response = await auth.handler(
+        new Request(url, {
+          method: request.method,
+          headers,
+          body: request.body === undefined ? undefined : JSON.stringify(request.body),
+        }),
+      );
+      reply.status(response.status);
+      response.headers.forEach((value, key) => {
+        if (key !== "set-cookie") reply.header(key, value);
+      });
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length > 0) reply.header("set-cookie", cookies);
+      return reply.send(response.body ? await response.text() : null);
+    },
+  });
 
   app.decorateRequest("userId", 0);
 
   app.addHook("onRequest", async (request, reply) => {
     const path = request.url.split("?")[0];
-    if (!path.startsWith("/api/") || PUBLIC_ROUTES.has(path)) return;
+    if (!path.startsWith("/api/") || path.startsWith("/api/auth/") || PUBLIC_ROUTES.has(path)) return;
 
-    const token = request.cookies[SESSION_COOKIE];
-    const user = token ? getSessionUser(db, token) : null;
-    if (!user) return reply.code(401).send({ error: "Nicht angemeldet" });
-    request.userId = user.id;
-  });
-
-  app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof AccountError) return reply.code(error.status).send({ error: error.message });
-    if (error instanceof JellyfinError) return reply.code(502).send({ error: error.message });
-    return reply.send(error);
-  });
-
-  const startSession = (reply: import("fastify").FastifyReply, userId: number) => {
-    const { token } = createSession(db, userId);
-    reply.setCookie(SESSION_COOKIE, token, {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: secureCookies,
-      maxAge: SESSION_DURATION_MS / 1000,
-    });
-    return getPublicUser(db, userId);
-  };
-
-  type Credentials = { Body: { username?: string; password?: string } };
-  const credentials = (body: Credentials["Body"] | undefined) => ({
-    username: String(body?.username ?? ""),
-    password: String(body?.password ?? ""),
-  });
-
-  app.get("/api/auth/config", async () => ({
-    registration: allowRegistration,
-    jellyfin: jellyfin ? { url: jellyfin.url } : null,
-  }));
-
-  app.post<Credentials>("/api/auth/register", async (request, reply) => {
-    if (!allowRegistration) return reply.code(403).send({ error: "Registrierung ist deaktiviert" });
-    const { username, password } = credentials(request.body);
-    const userId = await register(db, username, password);
-    return reply.code(201).send(startSession(reply, userId));
-  });
-
-  app.post<Credentials>("/api/auth/login", async (request, reply) => {
-    const { username, password } = credentials(request.body);
-    const userId = await login(db, username, password);
-    if (!userId) return reply.code(401).send({ error: "Benutzername oder Passwort falsch" });
-    return startSession(reply, userId);
-  });
-
-  app.post<Credentials>("/api/auth/jellyfin", async (request, reply) => {
-    if (!jellyfin) return reply.code(404).send({ error: "Kein Jellyfin-Server eingerichtet" });
-    const { username, password } = credentials(request.body);
-    const auth = await jellyfin.authenticate(username, password);
-    if (!auth) return reply.code(401).send({ error: "Jellyfin-Anmeldung fehlgeschlagen" });
-    return startSession(reply, loginWithJellyfin(db, auth));
-  });
-
-  app.post("/api/auth/logout", async (request, reply) => {
-    const token = request.cookies[SESSION_COOKIE];
-    if (token) deleteSession(db, token);
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    return reply.code(204).send();
-  });
-
-  app.get("/api/auth/me", async (request) => getPublicUser(db, request.userId));
-
-  app.put<{ Body: { currentPassword?: string; newPassword?: string } }>(
-    "/api/auth/password",
-    async (request) => {
-      await changePassword(db, request.userId, request.body?.currentPassword, String(request.body?.newPassword ?? ""));
-      return getPublicUser(db, request.userId);
-    },
-  );
-
-  app.post<Credentials>("/api/auth/jellyfin/link", async (request, reply) => {
-    if (!jellyfin) return reply.code(404).send({ error: "Kein Jellyfin-Server eingerichtet" });
-    const { username, password } = credentials(request.body);
-    const auth = await jellyfin.authenticate(username, password);
-    if (!auth) return reply.code(401).send({ error: "Jellyfin-Anmeldung fehlgeschlagen" });
-    linkJellyfin(db, request.userId, auth);
-    return getPublicUser(db, request.userId);
-  });
-
-  app.delete("/api/auth/jellyfin/link", async (request) => {
-    unlinkJellyfin(db, request.userId);
-    return getPublicUser(db, request.userId);
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    if (!session) return reply.code(401).send({ error: "Nicht angemeldet" });
+    request.userId = Number(session.user.id);
   });
 
   app.get("/api/health", async () => ({ ok: true }));

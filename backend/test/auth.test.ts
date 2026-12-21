@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { hashPassword, verifyPassword } from "../src/auth/password.js";
 import { createDb, runMigrations, type Db } from "../src/db/index.js";
-import { learningProgress, lemmas, users } from "../src/db/schema.js";
+import { accounts, learningProgress, lemmas, users } from "../src/db/schema.js";
 import { createJellyfinClient, type JellyfinClient } from "../src/jellyfin/client.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { buildApp, SESSION_COOKIE } from "../src/server/app.js";
+import { buildApp } from "../src/server/app.js";
+import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
@@ -22,16 +22,21 @@ const fakeJellyfin: JellyfinClient = {
   },
 };
 
-const cookieOf = (response: { headers: Record<string, unknown> }) => {
-  const header = String(response.headers["set-cookie"] ?? "");
-  return header.split(";")[0];
-};
-
 async function setup(options: { jellyfin?: JellyfinClient | null; allowRegistration?: boolean } = {}) {
   db = createDb(":memory:");
   runMigrations(db);
-  app = await buildApp({ db, tokenizer, dictionary: null, jellyfin: fakeJellyfin, ...options });
+  const auth = testAuth({ db, jellyfin: fakeJellyfin, ...options });
+  app = await buildApp({ db, tokenizer, dictionary: null, auth });
 }
+
+const post = (url: string, payload: object, cookie?: string) =>
+  app.inject({ method: "POST", url, payload, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}) } });
+const get = (url: string, cookie?: string) => app.inject({ url, headers: cookie ? { cookie } : {} });
+
+const signUp = (username: string, password: string) => post("/api/auth/sign-up/email", { username, password });
+const jellyfinLogin = (password = "jellypass") => post("/api/auth/sign-in/jellyfin", { username: "anna", password });
+const providers = async (cookie: string) =>
+  ((await get("/api/auth/list-accounts", cookie)).json() as { providerId: string }[]).map((a) => a.providerId).sort();
 
 beforeAll(async () => {
   tokenizer = await Tokenizer.create();
@@ -39,167 +44,133 @@ beforeAll(async () => {
 afterAll(() => tokenizer.close());
 beforeEach(() => setup());
 
-describe("Passwörter", () => {
-  it("hasht mit scrypt und prüft korrekt", async () => {
-    const hash = await hashPassword("geheim123");
-    expect(hash).toMatch(/^scrypt\$/);
-    expect(await verifyPassword("geheim123", hash)).toBe(true);
-    expect(await verifyPassword("falsch", hash)).toBe(false);
-  });
-});
-
 describe("Lokale Konten", () => {
   it("sperrt die API ohne Anmeldung", async () => {
-    expect((await app.inject("/api/media")).statusCode).toBe(401);
-    expect((await app.inject("/api/health")).statusCode).toBe(200);
+    expect((await get("/api/media")).statusCode).toBe(401);
+    expect((await get("/api/health")).statusCode).toBe(200);
   });
 
   it("registriert, meldet an und ab", async () => {
-    const registered = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { username: "marcel", password: "geheim123" },
-    });
-    expect(registered.statusCode).toBe(201);
-    expect(registered.json()).toMatchObject({ username: "marcel", hasPassword: true, jellyfinLinked: false });
+    const registered = await signUp("Marcel", "geheim123");
+    expect(registered.statusCode).toBe(200);
+    expect(registered.json().user).toMatchObject({ username: "marcel", displayUsername: "Marcel", email: "marcel@users.invalid" });
     expect(String(registered.headers["set-cookie"])).toContain("HttpOnly");
 
-    const wrong = await app.inject({
-      method: "POST",
-      url: "/api/auth/login",
-      payload: { username: "marcel", password: "falsch123" },
-    });
-    expect(wrong.statusCode).toBe(401);
+    expect((await post("/api/auth/sign-in/username", { username: "marcel", password: "falsch123" })).statusCode).toBe(401);
 
-    const ok = await app.inject({
-      method: "POST",
-      url: "/api/auth/login",
-      payload: { username: "marcel", password: "geheim123" },
-    });
+    const ok = await post("/api/auth/sign-in/username", { username: "marcel", password: "geheim123" });
     expect(ok.statusCode).toBe(200);
     const cookie = cookieOf(ok);
-    expect(cookie.startsWith(`${SESSION_COOKIE}=`)).toBe(true);
+    expect(cookie).toMatch(/^wb\.session_token=/);
 
-    expect((await app.inject({ url: "/api/auth/me", headers: { cookie } })).json().username).toBe("marcel");
-    expect((await app.inject({ url: "/api/media", headers: { cookie } })).statusCode).toBe(200);
+    expect((await get("/api/auth/get-session", cookie)).json().user.username).toBe("marcel");
+    expect((await get("/api/media", cookie)).statusCode).toBe(200);
 
-    await app.inject({ method: "POST", url: "/api/auth/logout", headers: { cookie } });
-    expect((await app.inject({ url: "/api/media", headers: { cookie } })).statusCode).toBe(401);
+    expect((await post("/api/auth/sign-out", {}, cookie)).statusCode).toBe(200);
+    expect((await get("/api/media", cookie)).statusCode).toBe(401);
+  });
+
+  it("speichert das Passwort gehasht", async () => {
+    await signUp("marcel", "geheim123");
+    const [account] = db.select().from(accounts).all();
+    expect(account.providerId).toBe("credential");
+    expect(account.password).not.toContain("geheim123");
   });
 
   it("prüft Benutzername, Passwortlänge und Dubletten", async () => {
-    const post = (username: string, password: string) =>
-      app.inject({ method: "POST", url: "/api/auth/register", payload: { username, password } });
-    expect((await post("a", "geheim123")).statusCode).toBe(400);
-    expect((await post("marcel", "kurz")).statusCode).toBe(400);
-    expect((await post("marcel", "geheim123")).statusCode).toBe(201);
-    expect((await post("marcel", "geheim123")).statusCode).toBe(409);
+    expect((await signUp("a", "geheim123")).statusCode).toBe(400);
+    expect((await signUp("mit leerzeichen", "geheim123")).statusCode).toBe(400);
+    expect((await signUp("marcel", "kurz")).statusCode).toBe(400);
+    expect((await post("/api/auth/sign-up/email", { password: "geheim123" })).statusCode).toBe(400);
+    expect((await signUp("marcel", "geheim123")).statusCode).toBe(200);
+    expect((await signUp("Marcel", "geheim123")).statusCode).toBe(400);
+  });
+
+  it("ändert das Passwort nur mit dem aktuellen", async () => {
+    const cookie = cookieOf(await signUp("marcel", "geheim123"));
+    const change = (currentPassword: string) =>
+      post("/api/auth/change-password", { currentPassword, newPassword: "neuesPasswort1" }, cookie);
+    expect((await change("falsch123")).statusCode).toBe(400);
+    expect((await change("geheim123")).statusCode).toBe(200);
+    expect((await post("/api/auth/sign-in/username", { username: "marcel", password: "neuesPasswort1" })).statusCode).toBe(200);
   });
 
   it("übernimmt beim ersten Konto den alten Standardnutzer samt Lernstand", async () => {
-    const [legacy] = db.insert(users).values({ username: "default", passwordHash: "" }).returning().all();
+    const [legacy] = db.insert(users).values({ username: "default", learningMode: "lemma" }).returning().all();
     const [lemma] = db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
     db.insert(learningProgress).values({ userId: legacy.id, lemmaId: lemma.id, status: "known" }).run();
 
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { username: "marcel", password: "geheim123" },
-    });
-    expect(response.json().id).toBe(legacy.id);
-    expect(db.select().from(learningProgress).all()).toHaveLength(1);
+    const response = await signUp("marcel", "geheim123");
+    const userId = Number(response.json().user.id);
+    expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
+    expect(db.select().from(learningProgress).all()).toMatchObject([{ userId, status: "known" }]);
+    expect((await get("/api/settings", cookieOf(response))).json()).toEqual({ learningMode: "lemma" });
   });
 
   it("lässt sich die Registrierung abschalten", async () => {
     await setup({ allowRegistration: false });
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { username: "marcel", password: "geheim123" },
-    });
-    expect(response.statusCode).toBe(403);
-    expect((await app.inject("/api/auth/config")).json()).toMatchObject({ registration: false });
+    expect((await signUp("marcel", "geheim123")).statusCode).toBe(400);
+    expect((await get("/api/auth/app-config")).json()).toMatchObject({ registration: false });
   });
 });
 
 describe("Jellyfin (optional)", () => {
   it("meldet die Konfiguration", async () => {
-    expect((await app.inject("/api/auth/config")).json()).toEqual({
+    expect((await get("/api/auth/app-config")).json()).toEqual({
       registration: true,
       jellyfin: { url: "https://jellyfin.test" },
     });
     await setup({ jellyfin: null });
-    expect((await app.inject("/api/auth/config")).json().jellyfin).toBeNull();
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/jellyfin",
-      payload: { username: "anna", password: "jellypass" },
-    });
-    expect(response.statusCode).toBe(404);
+    expect((await get("/api/auth/app-config")).json().jellyfin).toBeNull();
+    expect((await jellyfinLogin()).statusCode).toBe(404);
   });
 
   it("legt beim ersten Jellyfin-Login ein Konto an und nutzt es danach wieder", async () => {
-    const login = () =>
-      app.inject({ method: "POST", url: "/api/auth/jellyfin", payload: { username: "anna", password: "jellypass" } });
-
-    const first = await login();
+    const first = await jellyfinLogin();
     expect(first.statusCode).toBe(200);
-    expect(first.json()).toMatchObject({ displayName: "anna", hasPassword: false, jellyfinLinked: true });
+    expect(first.json().user).toMatchObject({ name: "anna", username: "jf_anna" });
+    const cookie = cookieOf(first);
+    expect(await providers(cookie)).toEqual(["jellyfin"]);
+    expect((await get("/api/media", cookie)).statusCode).toBe(200);
 
-    const second = await login();
-    expect(second.json().id).toBe(first.json().id);
+    const second = await jellyfinLogin();
+    expect(second.json().user.id).toBe(first.json().user.id);
     expect(db.select().from(users).all()).toHaveLength(1);
 
-    const wrong = await app.inject({
-      method: "POST",
-      url: "/api/auth/jellyfin",
-      payload: { username: "anna", password: "falsch" },
-    });
-    expect(wrong.statusCode).toBe(401);
+    expect((await jellyfinLogin("falsch")).statusCode).toBe(401);
   });
 
   it("verknüpft ein lokales Konto mit Jellyfin und löst es wieder", async () => {
-    const registered = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { username: "marcel", password: "geheim123" },
-    });
-    const cookie = cookieOf(registered);
+    const cookie = cookieOf(await signUp("marcel", "geheim123"));
 
-    const linked = await app.inject({
-      method: "POST",
-      url: "/api/auth/jellyfin/link",
-      headers: { cookie },
-      payload: { username: "anna", password: "jellypass" },
-    });
-    expect(linked.json()).toMatchObject({ username: "marcel", jellyfinLinked: true });
+    const linked = await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" }, cookie);
+    expect(linked.statusCode).toBe(200);
+    expect(await providers(cookie)).toEqual(["credential", "jellyfin"]);
+    expect(db.select().from(accounts).all().find((a) => a.providerId === "jellyfin")?.accessToken).toBe("token-anna");
 
     // Jellyfin-Login landet jetzt im verknüpften Konto
-    const viaJellyfin = await app.inject({
-      method: "POST",
-      url: "/api/auth/jellyfin",
-      payload: { username: "anna", password: "jellypass" },
-    });
-    expect(viaJellyfin.json().username).toBe("marcel");
+    expect((await jellyfinLogin()).json().user.username).toBe("marcel");
 
-    const unlinked = await app.inject({ method: "DELETE", url: "/api/auth/jellyfin/link", headers: { cookie } });
-    expect(unlinked.json().jellyfinLinked).toBe(false);
+    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(200);
+    expect(await providers(cookie)).toEqual(["credential"]);
+  });
+
+  it("verknüpft ein Jellyfin-Konto nicht mit zwei Nutzern", async () => {
+    await jellyfinLogin();
+    const cookie = cookieOf(await signUp("marcel", "geheim123"));
+    expect((await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" }, cookie)).statusCode).toBe(409);
   });
 
   it("verhindert, dass sich ein Nur-Jellyfin-Konto aussperrt, und erlaubt ein Passwort", async () => {
-    const cookie = cookieOf(
-      await app.inject({ method: "POST", url: "/api/auth/jellyfin", payload: { username: "anna", password: "jellypass" } }),
-    );
-    expect((await app.inject({ method: "DELETE", url: "/api/auth/jellyfin/link", headers: { cookie } })).statusCode).toBe(400);
+    const cookie = cookieOf(await jellyfinLogin());
+    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(400);
 
-    const withPassword = await app.inject({
-      method: "PUT",
-      url: "/api/auth/password",
-      headers: { cookie },
-      payload: { newPassword: "eigenes123" },
-    });
-    expect(withPassword.json().hasPassword).toBe(true);
-    expect((await app.inject({ method: "DELETE", url: "/api/auth/jellyfin/link", headers: { cookie } })).statusCode).toBe(200);
+    expect((await post("/api/auth/set-password", { newPassword: "kurz" }, cookie)).statusCode).toBe(400);
+    expect((await post("/api/auth/set-password", { newPassword: "eigenes123" }, cookie)).statusCode).toBe(200);
+    expect((await post("/api/auth/set-password", { newPassword: "nochmal123" }, cookie)).statusCode).toBe(400);
+    expect(await providers(cookie)).toEqual(["credential", "jellyfin"]);
+    expect((await post("/api/auth/sign-in/username", { username: "jf_anna", password: "eigenes123" })).statusCode).toBe(200);
+    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(200);
   });
 });
 

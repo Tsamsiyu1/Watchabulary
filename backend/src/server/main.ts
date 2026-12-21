@@ -9,6 +9,7 @@ import {
   type Dictionary,
 } from "../lib/japanese/dictionary.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
+import { createAuth } from "../auth/auth.js";
 import { createJellyfinClient } from "../jellyfin/client.js";
 import { buildApp } from "./app.js";
 
@@ -42,9 +43,15 @@ const app = await buildApp({
   tokenizer,
   dictionary: await openDictionary(),
   staticDir: config.staticDir,
-  jellyfin: config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null,
-  allowRegistration: config.allowRegistration,
-  secureCookies: config.secureCookies,
+  auth: createAuth({
+    db,
+    secret: config.authSecret,
+    baseURL: config.baseUrl,
+    trustedOrigins: config.trustedOrigins,
+    jellyfin: config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null,
+    allowRegistration: config.allowRegistration,
+    secureCookies: config.secureCookies,
+  }),
   logger: true,
 });
 

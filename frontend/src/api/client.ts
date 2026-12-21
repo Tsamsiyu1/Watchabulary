@@ -95,34 +95,7 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export interface User {
-  id: number;
-  username: string;
-  displayName: string | null;
-  hasPassword: boolean;
-  jellyfinLinked: boolean;
-}
-
-export interface AuthConfig {
-  registration: boolean;
-  jellyfin: { url: string } | null;
-}
-
 export const api = {
-  authConfig: () => request<AuthConfig>("/api/auth/config"),
-  me: () => request<User>("/api/auth/me"),
-  login: (username: string, password: string) => request<User>("/api/auth/login", json("POST", { username, password })),
-  register: (username: string, password: string) =>
-    request<User>("/api/auth/register", json("POST", { username, password })),
-  loginWithJellyfin: (username: string, password: string) =>
-    request<User>("/api/auth/jellyfin", json("POST", { username, password })),
-  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
-  changePassword: (currentPassword: string | undefined, newPassword: string) =>
-    request<User>("/api/auth/password", json("PUT", { currentPassword, newPassword })),
-  linkJellyfin: (username: string, password: string) =>
-    request<User>("/api/auth/jellyfin/link", json("POST", { username, password })),
-  unlinkJellyfin: () => request<User>("/api/auth/jellyfin/link", { method: "DELETE" }),
-
   getSettings: () => request<{ learningMode: LearningMode }>("/api/settings"),
   setLearningMode: (learningMode: LearningMode) =>
     request<{ learningMode: LearningMode }>("/api/settings", json("PUT", { learningMode })),

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
-import { api, type User } from "../api/client";
-import { authConfig, currentUser, setUser } from "../auth";
+import { authConfig, currentUser, linkJellyfin, savePassword as save, unlinkJellyfin, type User } from "../auth";
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
@@ -12,11 +11,11 @@ const newPassword = ref("");
 const jfUsername = ref("");
 const jfPassword = ref("");
 
-async function run(action: () => Promise<User>, success: string) {
+async function run(action: () => Promise<User | null>, success: string) {
   message.value = null;
   error.value = null;
   try {
-    setUser(await action());
+    await action();
     message.value = success;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -26,7 +25,7 @@ async function run(action: () => Promise<User>, success: string) {
 async function savePassword() {
   const hadPassword = currentUser.value?.hasPassword;
   await run(
-    () => api.changePassword(hadPassword ? currentPassword.value : undefined, newPassword.value),
+    () => save(hadPassword ? currentPassword.value : undefined, newPassword.value),
     hadPassword ? "Passwort geändert." : "Passwort festgelegt. Du kannst dich jetzt auch ohne Jellyfin anmelden.",
   );
   currentPassword.value = "";
@@ -34,12 +33,12 @@ async function savePassword() {
 }
 
 async function link() {
-  await run(() => api.linkJellyfin(jfUsername.value, jfPassword.value), "Jellyfin-Konto verknüpft.");
+  await run(() => linkJellyfin(jfUsername.value, jfPassword.value), "Jellyfin-Konto verknüpft.");
   jfPassword.value = "";
 }
 
 async function unlink() {
-  await run(() => api.unlinkJellyfin(), "Jellyfin-Verknüpfung entfernt.");
+  await run(() => unlinkJellyfin(), "Jellyfin-Verknüpfung entfernt.");
 }
 </script>
 
@@ -47,7 +46,10 @@ async function unlink() {
   <div v-if="currentUser" class="account">
     <RouterLink to="/" class="muted back">← Bibliothek</RouterLink>
     <h1>Konto</h1>
-    <p class="muted">Angemeldet als <strong>{{ currentUser.username }}</strong></p>
+    <p class="muted">
+      Angemeldet als <strong>{{ currentUser.displayName }}</strong>
+      <template v-if="currentUser.displayName.toLowerCase() !== currentUser.username"> ({{ currentUser.username }})</template>
+    </p>
 
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>

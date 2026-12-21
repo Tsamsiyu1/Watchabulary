@@ -21,38 +21,99 @@ const createdAt = () =>
 export const learningModes = ["form", "lemma"] as const;
 export type LearningMode = (typeof learningModes)[number];
 
+const timestamp = (name: string) => integer(name, { mode: "timestamp" });
+
 /**
- * Nutzer. Ein Konto hat ein eigenes Passwort, eine Jellyfin-Verknüpfung
- * oder beides. Nur-Jellyfin-Konten haben kein Passwort.
+ * Nutzer. Die Tabellen users, sessions, accounts und verifications
+ * gehören zu Better Auth (siehe auth/auth.ts). Ein Konto meldet sich mit
+ * Passwort an (accounts.provider_id = "credential"), über Jellyfin
+ * (provider_id = "jellyfin") oder mit beidem.
  */
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  /** Anzeigename */
+  name: text("name").notNull().default(""),
+  /**
+   * Better Auth verlangt eine E-Mail. Watchabulary meldet mit Benutzernamen
+   * an, deshalb steht hier ohne echte Adresse ein Platzhalter (…@users.invalid).
+   */
+  email: text("email").unique(),
+  emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
+  image: text("image"),
+  /** Kleingeschrieben, eindeutig, zum Anmelden */
   username: text("username").notNull().unique(),
-  displayName: text("display_name"),
-  /** scrypt-Hash, siehe auth/password.ts; leer bei reinen Jellyfin-Konten */
-  passwordHash: text("password_hash").notNull().default(""),
+  /** Benutzername wie eingegeben */
+  displayUsername: text("display_username"),
   learningMode: text("learning_mode", { enum: learningModes })
     .notNull()
     .default("form"),
-  /** Jellyfin-Nutzer-ID auf dem konfigurierten Server */
-  jellyfinUserId: text("jellyfin_user_id"),
-  /** Zugriffstoken für Jellyfin (Bibliothek, Untertitel, Video) */
-  jellyfinToken: text("jellyfin_token"),
   createdAt: createdAt(),
-}, (table) => [uniqueIndex("users_jellyfin_user_id_idx").on(table.jellyfinUserId)]);
+  updatedAt: timestamp("updated_at")
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
 
-/** Angemeldete Sitzungen. Gespeichert wird nur der SHA-256-Hash des Cookie-Tokens. */
+/** Angemeldete Sitzungen (Better Auth). */
 export const sessions = sqliteTable(
   "sessions",
   {
-    tokenHash: text("token_hash").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    token: text("token").notNull().unique(),
     userId: integer("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
     createdAt: createdAt(),
+    updatedAt: timestamp("updated_at").notNull(),
   },
   (table) => [index("sessions_user_id_idx").on(table.userId)],
+);
+
+/**
+ * Anmeldewege eines Nutzers (Better Auth): "credential" mit Passwort-Hash
+ * oder "jellyfin" mit Jellyfin-Nutzer-ID und Zugriffstoken.
+ */
+export const accounts = sqliteTable(
+  "accounts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    index("accounts_user_id_idx").on(table.userId),
+    uniqueIndex("accounts_provider_account_idx").on(table.providerId, table.accountId),
+  ],
+);
+
+/** Kurzlebige Tokens von Better Auth (z. B. für Passwort-Reset). */
+export const verifications = sqliteTable(
+  "verifications",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index("verifications_identifier_idx").on(table.identifier)],
 );
 
 export const media = sqliteTable(

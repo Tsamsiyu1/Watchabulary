@@ -12,8 +12,8 @@
     {
       "idx": 1,
       "version": "6",
-      "when": 1797880264164,
-      "tag": "0001_accounts",
+      "when": 1797881232713,
+      "tag": "0001_better_auth",
       "breakpoints": true
     }
   ]

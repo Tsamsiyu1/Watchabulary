@@ -2,8 +2,7 @@
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { api } from "../api/client";
-import { authConfig, setUser } from "../auth";
+import { authConfig, signIn, signInWithJellyfin, signUp } from "../auth";
 
 type Tab = "login" | "register" | "jellyfin";
 
@@ -31,8 +30,8 @@ async function submit() {
 
   busy.value = true;
   try {
-    const action = { login: api.login, register: api.register, jellyfin: api.loginWithJellyfin }[tab.value];
-    setUser(await action(username.value, password.value));
+    const action = { login: signIn, register: signUp, jellyfin: signInWithJellyfin }[tab.value];
+    await action(username.value, password.value);
     const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "/";
     router.replace(redirect);
   } catch (e) {

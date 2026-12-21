@@ -1,0 +1,117 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { username } from "better-auth/plugins";
+import { and, eq, ne } from "drizzle-orm";
+
+import type { Db } from "../db/index.js";
+import { accounts, learningProgress, sessions, users, verifications } from "../db/schema.js";
+import type { JellyfinClient } from "../jellyfin/client.js";
+import { placeholderEmail, watchabulary } from "./jellyfin-plugin.js";
+
+/** Bis Version 0.1 gab es nur diesen Nutzer ohne Passwort. */
+export const LEGACY_DEFAULT_USERNAME = "default";
+export const MIN_PASSWORD_LENGTH = 8;
+export const AUTH_BASE_PATH = "/api/auth";
+
+export interface AuthOptions {
+  db: Db;
+  /** Geheimnis zum Signieren der Cookies */
+  secret: string;
+  /** Öffentliche Adresse der App, z. B. https://watchabulary.example.org (leer: aus der Anfrage) */
+  baseURL?: string;
+  /** Weitere erlaubte Herkunftsadressen, z. B. der Vite-Entwicklungsserver */
+  trustedOrigins?: string[];
+  jellyfin?: JellyfinClient | null;
+  allowRegistration?: boolean;
+  secureCookies?: boolean;
+  /** Begrenzung fehlgeschlagener Anmeldeversuche (in Tests aus) */
+  rateLimit?: boolean;
+}
+
+export function createAuth(options: AuthOptions) {
+  const { db, jellyfin = null, allowRegistration = true } = options;
+
+  return betterAuth({
+    appName: "Watchabulary",
+    basePath: AUTH_BASE_PATH,
+    baseURL: options.baseURL || undefined,
+    secret: options.secret,
+    trustedOrigins: options.trustedOrigins,
+    database: drizzleAdapter(db, {
+      provider: "sqlite",
+      schema: { user: users, session: sessions, account: accounts, verification: verifications },
+    }),
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: !allowRegistration,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      autoSignIn: true,
+    },
+    session: {
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
+    },
+    account: {
+      // Jellyfin-Verknüpfung und Passwort dürfen beim selben Nutzer liegen
+      accountLinking: { enabled: true },
+    },
+    user: {
+      additionalFields: {
+        learningMode: { type: "string", required: false, input: false, defaultValue: "form" },
+      },
+    },
+    advanced: {
+      database: { generateId: "serial" },
+      useSecureCookies: options.secureCookies ?? false,
+      cookiePrefix: "wb",
+    },
+    rateLimit: { enabled: options.rateLimit ?? true, window: 60, max: 100 },
+    telemetry: { enabled: false },
+    plugins: [
+      username({ minUsernameLength: 3, maxUsernameLength: 32 }),
+      watchabulary({ jellyfin, allowRegistration }),
+    ],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-up/email") return;
+        // Watchabulary registriert nur mit Benutzernamen: E-Mail und Name ergänzen
+        const body = ctx.body as Record<string, unknown> | undefined;
+        const name = typeof body?.username === "string" ? body.username.trim() : "";
+        if (!body || !name) throw new APIError("BAD_REQUEST", { message: "Benutzername fehlt" });
+        body.username = name;
+        body.email ||= placeholderEmail(name);
+        body.name ||= name;
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user) => takeOverLegacyUser(db, Number(user.id)),
+        },
+      },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * Das erste echte Konto übernimmt den Lernstand und Lernmodus des alten
+ * Standardnutzers (ohne Anmeldeweg) und löscht ihn danach.
+ */
+export function takeOverLegacyUser(db: Db, userId: number) {
+  const legacy = db
+    .select({ id: users.id, learningMode: users.learningMode })
+    .from(users)
+    .where(and(eq(users.username, LEGACY_DEFAULT_USERNAME), ne(users.id, userId)))
+    .get();
+  if (!legacy) return;
+  if (db.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, legacy.id)).get()) return;
+
+  db.transaction((tx) => {
+    tx.update(learningProgress).set({ userId }).where(eq(learningProgress.userId, legacy.id)).run();
+    tx.update(users).set({ learningMode: legacy.learningMode }).where(eq(users.id, userId)).run();
+    tx.delete(users).where(eq(users.id, legacy.id)).run();
+  });
+}

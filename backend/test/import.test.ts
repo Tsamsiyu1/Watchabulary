@@ -156,7 +156,7 @@ describe("Lernmodus", () => {
 
   it("speichert den Modus pro Nutzer und zeigt den passenden Lernstand", async () => {
     const { mediaUnitId } = await importSubtitles(db, tokenizer, fakeDictionary, input);
-    const [user] = db.insert(users).values({ username: "marcel", passwordHash: "x" }).returning().all();
+    const [user] = db.insert(users).values({ username: "marcel" }).returning().all();
 
     expect(getLearningMode(db, user.id)).toBe("form");
     setLearningMode(db, user.id, "lemma");
@@ -174,7 +174,7 @@ describe("Lernmodus", () => {
   });
 
   it("verhindert Lernstand ohne oder mit doppeltem Ziel", () => {
-    const [user] = db.insert(users).values({ username: "a", passwordHash: "x" }).returning().all();
+    const [user] = db.insert(users).values({ username: "a" }).returning().all();
     expect(() => db.insert(learningProgress).values({ userId: user.id }).run()).toThrow(/CHECK/);
   });
 });

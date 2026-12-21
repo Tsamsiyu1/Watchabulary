@@ -5,6 +5,7 @@ import { createDb, runMigrations } from "../src/db/index.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
+import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 
 const srt = `1
 00:00:01,000 --> 00:00:03,000
@@ -48,14 +49,15 @@ beforeAll(async () => {
   tokenizer = await Tokenizer.create();
   const db = createDb(":memory:");
   runMigrations(db);
-  app = await buildApp({ db, tokenizer, dictionary });
+  app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db }) });
 
   const response = await app.inject({
     method: "POST",
-    url: "/api/auth/register",
+    url: "/api/auth/sign-up/email",
+    headers: { origin: ORIGIN },
     payload: { username: "marcel", password: "geheim123" },
   });
-  cookie = response.headers["set-cookie"] as string;
+  cookie = cookieOf(response);
   const inject = app.inject.bind(app);
   // Alle folgenden Anfragen laufen mit dem Session-Cookie
   app.inject = ((options: string | Record<string, unknown>) => {

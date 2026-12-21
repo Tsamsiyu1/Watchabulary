@@ -30,7 +30,7 @@ async function signOut() {
     <div v-if="currentUser" class="topbar-setting">
       <span class="muted">Lernen nach</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
-      <RouterLink to="/konto" class="user-link">{{ currentUser.displayName ?? currentUser.username }}</RouterLink>
+      <RouterLink to="/konto" class="user-link">{{ currentUser.displayName }}</RouterLink>
       <button type="button" class="link" @click="signOut">Abmelden</button>
     </div>
   </header>
