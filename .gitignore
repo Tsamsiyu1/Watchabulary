@@ -1,4 +1,3 @@
-/data/jmdict
 
 # Dependencies
 node_modules/
@@ -26,3 +25,7 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Lokale Daten (Datenbank, Wörterbuch)
+/data/*
+!/data/.gitkeep
