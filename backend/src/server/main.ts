@@ -9,6 +9,7 @@ import {
   type Dictionary,
 } from "../lib/japanese/dictionary.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
+import { createJellyfinClient } from "../jellyfin/client.js";
 import { buildApp } from "./app.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -41,6 +42,9 @@ const app = await buildApp({
   tokenizer,
   dictionary: await openDictionary(),
   staticDir: config.staticDir,
+  jellyfin: config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null,
+  allowRegistration: config.allowRegistration,
+  secureCookies: config.secureCookies,
   logger: true,
 });
 

@@ -48,6 +48,12 @@ export const config = {
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */
   meaningLanguages: (process.env.MEANING_LANGUAGES ?? "ger,eng").split(",").map((l) => l.trim()),
   migrationsFolder: resolve(repoRoot, "backend/drizzle"),
+  /** Optionaler Jellyfin-Server für Anmeldung und Bibliothek */
+  jellyfinUrl: process.env.JELLYFIN_URL?.trim() || null,
+  /** Dürfen sich neue Nutzer selbst registrieren? */
+  allowRegistration: process.env.ALLOW_REGISTRATION !== "false",
+  /** Session-Cookie nur über HTTPS senden (hinter einem Reverse-Proxy mit TLS auf true setzen) */
+  secureCookies: process.env.SECURE_COOKIES === "true",
   /** Gebautes Frontend, das der Server unter / ausliefert */
   staticDir: resolve(process.env.STATIC_DIR ?? resolve(repoRoot, "frontend/dist")),
 };

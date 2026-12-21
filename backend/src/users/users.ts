@@ -1,25 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningProgress, users, type LearningMode } from "../db/schema.js";
-
-export const DEFAULT_USERNAME = "default";
-
-/**
- * Bis der Login über Jellyfin kommt, arbeitet die App mit einem
- * Standardnutzer. Er wird beim ersten Start angelegt.
- */
-export function ensureDefaultUser(db: Db): number {
-  const existing = db.select({ id: users.id }).from(users).where(eq(users.username, DEFAULT_USERNAME)).get();
-  if (existing) return existing.id;
-
-  const [row] = db
-    .insert(users)
-    .values({ username: DEFAULT_USERNAME, passwordHash: "" })
-    .returning({ id: users.id })
-    .all();
-  return row.id;
-}
+import { learningProgress, type LearningMode } from "../db/schema.js";
 
 export const progressStatuses = ["new", "learning", "known", "ignored"] as const;
 export type ProgressStatus = (typeof progressStatuses)[number];

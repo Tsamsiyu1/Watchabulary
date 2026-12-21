@@ -21,15 +21,39 @@ const createdAt = () =>
 export const learningModes = ["form", "lemma"] as const;
 export type LearningMode = (typeof learningModes)[number];
 
+/**
+ * Nutzer. Ein Konto hat ein eigenes Passwort, eine Jellyfin-Verknüpfung
+ * oder beides. Nur-Jellyfin-Konten haben kein Passwort.
+ */
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   username: text("username").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  displayName: text("display_name"),
+  /** scrypt-Hash, siehe auth/password.ts; leer bei reinen Jellyfin-Konten */
+  passwordHash: text("password_hash").notNull().default(""),
   learningMode: text("learning_mode", { enum: learningModes })
     .notNull()
     .default("form"),
+  /** Jellyfin-Nutzer-ID auf dem konfigurierten Server */
+  jellyfinUserId: text("jellyfin_user_id"),
+  /** Zugriffstoken für Jellyfin (Bibliothek, Untertitel, Video) */
+  jellyfinToken: text("jellyfin_token"),
   createdAt: createdAt(),
-});
+}, (table) => [uniqueIndex("users_jellyfin_user_id_idx").on(table.jellyfinUserId)]);
+
+/** Angemeldete Sitzungen. Gespeichert wird nur der SHA-256-Hash des Cookie-Tokens. */
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("sessions_user_id_idx").on(table.userId)],
+);
 
 export const media = sqliteTable(
   "media",

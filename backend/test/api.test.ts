@@ -25,6 +25,7 @@ const dictionary: Dictionary = {
 
 let app: FastifyInstance;
 let tokenizer: Tokenizer;
+let cookie: string;
 
 /** Baut einen multipart/form-data-Body von Hand (ohne Zusatzpaket). */
 function multipartBody(fields: Record<string, string>, file: { name: string; content: string }) {
@@ -48,6 +49,19 @@ beforeAll(async () => {
   const db = createDb(":memory:");
   runMigrations(db);
   app = await buildApp({ db, tokenizer, dictionary });
+
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { username: "marcel", password: "geheim123" },
+  });
+  cookie = response.headers["set-cookie"] as string;
+  const inject = app.inject.bind(app);
+  // Alle folgenden Anfragen laufen mit dem Session-Cookie
+  app.inject = ((options: string | Record<string, unknown>) => {
+    const opts = typeof options === "string" ? { url: options } : options;
+    return inject({ ...opts, headers: { ...(opts.headers as object), cookie } } as never);
+  }) as typeof app.inject;
 });
 
 afterAll(async () => {
