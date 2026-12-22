@@ -55,6 +55,14 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
+### Statistik
+
+„Statistics“ in der Kopfzeile zeigt die Serie an Lerntagen, die Wiederholungen pro Tag (30 oder 90 Tage) und was in den nächsten 14 Tagen fällig wird. Die laufende Serie steht auch auf der Startseite unter „Today“.
+
+- Ein Lerntag zählt ab einer beantworteten Karte und beginnt um 4 Uhr morgens Ortszeit. Hat man heute noch nicht gelernt, bleibt die Serie bis zum Ende des Tages bestehen.
+- Serie und Wiederholungen zählen beide Lernmodi zusammen, auch rückwirkend, denn jede Bewertung steht in `review_logs`. Die Vorschau gilt für den eingestellten Lernmodus.
+- In der Vorschau zählt Überfälliges zu heute. Neue Wörter sind nicht dabei, und jede Karte steht nur mit ihrem nächsten Termin drin.
+
 ### JLPT
 
 Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen. Ein Klick auf N5 bis N1 öffnet die Wortliste der Stufe mit allen Wörtern, die in den eigenen Medien vorkommen. „▶ Scene“ spielt dort bei jedem Klick eine andere Stelle mit dem Wort ab, sofern Jellyfin verbunden ist.
@@ -289,6 +297,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
 | `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
+| `GET` | `/api/stats?timeZone=` | Serie an Lerntagen, Wiederholungen pro Tag und Vorschau, `timeZone` z. B. `Europe/Berlin` |
 | `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, abgefragt, ausgewählt) |
 | `GET` | `/api/jlpt/:level/vocabulary` | Wörter einer Stufe (`1` bis `5`), die in den Medien vorkommen |
 | `GET` | `/api/words/:id/places` | Sätze mit einem Wort (Grundform) aus allen Medien, höchstens 50 |

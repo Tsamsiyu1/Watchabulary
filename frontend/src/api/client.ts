@@ -96,6 +96,22 @@ export interface JlptLevelStats {
   planned: number;
 }
 
+/** Lernstatistik. Ein Lerntag beginnt um 4 Uhr morgens, siehe learningDayStart */
+export interface LearningStats {
+  streak: {
+    /** Lerntage in Folge, auch wenn heute noch nichts gelernt wurde */
+    current: number;
+    longest: number;
+    today: boolean;
+  };
+  daysLearned: number;
+  totalReviews: number;
+  /** Ältester Tag zuerst, der letzte ist heute */
+  history: { date: string; reviews: number; newWords: number; remembered: number }[];
+  /** Ab heute, ohne neue Wörter */
+  forecast: { date: string; learned: number; learning: number }[];
+}
+
 export interface Occurrence {
   subtitleId: number;
   startTime: number;
@@ -416,6 +432,8 @@ const studyPath = (target: StudyTarget) =>
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
 export const api = {
+  learningStats: () =>
+    request<LearningStats>(`/api/stats?${new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   getSettings: () => request<Settings>("/api/settings"),
   prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
   /** Jellyfin soll aufhören, das Video umzuwandeln */

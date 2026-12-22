@@ -35,6 +35,7 @@ import {
 import { jlptCards } from "../study/jlpt-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { getLearningStats, learningDayIn } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
@@ -402,6 +403,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return await getMedia(db, id);
     },
   );
+
+  /** Serie, Wiederholungen pro Tag und Vorschau. `timeZone` wie "Europe/Berlin", sonst gilt die des Servers. */
+  app.get<{ Querystring: { timeZone?: string } }>("/api/stats", async (request, reply) => {
+    const timeZone = request.query.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      learningDayIn(timeZone);
+    } catch {
+      return reply.code(400).send({ error: "Unknown time zone" });
+    }
+    return await getLearningStats(db, request.userId, { mode: await getLearningMode(db, request.userId), timeZone });
+  });
 
   app.get("/api/jlpt", async (request) => await getJlptStats(db, request.userId, await getLearningMode(db, request.userId)));
 

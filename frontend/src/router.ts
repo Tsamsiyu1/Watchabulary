@@ -11,6 +11,7 @@ import ReviewView from "./views/ReviewView.vue";
 import SeriesView from "./views/SeriesView.vue";
 import ServerSettingsView from "./views/ServerSettingsView.vue";
 import SetupView from "./views/SetupView.vue";
+import StatsView from "./views/StatsView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -30,6 +31,7 @@ export const router = createRouter({
         jlpt: query.jlpt === "all" ? "all" : /^[1-5]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
       }),
     },
+    { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {
       path: "/settings/:section(import|subtitles|words|dictionary|users|registration)",
