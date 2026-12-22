@@ -474,6 +474,10 @@ async function describeCard(
   };
 }
 
+/** Fundstelle, z. B. "Detektiv Conan · S1E3" */
+export const sourceLabel = (title: string, season: number | null, number: number | null) =>
+  [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
+
 /** Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. */
 export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL } = {}) {
   const rows = await db
@@ -508,9 +512,7 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
       preferred: Number(preferred) === 1,
       example: {
         ...row,
-        source: [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null]
-          .filter(Boolean)
-          .join(" · "),
+        source: sourceLabel(title, season, number),
       } satisfies ReviewExample,
     }));
 }

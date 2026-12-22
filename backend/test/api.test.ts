@@ -207,6 +207,10 @@ describe("API", () => {
     expect(answered.json().progressId).toBe(next.card.progressId);
     expect(["learning", "review"]).toContain(answered.json().state);
 
+    const stats = (await app.inject("/api/stats?timeZone=Europe/Berlin")).json();
+    expect(stats).toMatchObject({ streak: { current: 1, today: true }, totalReviews: 1 });
+    expect((await app.inject("/api/stats?timeZone=Nowhere")).statusCode).toBe(400);
+
     const counts = (await app.inject(`/api/review/counts?mediaUnitId=${unitId}`)).json();
     expect(counts.new).toBe(next.counts.new - 1);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardsPerDay: -1 } })).statusCode).toBe(400);

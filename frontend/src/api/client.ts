@@ -112,6 +112,22 @@ export interface JlptLevelStats {
   planned: number;
 }
 
+/** Lernstatistik. Ein Lerntag beginnt um 4 Uhr morgens, siehe learningDayStart */
+export interface LearningStats {
+  streak: {
+    /** Lerntage in Folge, auch wenn heute noch nichts gelernt wurde */
+    current: number;
+    longest: number;
+    today: boolean;
+  };
+  daysLearned: number;
+  totalReviews: number;
+  /** Ältester Tag zuerst, der letzte ist heute */
+  history: { date: string; reviews: number; newWords: number; remembered: number }[];
+  /** Ab heute, ohne neue Wörter */
+  forecast: { date: string; learned: number; learning: number }[];
+}
+
 export interface Occurrence {
   subtitleId: number;
   startTime: number;
@@ -206,6 +222,23 @@ export interface Settings {
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: boolean;
 }
+
+/** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */
+export type RestoreMode = "merge" | "replace";
+
+export interface RestoreResult {
+  restored: number;
+  /** Seit dem Backup weitergelernt, unverändert */
+  kept: number;
+  /** Wörter, die dieser Server nicht kennt */
+  skipped: number;
+  reviews: number;
+  /** Gelernte Titel, die hier nicht importiert sind */
+  missingMedia: string[];
+}
+
+/** all: alles im Trainer, started: nur schon abgefragte Wörter */
+export type AnkiWords = "all" | "started";
 
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
 export interface ServerSettings {
@@ -411,17 +444,20 @@ export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, { credentials: "same-origin", ...init });
-  if (response.status === 204) return undefined as T;
-
+  if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   if (response.status === 401 && !path.startsWith("/api/auth/")) unauthorizedHandler();
-  if (!response.ok) {
-    throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
-  }
-  return body as T;
+  throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
 }
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  return response.status === 204 ? (undefined as T) : ((await response.json().catch(() => ({}))) as T);
+}
+
+const download = async (path: string): Promise<Blob> => (await send(path)).blob();
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
@@ -435,6 +471,8 @@ const studyPath = (target: StudyTarget) =>
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
 export const api = {
+  learningStats: () =>
+    request<LearningStats>(`/api/stats?${new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   getSettings: () => request<Settings>("/api/settings"),
   prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
   /** Jellyfin soll aufhören, das Video umzuwandeln */
@@ -508,6 +546,16 @@ export const api = {
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */
   startStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "PUT" }),
   stopStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "DELETE" }),
+
+  downloadBackup: () => download("/api/backup"),
+  restoreBackup: (file: File, mode: RestoreMode) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<RestoreResult>(`/api/backup/restore?mode=${mode}`, { method: "POST", body: form });
+  },
+  /** Stapel für Anki (.apkg) */
+  exportAnki: (words: AnkiWords) =>
+    download(`/api/export/anki?${new URLSearchParams({ words, dayStart: learningDayStart().toISOString() })}`),
 
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),

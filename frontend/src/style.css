@@ -725,6 +725,17 @@ mark {
   border-radius: 8px;
 }
 
+.account .card > .success,
+.account .card > .error {
+  margin-top: 0.75rem;
+}
+
+.account .restore {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
 /* Server-Einstellungen */
 @media (max-width: 720px) {
   .topbar,
@@ -1055,6 +1066,11 @@ a.button.disabled {
 
 .flash-word rt {
   font-size: 0.4em;
+}
+
+.flash-listen {
+  font-size: 1.3rem;
+  margin: 0.5rem 0 1rem;
 }
 
 .flash-sentence {
@@ -2273,4 +2289,214 @@ button.play {
 
 .account .word-manager .word-bar .check input {
   margin: 0;
+}
+
+/* Statistik */
+.streak-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.streak-link:hover strong,
+.text-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.stats .hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.stats-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+
+.stat-tiles dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.stat-tiles dd {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.stat-tiles p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.chart-plot {
+  position: relative;
+  height: 200px;
+  margin: 1.5rem 1.25rem 2.25rem 2.75rem;
+}
+
+.chart-line {
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-line span {
+  position: absolute;
+  right: 100%;
+  margin-right: 0.5rem;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.chart-column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-inline: 1px;
+}
+
+.chart-column.active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.chart-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 24px;
+}
+
+.chart-segment {
+  flex-basis: 0;
+  min-height: 2px;
+}
+
+.chart-segment:first-child {
+  border-radius: 4px 4px 0 0;
+}
+
+.chart-date {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .chart-date.minor {
+    display: none;
+  }
+}
+
+.chart-tooltip {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  z-index: 1;
+  display: grid;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-tooltip i {
+  display: inline-block;
+  width: 0.8rem;
+  height: 3px;
+  margin-right: 0.35rem;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.chart-table {
+  font-size: 0.85rem;
+}
+
+.chart-table summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chart-table > div {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.chart-table table {
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+}
+
+.chart-table th,
+.chart-table td {
+  padding: 0.3rem 1.25rem 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table th {
+  font-weight: 500;
+}
+
+.chart-table th:first-child {
+  text-align: left;
 }
