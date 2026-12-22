@@ -29,6 +29,7 @@ export const router = createRouter({
         series: query.series ? Number(query.series) : null,
         season: query.season === undefined ? undefined : query.season === "none" ? null : Number(query.season),
         jlpt: query.jlpt === "all" ? "all" : /^[1-5]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
+        prepare: query.prepare === "true",
       }),
     },
     { path: "/stats", name: "stats", component: StatsView },

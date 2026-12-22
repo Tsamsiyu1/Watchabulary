@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, unitLabel, type MediaUnit, type ReviewCounts, type VocabularyItem } from "../api/client";
+import { api, unitLabel, type MediaUnit, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
+import EpisodePreparation from "../components/EpisodePreparation.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import VocabularyList from "../components/VocabularyList.vue";
@@ -41,6 +42,13 @@ async function load() {
 async function refresh() {
   const [unitData] = await Promise.all([api.getMediaUnit(props.id), loadReviewCounts(), refreshDueCounts()]);
   unit.value = unitData;
+}
+
+/** In der Vorbereitung als bekannt markiert: auch in der Wortliste darunter */
+async function onKnown(word: PreparationWord) {
+  const item = items.value.find((entry) => entry.kind === word.kind && entry.id === word.id);
+  if (item) Object.assign(item, { status: "known", stage: "known" });
+  await refresh();
 }
 
 watch(() => [props.id, learningMode.value], load, { immediate: true });
@@ -96,6 +104,8 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         </RouterLink>
       </div>
     </div>
+
+    <EpisodePreparation :unit="unit" :is-movie="isMovie" @known="onKnown" />
 
     <VocabularyList :items="items" :loading="loading" :unit="unit" @changed="refresh" />
   </div>

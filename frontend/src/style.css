@@ -461,6 +461,74 @@ button.link {
   color: var(--muted);
 }
 
+/* Vorbereitung auf eine Folge */
+.preparation {
+  display: grid;
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.preparation-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.preparation h2,
+.preparation p {
+  margin: 0;
+}
+
+.preparation .hint {
+  font-size: 0.8rem;
+}
+
+.progress-bar .segment.gain {
+  background: var(--learned);
+  opacity: 0.35;
+}
+
+.preparation-words {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 0 1.5rem;
+}
+
+.preparation-words li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.preparation-word {
+  flex: 1;
+  min-width: 0;
+}
+
+.preparation-word .word {
+  font-size: 1.15rem;
+}
+
+.preparation-word .meaning {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.preparation-words .count {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Seitenleiste mit Vorkommen */
 .panel {
   position: sticky;
