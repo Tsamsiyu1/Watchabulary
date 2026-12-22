@@ -1,4 +1,4 @@
-import { and, count, eq, max } from "drizzle-orm";
+import { and, count, eq, max, ne } from "drizzle-orm";
 
 import type { Auth } from "../auth/auth.js";
 import { placeholderEmail } from "../auth/jellyfin-plugin.js";
@@ -29,6 +29,7 @@ export async function listUsers(db: Db) {
     (await db
       .select({ userId: learningProgress.userId, count: count() })
       .from(learningProgress)
+      .where(ne(learningProgress.status, "new"))
       .groupBy(learningProgress.userId)
       .all())
       .map((row) => [row.userId, row.count]),

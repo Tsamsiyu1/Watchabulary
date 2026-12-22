@@ -37,11 +37,11 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 
 ## Vokabeltrainer (Spaced Repetition)
 
-Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Der Schalter „Easy words first“ über der Lernkarte sortiert die neuen Wörter der Serie, Staffel oder Folge stattdessen nach JLPT-Stufe: N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
+Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Beim ersten Mal stammt auch der Beispielsatz aus der frühesten Folge. Danach wechselt er mit jeder Wiederholung zufällig zwischen allen Stellen, an denen das Wort vorkommt. Unter „Account“ lässt sich das mit „Order of new words“ ändern: „Easy words first“ sortiert die neuen Wörter der Serie, Staffel oder Folge nach JLPT-Stufe (N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie). „Most common words first“ beginnt mit denen, die dort am häufigsten vorkommen, ohne Auswahl über alle Serien hinweg. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
-- Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Lernkarten, die in den nächsten 20 Minuten fällig werden, werden vorgezogen, wenn sonst nichts ansteht.
+- Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Steht sonst nichts an, warten Karten in den Lernschritten, bis sie wieder fällig sind, und erscheinen dann von selbst. Mit „Repeat … now“ lassen sich die der nächsten 20 Minuten vorziehen, jede einmal.
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
@@ -58,6 +58,8 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 ### JLPT
 
 Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen.
+
+„Learn“ neben einer Stufe startet einen eigenen Lernmodus: Er fragt nur Wörter dieser Stufe ab, die in irgendeiner importierten Serie vorkommen, auch wenn man sie nicht mit „+ Study“ lernt. Der Beispielsatz kommt, wenn möglich, aus einer Folge mit Video. „Learn all“ nimmt alle Stufen, N5 zuerst. Beim Lernen nach Formen kommt je Wort nur eine Form dran. Das Tageslimit gilt gemeinsam mit dem übrigen Trainer. Beantwortete Wörter gehören danach zum Trainer und werden auch dort wiederholt, die übrigen nicht.
 
 Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) mit JMdict-IDs, Lizenz CC BY-SA 4.0 (siehe `backend/resources/README.md`). Zugeordnet wird über die JMdict-ID, sonst über Schreibung und Lesung. Die offiziellen JLPT-Listen gibt es seit 2010 nicht mehr, die Stufen sind also eine gute Näherung.
 
@@ -90,7 +92,7 @@ Beim Lernen einzelner Formen wird die Bedeutung passend gebeugt: してくれま
 
 Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint, und jede Zeile nur einmal (Tabelle `line_translations`).
 
-Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor, der Beispielsatz geht als Kontext mit. Auch diese Übersetzung wird gespeichert und kostet nur einmal.
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor, der Beispielsatz geht als Kontext mit. Auch diese Übersetzung wird gespeichert und kostet nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
 
 Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
@@ -298,8 +300,8 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) |
-| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&dayStart=` | Nur die Zähler |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
+| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
 | `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
@@ -326,6 +328,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
+| `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
 | `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |

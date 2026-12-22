@@ -3,13 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
 import { createTestDb } from "./helpers/db.js";
-import { jlptWords, learningProgress, lemmas, media, reviewLogs, users, wordForms } from "../src/db/schema.js";
+import { jlptWords, learningProgress, lemmas, media, mediaUnits, reviewLogs, users, wordForms } from "../src/db/schema.js";
 import { fillMeanings } from "../src/dictionary/fill-meanings.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { addExtraNewCards, addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, ratings } from "../src/review/review.js";
-import { setEasyFirst, setNewCardsPerDay } from "../src/users/settings.js";
+import { addExtraNewCards, addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, placeIndex, ratings } from "../src/review/review.js";
+import { setNewCardOrder, setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 
 const srt = (lines: string[]) =>
@@ -82,9 +82,10 @@ describe("Vokabeltrainer", () => {
     expect(again.state).toBe("learning");
     expect(new Date(again.dueAt).getTime() - start.getTime()).toBeLessThanOrEqual(MINUTE);
 
-    // Noch nicht fällig, aber innerhalb der Vorziehzeit von 20 Minuten
-    expect(await getReviewCounts(db, userId, scope())).toMatchObject({ new: 0, learning: 0 });
-    expect((await getNextCard(db, userId, scope()))?.progressId).toBe(card.progressId);
+    // Noch nicht fällig, kommt nur auf Wunsch schon jetzt
+    expect(await getReviewCounts(db, userId, scope())).toMatchObject({ new: 0, learning: 0, learningSoon: 1 });
+    expect(await getNextCard(db, userId, scope())).toBeNull();
+    expect((await getNextCard(db, userId, scope({ ahead: start })))?.progressId).toBe(card.progressId);
 
     const later = new Date(start.getTime() + 2 * MINUTE);
     expect(await getReviewCounts(db, userId, scope({ now: later }))).toMatchObject({ learning: 1 });
@@ -96,6 +97,55 @@ describe("Vokabeltrainer", () => {
     const row = (await db.select().from(learningProgress).where(eq(learningProgress.id, card.progressId)).get())!;
     expect(row).toMatchObject({ correctCount: 2, wrongCount: 1 });
     expect((await db.select().from(reviewLogs).all()).map((log) => log.rating)).toEqual([1, 3, 3]);
+  });
+
+  it("zieht jede Lernkarte auf Wunsch nur einmal vor, auch wenn sie wieder falsch war", async () => {
+    for (const word of ["パン", "猫"]) await setProgress(db, userId, "form", await formId(word), "learning");
+    for (let i = 0; i < 2; i++) {
+      await answerCard(db, userId, (await getNextCard(db, userId, scope()))!.progressId, ratings.again, start);
+    }
+    expect(await getNextCard(db, userId, scope())).toBeNull();
+
+    const later = new Date(start.getTime() + 5000);
+    const seen: string[] = [];
+    for (let card = await getNextCard(db, userId, scope({ now: later, ahead: start })); card; card = await getNextCard(db, userId, scope({ now: later, ahead: start }))) {
+      seen.push(card.text);
+      await answerCard(db, userId, card.progressId, ratings.again, later);
+    }
+    expect(seen.sort()).toEqual(["パン", "猫"].sort());
+    expect(await getReviewCounts(db, userId, scope({ now: later }))).toMatchObject({ learning: 0, learningSoon: 2, now: later.toISOString() });
+    // Sobald sie fällig sind, kommen sie von selbst
+    expect(await getNextCard(db, userId, scope({ now: new Date(later.getTime() + 2 * MINUTE) }))).not.toBeNull();
+  });
+
+  it("bringt auf Wunsch die häufigsten Wörter zuerst", async () => {
+    const add = async (lines: string[], title: string, number: number) =>
+      (
+        await importSubtitles(db, tokenizer, dictionary, {
+          content: srt(lines),
+          media: { title, type: "anime" },
+          unit: { type: "episode", season: 1, number },
+        })
+      ).mediaUnitId;
+    const first = await add(["馬と犬。", "犬と鳥。"], "Neu", 1);
+    await add(["鳥。", "鳥。"], "Neu", 2);
+    const other = await add(["牛。", "牛。", "牛。", "牛。"], "Andere", 1);
+    const mediaId = (await db.select().from(media).where(eq(media.title, "Neu")).get())!.id;
+    for (const mode of ["form", "lemma"] as const) {
+      await addToDeck(db, userId, { mediaId }, mode);
+      await addToDeck(db, userId, { mediaUnitId: other }, mode);
+    }
+    await setNewCardOrder(db, userId, "common");
+    expect((await getNextCard(db, userId, scope({ mediaUnitId: first })))?.text).toBe("犬");
+    expect((await getNextCard(db, userId, scope({ mediaId })))?.text).toBe("鳥");
+    for (const mode of ["form", "lemma"] as const) {
+      const order: string[] = [];
+      for (let card = await getNextCard(db, userId, scope({ mode })); card; card = await getNextCard(db, userId, scope({ mode }))) {
+        order.push(card.text);
+        await answerCard(db, userId, card.progressId, ratings.easy, start);
+      }
+      expect(order).toEqual(["牛", "鳥", "犬", "馬"]);
+    }
   });
 
   it("begrenzt neue Karten pro Tag", async () => {
@@ -157,6 +207,44 @@ describe("Vokabeltrainer", () => {
     expect(await upcoming(second.progressId)).toBeNull();
     // Fremde Karten verraten nichts
     expect(await getUpcomingExample(db, userId + 1, second.progressId, scope())).toBeNull();
+  });
+
+  it("wechselt die Stelle mit jeder Wiederholung, zuerst kommt die früheste", async () => {
+    const more = await importSubtitles(db, tokenizer, dictionary, {
+      content: srt(["大きい猫がいます。", "猫と猫と犬。"]),
+      media: { title: "Test", type: "anime" },
+      unit: { type: "episode", season: 1, number: 3 },
+    });
+    await setProgress(db, userId, "form", await formId("猫"), "learning");
+    const texts: string[] = [];
+    let now = start;
+    for (let i = 0; i < 25; i++) {
+      const card = (await getNextCard(db, userId, scope({ now })))!;
+      // Beim Neuladen bleibt es dieselbe
+      expect((await getNextCard(db, userId, scope({ now })))!.examples).toEqual(card.examples);
+      expect(new Set(card.examples.map((example) => example.subtitleId)).size).toBe(3);
+      texts.push(card.examples[0].text);
+      now = new Date((await answerCard(db, userId, card.progressId, ratings.again, now)).dueAt);
+    }
+    expect(texts[0]).toBe("猫を見ました。");
+    expect(new Set(texts).size).toBe(4);
+    for (let i = 1; i < texts.length; i++) expect(texts[i]).not.toBe(texts[i - 1]);
+
+    // Nur gewählte Folgen, und Stellen mit Video gehen vor
+    for (let i = 0; i < 4; i++) {
+      const one = (await getNextCard(db, userId, scope({ now, mediaUnitId: episode2 })))!;
+      expect(one.examples[0].text).toBe("猫がいます。");
+      now = new Date((await answerCard(db, userId, one.progressId, ratings.again, now)).dueAt);
+    }
+    await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, more.mediaUnitId)).run();
+    expect((await getNextCard(db, userId, scope({ now })))!.examples[0].source).toBe("Test · S1E3");
+  });
+
+  it("verteilt die Stellen gleichmäßig", () => {
+    expect([placeIndex(1, 9, 0), placeIndex(1, 9, 1), placeIndex(1, 0, 5)]).toEqual([0, 0, 0]);
+    const hits = [0, 0, 0];
+    for (let id = 1; id <= 300; id++) hits[placeIndex(id, 4, 3)]++;
+    for (const count of hits) expect(count).toBeGreaterThan(60);
   });
 
   it("filtert nach Episode und Lernmodus", async () => {
@@ -242,7 +330,7 @@ describe("Vokabeltrainer", () => {
 
     const next = async (extra: object = {}) => (await getNextCard(db, userId, scope(extra)))?.text;
     expect(await next({ mediaId })).toBe("馬");
-    await setEasyFirst(db, userId, true);
+    await setNewCardOrder(db, userId, "easy");
     expect(await next({ mediaUnitId: first })).toBe("魚");
     expect(await next({ mediaId, season: 2 })).toBe("牛");
 

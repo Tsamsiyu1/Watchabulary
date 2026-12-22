@@ -3,7 +3,6 @@ import { computed } from "vue";
 
 import { showFurigana } from "../furigana";
 import { playback, togglePlayback, type PlaybackSettings } from "../playback";
-import { easyFirst, saveEasyFirst } from "../settings";
 
 /** Schalter über der Lernkarte. Die für die Szene gibt es nur mit verknüpftem Jellyfin. */
 const props = defineProps<{ scenes: boolean }>();
@@ -22,13 +21,6 @@ const switches = computed(() => [
     hint: "Show readings above kanji, also before the answer",
     on: showFurigana.value,
     toggle: () => (showFurigana.value = !showFurigana.value),
-  },
-  {
-    key: "easyFirst",
-    label: "Easy words first",
-    hint: "New words by JLPT level, N5 first, instead of in the order of the series",
-    on: easyFirst.value,
-    toggle: () => saveEasyFirst(!easyFirst.value),
   },
 ]);
 

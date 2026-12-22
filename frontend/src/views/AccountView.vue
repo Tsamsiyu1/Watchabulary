@@ -2,7 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { largePlayer, newCardsPerDay, saveTrainerSettings } from "../settings";
+import { largePlayer, newCardOrder, newCardsPerDay, saveTrainerSettings } from "../settings";
 
 import {
   authConfig,
@@ -44,6 +44,8 @@ async function savePassword() {
 
 const newPerDay = ref(newCardsPerDay.value);
 watch(newCardsPerDay, (value) => (newPerDay.value = value));
+const order = ref(newCardOrder.value);
+watch(newCardOrder, (value) => (order.value = value));
 const large = ref(largePlayer.value);
 watch(largePlayer, (value) => (large.value = value));
 
@@ -51,7 +53,7 @@ async function saveTrainer() {
   message.value = null;
   error.value = null;
   try {
-    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), largePlayer: large.value });
+    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), newCardOrder: order.value, largePlayer: large.value });
     message.value = "Setting saved.";
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -107,6 +109,14 @@ async function linkOidc() {
         <label>
           New cards per day
           <input v-model.number="newPerDay" type="number" min="0" max="500" required />
+        </label>
+        <label>
+          Order of new words
+          <select v-model="order">
+            <option value="appearance">First appearance, as in the series</option>
+            <option value="easy">Easy words first, by JLPT level</option>
+            <option value="common">Most common words first</option>
+          </select>
         </label>
         <label>
           Video on the card

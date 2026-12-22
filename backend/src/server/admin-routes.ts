@@ -7,7 +7,7 @@ import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
 import { syncStudies } from "../study/studies.js";
-import { listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
+import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
 import { SettingsError, type ServerSettings } from "./settings.js";
@@ -128,6 +128,14 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       const meanings = entry?.meanings.filter((m) => m.language === "eng").map((m) => m.text) ?? [];
       if (!meanings.length) return reply.code(404).send({ error: `"${word}" is not in the dictionary` });
       return { reading: entry!.reading, meanings };
+    }),
+  );
+
+  /** Eine zufällige Videostelle zum Wort, mit `previous` (Untertitelzeile) möglichst eine andere als zuletzt. */
+  app.get<{ Params: { id: string } }>("/api/admin/words/:id/scene", (request, reply) =>
+    run(reply, async () => {
+      const { previous } = z.object({ previous: z.coerce.number().int().optional() }).parse(request.query);
+      return (await findScene(db, idSchema.parse(request.params.id), previous)) ?? reply.code(404).send({ error: "No video for this word" });
     }),
   );
 

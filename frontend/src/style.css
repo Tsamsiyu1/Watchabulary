@@ -1721,12 +1721,29 @@ button.play {
 
 .jlpt-overview li {
   display: grid;
-  grid-template-columns: 2.4rem 1fr 5.5rem;
+  grid-template-columns: 2.4rem 1fr 4.6rem 3.6rem;
   gap: 0.6rem;
   align-items: center;
 }
 
 .jlpt-overview .jlpt-badge {
+  text-align: center;
+}
+
+.jlpt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.jlpt-overview .jlpt-head h2 {
+  margin: 0;
+}
+
+.button.small {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.8rem;
   text-align: center;
 }
 
@@ -1740,7 +1757,32 @@ button.play {
 
 .jlpt-bar .segment.learned { background: var(--known); }
 .jlpt-bar .segment.learning { background: var(--learning); }
-.jlpt-bar .segment.seen { background: #c9c6be; }
+.jlpt-bar .segment.seen { background: #a5a196; }
+
+.jlpt-overview .jlpt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin-top: 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.jlpt-overview .jlpt-legend li {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.swatch.learned { background: var(--known); }
+.swatch.learning { background: var(--learning); }
+.swatch.seen { background: #a5a196; }
 
 .jlpt-count {
   text-align: right;

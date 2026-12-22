@@ -111,7 +111,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, easyFirst: false, largePlayer: false });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -126,10 +126,10 @@ describe("API", () => {
 
     const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "x" } });
     expect(bad.statusCode).toBe(400);
-    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: "yes" } })).statusCode).toBe(400);
-    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: true } })).json()).toMatchObject({ easyFirst: true });
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "random" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "common" } })).json()).toMatchObject({ newCardOrder: "common" });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: 1 } })).statusCode).toBe(400);
-    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ easyFirst: true, largePlayer: true });
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
   });
 
   it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {

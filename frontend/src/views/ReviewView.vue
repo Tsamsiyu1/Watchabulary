@@ -10,15 +10,20 @@ import SentenceText from "../components/SentenceText.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { playback } from "../playback";
-import { currentScene, playScene } from "../scene";
-import { easyFirst, largePlayer, learningMode, refreshDueCounts } from "../settings";
+import { currentScene, playScene, sceneOf } from "../scene";
+import { largePlayer, learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{
   episode: number | null;
   series: number | null;
   /** Staffel der Serie, null = Folgen ohne Staffel, undefined = alle */
   season?: number | null;
+  /** Nur Wörter dieser JLPT-Stufe, aus allen Serien */
+  jlpt?: number | "all" | null;
 }>();
+
+const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt }));
+const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
 
 const card = ref<ReviewCard | null>(null);
 const counts = ref<ReviewCounts | null>(null);
@@ -44,13 +49,23 @@ const stateLabels: Record<ReviewCard["state"], string> = {
   relearning: "Relearning",
 };
 
+/** Gesetzt, wenn gleich wiederkommende Lernkarten vorgezogen werden: jede, die bis dahin dran war, einmal */
+const ahead = ref<string | null>(null);
+
+function reviewSoon() {
+  ahead.value = counts.value?.now ?? null;
+  loadNext();
+}
+
 async function loadNext() {
   error.value = null;
   try {
-    const next = await api.nextReview({ mediaUnitId: props.episode, mediaId: props.series, season: props.season });
+    const next = await api.nextReview(scope.value, ahead.value);
     card.value = next.card;
     counts.value = next.counts;
     revealed.value = false;
+    // Nichts mehr dran: auch die Zahl in der Kopfzeile
+    if (!next.card) await refreshDueCounts();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -76,6 +91,15 @@ async function learnExtra(count: number) {
     busy.value = false;
   }
 }
+
+// Ist gerade nichts dran, die nächste Karte zeigen, sobald sie fällig ist
+let dueTimer: ReturnType<typeof setTimeout> | undefined;
+watch([card, counts], () => {
+  clearTimeout(dueTimer);
+  if (card.value || !counts.value?.nextDueAt) return;
+  const wait = new Date(counts.value.nextDueAt).getTime() - new Date(counts.value.now).getTime();
+  if (wait < 60 * 60_000) dueTimer = setTimeout(loadNext, Math.max(wait, 0) + 1500);
+});
 
 async function answer(rating: Rating) {
   if (!card.value || !revealed.value || busy.value) return;
@@ -113,19 +137,6 @@ const nextDue = computed(() => {
     : `on ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
 });
 
-function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
-  if (!example?.jellyfinItemId) return null;
-  return {
-    itemId: example.jellyfinItemId,
-    mediaSourceId: example.jellyfinMediaSourceId,
-    title: example.source,
-    subtitleId: example.subtitleId,
-    startTime: example.startTime,
-    endTime: example.endTime,
-    text: example.text,
-  };
-}
-
 /** DeepL ist eingerichtet */
 const canTranslate = ref(false);
 const translation = ref<LineTranslation | null>(null);
@@ -162,8 +173,7 @@ watch([card, inline], async () => {
   nextScene.value = null;
   const current = card.value;
   if (!current || !inline.value) return;
-  const scope = { mediaUnitId: props.episode, mediaId: props.series, season: props.season };
-  const upcoming = await api.upcomingReview(current.progressId, scope).catch(() => null);
+  const upcoming = await api.upcomingReview(current.progressId, scope.value, ahead.value).catch(() => null);
   if (card.value === current) nextScene.value = sceneOf(upcoming?.example ?? undefined);
 });
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
@@ -195,13 +205,8 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-// Andere Reihenfolge: gleich die passende neue Karte zeigen, aber keine aufgedeckte wegnehmen
-watch(easyFirst, () => {
-  if (card.value?.state === "new" && !revealed.value) loadNext();
-});
-
 async function loadScopeTitle() {
-  scopeTitle.value = null;
+  scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your series` : null;
   if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
     if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
@@ -223,12 +228,14 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
+  clearTimeout(dueTimer);
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, props.series, props.season, learningMode.value],
+  () => [props.episode, props.series, props.season, props.jlpt, learningMode.value],
   () => {
     loading.value = true;
+    ahead.value = null;
     loadScopeTitle();
     loadNext();
   },
@@ -262,9 +269,17 @@ watch(
       <h2>{{ reviewedThisSession ? "Done for now!" : "Nothing to study right now" }}</h2>
       <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
       <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
+      <p v-else-if="jlpt && !extraChoices.length" class="muted">
+        No more {{ jlptName }} words in your series. Import more episodes to find new ones.
+      </p>
       <p v-else-if="!extraChoices.length" class="muted">
         Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
       </p>
+      <div v-if="counts?.learningSoon" class="review-extra">
+        <button type="button" :disabled="busy" @click="reviewSoon">
+          Repeat {{ counts.learningSoon }} {{ counts.learningSoon === 1 ? "card" : "cards" }} now
+        </button>
+      </div>
       <template v-if="extraChoices.length">
         <p>You have reached today's limit for new words. Learn some more?</p>
         <div class="review-extra">

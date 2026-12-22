@@ -118,8 +118,12 @@ export interface ReviewCounts {
   /** Weitere neue Karten, die erst an den nächsten Tagen drankommen */
   newLater: number;
   learning: number;
+  /** Lernkarten, die gleich wiederkommen und sich vorziehen lassen */
+  learningSoon: number;
   review: number;
   nextDueAt: string | null;
+  /** Uhrzeit des Servers */
+  now: string;
 }
 
 /** Lesung über einem Textstück mit Kanji */
@@ -160,11 +164,13 @@ export interface ReviewCard {
   intervals: Record<Rating, string>;
 }
 
+export type NewCardOrder = "appearance" | "easy" | "common";
+
 export interface Settings {
   learningMode: LearningMode;
   newCardsPerDay: number;
-  /** Neue Karten nach JLPT-Stufe statt nach der Reihenfolge in der Serie */
-  easyFirst: boolean;
+  /** Reihenfolge neuer Karten: wie in der Serie, einfache oder häufige zuerst */
+  newCardOrder: NewCardOrder;
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: boolean;
 }
@@ -204,6 +210,8 @@ export interface AdminWord {
   meanings: string[];
   removed: boolean;
   occurrenceCount: number;
+  /** Mindestens eine Stelle lässt sich als Video abspielen */
+  hasScene: boolean;
   example: { text: string; positionStart: number; positionEnd: number } | null;
 }
 
@@ -243,13 +251,18 @@ export interface StudyScope {
   mediaUnitId?: number | null;
   mediaId?: number | null;
   season?: number | null;
+  /** Wörter dieser JLPT-Stufe aus allen Serien, auch noch nicht aufgenommene */
+  jlpt?: number | "all" | null;
 }
 
-const reviewQuery = ({ mediaUnitId, mediaId, season }: StudyScope = {}) => {
+const aheadQuery = (ahead?: string | null) => (ahead ? `&ahead=${encodeURIComponent(ahead)}` : "");
+
+const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt }: StudyScope = {}) => {
   const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
   if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
   if (mediaId) params.set("mediaId", String(mediaId));
   if (mediaId && season !== undefined) params.set("season", String(season ?? "none"));
+  if (jlpt) params.set("jlpt", String(jlpt));
   return params.toString();
 };
 
@@ -443,13 +456,17 @@ export const api = {
     request<ImportResult>("/api/jellyfin/import", json("POST", body)),
 
   reviewCounts: (scope?: StudyScope) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(scope)}`),
-  nextReview: (scope?: StudyScope) =>
-    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(scope)}`),
+  /** ahead: Lernkarten vorziehen, die bis dahin dran waren (ReviewCounts.now) */
+  nextReview: (scope?: StudyScope, ahead?: string | null) =>
+    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(scope)}${aheadQuery(ahead)}`),
+  /** Zufällige Videostelle zum Wort, möglichst nicht wieder `previous` (Untertitelzeile) */
+  wordScene: (id: number, previous?: number) =>
+    request<ReviewExample>(`/api/admin/words/${id}/scene${previous === undefined ? "" : `?previous=${previous}`}`),
   /** Heute noch so viele neue Karten über das Tageslimit hinaus */
   learnExtra: (count: number) => request<void>(`/api/review/extra?${reviewQuery()}`, json("POST", { count })),
   /** Beispielsatz der Karte, die voraussichtlich als nächste kommt */
-  upcomingReview: (progressId: number, scope?: StudyScope) =>
-    request<{ example: ReviewExample | null }>(`/api/review/${progressId}/upcoming?${reviewQuery(scope)}`),
+  upcomingReview: (progressId: number, scope?: StudyScope, ahead?: string | null) =>
+    request<{ example: ReviewExample | null }>(`/api/review/${progressId}/upcoming?${reviewQuery(scope)}${aheadQuery(ahead)}`),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

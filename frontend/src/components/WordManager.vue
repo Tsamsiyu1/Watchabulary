@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { api, type AdminWord, type WordFilter, type WordPage } from "../api/client";
+import { authConfig } from "../auth";
+import { playScene, sceneOf } from "../scene";
 import { refreshDueCounts } from "../settings";
 
 /** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
@@ -154,6 +156,17 @@ const translate = (word: AdminWord) =>
     }
   });
 
+/** Zuletzt gezeigte Stelle je Wort, damit beim nächsten Klick eine andere kommt */
+const shownScene = new Map<number, number>();
+const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
+const showScene = (word: AdminWord) =>
+  run(async () => {
+    const example = await api.wordScene(word.id, shownScene.get(word.id));
+    shownScene.set(word.id, example.subtitleId);
+    const scene = sceneOf(example);
+    if (scene) playScene(scene);
+  });
+
 const save = (word: AdminWord) =>
   run(async () => {
     const meanings = [...new Set(form.meanings.split("\n").map((m) => m.trim()).filter(Boolean))];
@@ -236,6 +249,9 @@ onMounted(async () => {
             </p>
           </div>
           <div class="user-actions">
+            <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
+              ▶ Scene
+            </button>
             <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate with DeepL" @click="translate(word)">
               {{ translating === word.id ? "Translating …" : "Translate" }}
             </button>

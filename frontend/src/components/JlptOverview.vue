@@ -18,7 +18,10 @@ const rows = computed(() =>
 
 <template>
   <div class="card jlpt-overview">
-    <h2>JLPT</h2>
+    <div class="jlpt-head">
+      <h2>JLPT</h2>
+      <RouterLink v-if="rows.some((row) => row.inMedia)" :to="{ name: 'review', query: { jlpt: 'all' } }" class="button small">Learn all</RouterLink>
+    </div>
     <ul>
       <li v-for="row in rows" :key="row.level">
         <span :class="['jlpt-badge', `jlpt-n${row.level}`]">N{{ row.level }}</span>
@@ -33,10 +36,23 @@ const rows = computed(() =>
         <span class="jlpt-count">
           <strong>{{ row.learned }}</strong><span class="muted"> / {{ row.listTotal }}</span>
         </span>
+        <RouterLink
+          v-if="row.inMedia"
+          :to="{ name: 'review', query: { jlpt: row.level } }"
+          class="button small"
+          :aria-label="`Learn N${row.level} words`"
+          :title="`Learn the N${row.level} words that appear in your series`"
+        >
+          Learn
+        </RouterLink>
       </li>
     </ul>
-    <p class="muted hint">
-      Learned from each JLPT list. Light gray: appears in your media, not learned yet.
-    </p>
+    <ul class="jlpt-legend" aria-label="Colors">
+      <li><span class="swatch learned" aria-hidden="true" />Learned</li>
+      <li><span class="swatch learning" aria-hidden="true" />In progress</li>
+      <li><span class="swatch seen" aria-hidden="true" />In your media, not learned yet</li>
+      <li><span class="swatch" aria-hidden="true" />Not in your media</li>
+    </ul>
+    <p class="muted hint">“Learn” takes words from all series and movies.</p>
   </div>
 </template>

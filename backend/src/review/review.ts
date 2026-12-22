@@ -1,4 +1,5 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { DefaultScheduler, Rating, type Grade } from "ts-fsrs";
 
 import type { Db } from "../db/index.js";
@@ -16,7 +17,7 @@ import {
   type LearningMode,
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
-import { getEasyFirst } from "../users/settings.js";
+import { getNewCardOrder } from "../users/settings.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
@@ -31,7 +32,7 @@ import { cardStateOf, lemmaIsLearnable, targetIsLearnable } from "../vocabulary/
  */
 
 export const DESIRED_RETENTION = 0.9;
-/** Lernkarten, die in so vielen Minuten fällig werden, dürfen vorgezogen werden (wie in Anki). */
+/** Lernkarten, die in so vielen Minuten fällig werden, lassen sich auf Wunsch vorziehen. */
 export const LEARN_AHEAD_MS = 20 * 60 * 1000;
 
 const scheduler = await DefaultScheduler({
@@ -89,6 +90,13 @@ export interface ReviewScope extends EpisodeScope {
   /** Beginn des heutigen Tages beim Nutzer (für das Tageslimit neuer Karten) */
   dayStart: Date;
   now?: Date;
+  /**
+   * Bald fällige Lernkarten vorziehen, die zuletzt bis zu diesem Zeitpunkt dran waren. So kommt jede dabei nur
+   * einmal, und eine mit „Again“ bewertete nicht endlos wieder.
+   */
+  ahead?: Date | null;
+  /** Nur diese Karten (IDs), auch solche, die noch nicht im Trainer sind: der JLPT-Modus, siehe study/jlpt-cards.ts */
+  cards?: number[];
 }
 
 export interface ReviewCounts {
@@ -98,10 +106,14 @@ export interface ReviewCounts {
   newLater: number;
   /** Fällige Karten in den Lernschritten (1 Min, 10 Min) */
   learning: number;
+  /** Lernkarten, die in den nächsten 20 Minuten fällig werden und sich vorziehen lassen */
+  learningSoon: number;
   /** Fällige Wiederholungen */
   review: number;
   /** Wann die nächste Karte fällig wird, wenn gerade nichts ansteht */
   nextDueAt: string | null;
+  /** Uhrzeit des Servers, für `ahead` */
+  now: string;
 }
 
 /** Bedingung: Karte gehört zum Modus und (optional) zu Episode, Staffel oder Serie. */
@@ -109,7 +121,9 @@ function scopeFilter(db: Db, userId: number, scope: ReviewScope) {
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const conditions = [
     eq(learningProgress.userId, userId),
-    eq(learningProgress.status, "learning"),
+    scope.cards
+      ? and(inArray(learningProgress.status, ["learning", "new"]), inArray(learningProgress.id, scope.cards))
+      : eq(learningProgress.status, "learning"),
     isNotNull(target),
     targetIsLearnable(scope.mode, target),
   ];
@@ -166,6 +180,14 @@ export async function addExtraNewCards(db: Db, userId: number, count: number, sc
     .run();
 }
 
+/** Karte steckt in den Lernschritten und ist in den nächsten 20 Minuten fällig. */
+const dueSoon = (now: Date) =>
+  and(
+    isNotNull(learningProgress.card),
+    lte(learningProgress.nextReviewAt, new Date(now.getTime() + LEARN_AHEAD_MS)),
+    or(eq(cardStateOf(learningProgress.card), 1), eq(cardStateOf(learningProgress.card), 3)),
+  );
+
 export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope): Promise<ReviewCounts> {
   const now = scope.now ?? new Date();
   const filter = scopeFilter(db, userId, scope);
@@ -191,13 +213,21 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     .limit(1)
     .get();
 
+  const soon = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(learningProgress)
+    .where(and(filter, dueSoon(now), gt(learningProgress.nextReviewAt, now)))
+    .get();
+
   const newToday = Math.min(newAvailable, await newCardsLeftToday(db, userId, scope.dayStart));
   return {
     new: newToday,
     newLater: newAvailable - newToday,
     learning: due.filter((d) => [1, 3].includes(cardState(d.card))).length,
+    learningSoon: soon?.count ?? 0,
     review: due.filter((d) => cardState(d.card) === 2).length,
     nextDueAt: next?.at ? next.at.toISOString() : null,
+    now: now.toISOString(),
   };
 }
 
@@ -272,30 +302,51 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
 }
 
 /**
- * Nächste neue Karte, in der Reihenfolge, in der die Wörter in der Serie vorkommen. Mit easy_first zuerst nach
- * JLPT-Stufe (N5 bis N1, dann Wörter ohne Stufe), bei mehreren Serien weiterhin eine nach der anderen.
+ * Nächste neue Karte in der eingestellten Reihenfolge (users.new_card_order):
+ * - appearance: wie die Wörter in der Serie vorkommen, bei mehreren Serien eine nach der anderen
+ * - easy: je Serie zuerst nach JLPT-Stufe (N5 bis N1, dann Wörter ohne Stufe)
+ *   (im JLPT-Modus geht die Stufe immer vor)
+ * - common: was in den gewählten Folgen (sonst in allen) am häufigsten vorkommt, über alle Serien hinweg
  */
 async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
-  const easy = (await getEasyFirst(db, userId))
-    ? [sql`coalesce((select level from lemma_jlpt where lemma_id = ${wordForms.lemmaId}), 0) desc`]
-    : [];
-  return await db
+  const episodes = episodeFilter(scope);
+  const order = await getNewCardOrder(db, userId);
+  const frequency = db
+    .select({ target: sql<number>`${column}`.as("target"), times: sql<number>`count(*)`.as("times") })
+    .from(occurrences)
+    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .where(episodes)
+    .groupBy(column)
+    .as("frequency");
+  const series = episodes ? [] : [await seriesRank(db, userId, scope.mode)];
+  const level = sql`coalesce((select level from lemma_jlpt where lemma_id = ${wordForms.lemmaId}), 0) desc`;
+  const orderBy = {
+    appearance: [...series],
+    easy: [...series, level],
+    common: [sql`${frequency.times} desc`, ...series],
+  }[order];
+  if (scope.cards) orderBy.unshift(level);
+  const query = db
     .select({ id: learningProgress.id, card: learningProgress.card })
     .from(learningProgress)
     .innerJoin(wordForms, eq(column, target))
     .innerJoin(occurrences, eq(occurrences.formId, wordForms.id))
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
     .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
-    .where(and(filter, isNull(learningProgress.card), episodeFilter(scope)))
-    .orderBy(...(episodeFilter(scope) ? [] : [await seriesRank(db, userId, scope.mode)]), ...easy, occurrenceRank, asc(learningProgress.id))
+    .$dynamic();
+  return await (order === "common" ? query.innerJoin(frequency, eq(frequency.target, target)) : query)
+    .where(and(filter, isNull(learningProgress.card), episodes))
+    .orderBy(...orderBy, occurrenceRank, asc(learningProgress.id))
     .limit(1)
     .get();
 }
 
 /**
- * Zuerst fällige Karten, dann neue (im Tageslimit), zuletzt bald fällige Lernkarten.
+ * Zuerst fällige Karten, dann neue (im Tageslimit), zuletzt mit `ahead` bald fällige Lernkarten.
  * Mit `after` die Karte, die voraussichtlich auf diese folgt.
  */
 async function pickCard(db: Db, userId: number, scope: ReviewScope, now: Date, after?: { id: number; card: StoredCard | null }) {
@@ -315,20 +366,15 @@ async function pickCard(db: Db, userId: number, scope: ReviewScope, now: Date, a
     ((await newCardsLeftToday(db, userId, scope.dayStart)) > reserved
       ? (await firstNewCard(db, userId, scope, filter))
       : undefined) ??
-    (await db
-      .select(columns)
-      .from(learningProgress)
-      .where(
-        and(
-          filter,
-          isNotNull(learningProgress.card),
-          lte(learningProgress.nextReviewAt, new Date(now.getTime() + LEARN_AHEAD_MS)),
-          or(eq(cardStateOf(learningProgress.card), 1), eq(cardStateOf(learningProgress.card), 3)),
-        ),
-      )
-      .orderBy(asc(learningProgress.nextReviewAt))
-      .limit(1)
-      .get())
+    (scope.ahead
+      ? await db
+          .select(columns)
+          .from(learningProgress)
+          .where(and(filter, dueSoon(now), lte(learningProgress.lastSeenAt, scope.ahead)))
+          .orderBy(asc(learningProgress.nextReviewAt))
+          .limit(1)
+          .get()
+      : undefined)
   );
 }
 
@@ -347,7 +393,7 @@ export async function getUpcomingExample(db: Db, userId: number, progressId: num
   const next = pick && (await find(pick.id));
   const target = next?.formId ?? next?.lemmaId;
   if (!next || target == null) return null;
-  return (await findExamples(db, userId, next.formId != null ? "form" : "lemma", target, episodeFilter(scope)))[0] ?? null;
+  return (await findExamples(db, userId, next.formId != null ? "form" : "lemma", target, { progressId: next.id, card: next.card, video: Boolean(scope.cards) }, episodeFilter(scope)))[0] ?? null;
 }
 
 /** Nächste Karte des Trainers */
@@ -359,14 +405,14 @@ export async function getNextCard(
   const now = scope.now ?? new Date();
   const pick = await pickCard(db, userId, scope, now);
   if (!pick) return null;
-  return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), language: scope.language });
+  return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), language: scope.language, video: Boolean(scope.cards) });
 }
 
 async function describeCard(
   db: Db,
   progressId: number,
   stored: StoredCard | null,
-  options: { now: Date; episodes?: SQL; language?: string },
+  options: { now: Date; episodes?: SQL; language?: string; video?: boolean },
 ): Promise<ReviewCard | null> {
   const progress = await db.select().from(learningProgress).where(eq(learningProgress.id, progressId)).get();
   if (!progress) return null;
@@ -412,13 +458,13 @@ async function describeCard(
     meanings,
     baseMeanings: meanings.join() === base.join() ? [] : base,
     jlpt: (await jlptLevelsFor(db, [lemma.id])).get(lemma.id) ?? null,
-    examples: await findExamples(db, progress.userId, kind, form?.id ?? lemma.id, options.episodes),
+    examples: await findExamples(db, progress.userId, kind, form?.id ?? lemma.id, { progressId, card: stored, video: options.video }, options.episodes),
     intervals,
   };
 }
 
-/** Bis zu drei Beispielsätze, bevorzugt aus den gewählten Folgen, frühe Folgen zuerst und darin kurze Sätze. */
-async function findExamples(db: Db, userId: number, kind: LearningMode, id: number, episodes?: SQL): Promise<ReviewExample[]> {
+/** Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. */
+export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL } = {}) {
   const rows = await db
     .select({
       mediaUnitId: subtitles.mediaUnitId,
@@ -433,30 +479,78 @@ async function findExamples(db: Db, userId: number, kind: LearningMode, id: numb
       title: media.title,
       season: mediaUnits.season,
       number: mediaUnits.number,
+      preferred: options.preferred ? sql<number>`CASE WHEN ${options.preferred} THEN 1 ELSE 0 END` : sql<number>`1`,
     })
     .from(occurrences)
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
     .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .innerJoin(media, eq(mediaUnits.mediaId, media.id))
-    .where(kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id))
-    .orderBy(
+    .where(where)
+    .orderBy(...(options.orderBy ?? []), asc(subtitles.startTime), asc(occurrences.positionStart))
+    .all();
+
+  const seen = new Set<number>();
+  return rows
+    .filter((row) => !seen.has(row.subtitleId) && seen.add(row.subtitleId))
+    .map(({ title, season, number, preferred, ...row }) => ({
+      preferred: Number(preferred) === 1,
+      example: {
+        ...row,
+        source: [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null]
+          .filter(Boolean)
+          .join(" · "),
+      } satisfies ReviewExample,
+    }));
+}
+
+/**
+ * Welche von `count` Stellen bei der wievielten Wiederholung dran ist: beim ersten Mal die erste, danach eine
+ * zufällige, nie zweimal hintereinander dieselbe. Aus Karte und Wiederholung berechnet, damit beim Neuladen und
+ * beim Vorausladen der Szene dieselbe herauskommt.
+ */
+export function placeIndex(progressId: number, reps: number, count: number): number {
+  let index = 0;
+  if (count < 2) return index;
+  for (let round = 1; round <= reps; round++) {
+    const other = createHash("sha256").update(`${progressId}:${round}`).digest().readUInt32BE() % (count - 1);
+    index = other < index ? other : other + 1;
+  }
+  return index;
+}
+
+/**
+ * Bis zu drei Beispielsätze, frühe Folgen zuerst und darin kurze Sätze. Der erste davon wechselt mit jeder
+ * Wiederholung, bevorzugt innerhalb der gewählten Folgen und unter Stellen mit Video.
+ */
+async function findExamples(
+  db: Db,
+  userId: number,
+  kind: LearningMode,
+  id: number,
+  /** video: schon beim ersten Mal eine Stelle mit Video nehmen, auch wenn sie nicht die früheste ist */
+  turn: { progressId: number; card: StoredCard | null; video?: boolean },
+  episodes?: SQL,
+): Promise<ReviewExample[]> {
+  const places = await findPlaces(db, kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id), {
+    preferred: episodes,
+    orderBy: [
       ...(episodes ? [sql`CASE WHEN ${episodes} THEN 0 ELSE 1 END`] : []),
       // Der Satz soll aus der Folge kommen, wegen der das Wort dran ist
       await seriesRank(db, userId, kind),
       episodeRank,
       sql`length(${subtitles.text})`,
-      asc(subtitles.startTime),
-    )
-    .limit(3)
-    .all();
-
-  return rows.map(({ title, season, number, ...row }) => ({
-    ...row,
-    source: [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null]
-      .filter(Boolean)
-      .join(" · "),
-  }));
+    ],
+  });
+  const reps = Number(turn.card?.reps ?? 0);
+  if (reps > 0 || turn.video) {
+    const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
+      list.some(test) ? list.filter(test) : list;
+    const choices = narrow(narrow(places, (p) => p.preferred), (p) => p.example.jellyfinItemId !== null);
+    const [chosen] = choices.slice(placeIndex(turn.progressId, reps, choices.length));
+    if (chosen) places.unshift(...places.splice(places.indexOf(chosen), 1));
+  }
+  return places.slice(0, 3).map((place) => place.example);
 }
 
 export class ReviewError extends Error {}
@@ -470,7 +564,8 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
       .where(and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId)))
       .get();
     if (!progress) throw new ReviewError("Card not found");
-    if (progress.status !== "learning") throw new ReviewError("Word is not in the trainer");
+    // "new": aus dem JLPT-Modus, kommt mit der ersten Antwort in den Trainer
+    if (progress.status !== "learning" && progress.status !== "new") throw new ReviewError("Word is not in the trainer");
 
     const before = progress.card ? reviveCard(progress.card) : scheduler.newCard({ now });
     const { card, revlog } = scheduler.review({ card: before, grade: rating, now });
@@ -478,6 +573,8 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
 
     await tx.update(learningProgress)
       .set({
+        status: "learning",
+        ...(progress.status === "new" ? { addedAt: now } : {}),
         card: stored,
         nextReviewAt: new Date(card.dueAt as unknown as Date),
         lastSeenAt: now,

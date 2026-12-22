@@ -30,6 +30,9 @@ const timestamp = (name: string) => integer(name, { mode: "timestamp" });
  * Passwort an (accounts.provider_id = "credential"), über Jellyfin
  * (provider_id = "jellyfin") oder mit beidem.
  */
+export const newCardOrders = ["appearance", "easy", "common"] as const;
+export type NewCardOrder = (typeof newCardOrders)[number];
+
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   /** Anzeigename */
@@ -55,8 +58,8 @@ export const users = sqliteTable("users", {
   /** Heute zusätzlich zum Tageslimit gewünschte neue Karten, gilt nur am Tag von extraNewCardsAt */
   extraNewCards: integer("extra_new_cards").notNull().default(0),
   extraNewCardsAt: timestamp("extra_new_cards_at"),
-  /** Neue Karten nach JLPT-Stufe (N5 zuerst) statt nach der Reihenfolge in der Serie */
-  easyFirst: integer("easy_first", { mode: "boolean" }).notNull().default(false),
+  /** Reihenfolge neuer Karten: wie sie vorkommen, nach JLPT-Stufe (N5 zuerst) oder die häufigsten zuerst */
+  newCardOrder: text("new_card_order", { enum: newCardOrders }).notNull().default("appearance"),
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: integer("large_player", { mode: "boolean" }).notNull().default(false),
   createdAt: createdAt(),

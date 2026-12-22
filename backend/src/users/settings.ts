@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningModes, users, type LearningMode } from "../db/schema.js";
+import { learningModes, users, type LearningMode, type NewCardOrder } from "../db/schema.js";
 
 export async function getLearningMode(db: Db, userId: number): Promise<LearningMode> {
   const row = await db
@@ -22,12 +22,12 @@ export async function setLearningMode(db: Db, userId: number, mode: LearningMode
   await db.update(users).set({ learningMode: mode }).where(eq(users.id, userId)).run();
 }
 
-export async function getEasyFirst(db: Db, userId: number): Promise<boolean> {
-  return (await db.select({ value: users.easyFirst }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+export async function getNewCardOrder(db: Db, userId: number): Promise<NewCardOrder> {
+  return (await db.select({ value: users.newCardOrder }).from(users).where(eq(users.id, userId)).get())?.value ?? "appearance";
 }
 
-export async function setEasyFirst(db: Db, userId: number, value: boolean) {
-  await db.update(users).set({ easyFirst: value }).where(eq(users.id, userId)).run();
+export async function setNewCardOrder(db: Db, userId: number, value: NewCardOrder) {
+  await db.update(users).set({ newCardOrder: value }).where(eq(users.id, userId)).run();
 }
 
 export async function getLargePlayer(db: Db, userId: number): Promise<boolean> {

@@ -1,7 +1,9 @@
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
+import { mediaUnits } from "../src/db/schema.js";
 import { createTestDb } from "./helpers/db.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
@@ -69,6 +71,29 @@ describe("Wörterverwaltung", () => {
     // Platzhalter von LIKE sind normaler Text
     expect((await list("?filter=all&search=%25")).total).toBe(0);
     expect((await call("GET", "/api/admin/words?filter=quatsch")).statusCode).toBe(400);
+  });
+
+  it("zeigt zu einem Wort abwechselnd die Stellen mit Video", async () => {
+    const scene = (id: number, query = "", cookie = admin) => call("GET", `/api/admin/words/${id}/scene${query}`, undefined, cookie);
+    const { id, hasScene } = await find("猫", "attention");
+    expect(hasScene).toBe(false);
+    expect((await scene(id)).statusCode).toBe(404);
+    expect((await scene(id, "", user)).statusCode).toBe(403);
+
+    // Die dritte Folge hat kein Video
+    const second = (await add(2)).mediaUnitId;
+    await add(3);
+    for (const unit of [unitId, second]) {
+      await db.update(mediaUnits).set({ jellyfinItemId: `item${unit}` }).where(eq(mediaUnits.id, unit)).run();
+    }
+    expect((await find("猫", "attention")).hasScene).toBe(true);
+    let last = (await scene(id)).json();
+    expect(last).toMatchObject({ text: "犬と猫と猫。", startTime: expect.any(Number) });
+    for (let i = 0; i < 5; i++) {
+      const next = (await scene(id, `?previous=${last.subtitleId}`)).json();
+      expect([next.mediaUnitId, last.mediaUnitId].sort()).toEqual([unitId, second].sort());
+      last = next;
+    }
   });
 
   it("macht ein Wort mit eigener Bedeutung lernbar", async () => {

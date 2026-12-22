@@ -4,7 +4,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
-import { learningModes, type LearningMode } from "../db/schema.js";
+import { learningModes, newCardOrders, type NewCardOrder, type LearningMode } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -26,12 +26,13 @@ import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getEasyFirst, getLargePlayer, getLearningMode,
+  getLargePlayer, getLearningMode, getNewCardOrder,
   getNewCardsPerDay,
   MAX_NEW_CARDS_PER_DAY,
-  setEasyFirst, setLargePlayer, setLearningMode,
+  setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
 } from "../users/settings.js";
+import { jlptCards } from "../study/jlpt-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
@@ -172,14 +173,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const settingsOf = async (userId: number) => ({
     learningMode: await getLearningMode(db, userId),
     newCardsPerDay: await getNewCardsPerDay(db, userId),
-    easyFirst: await getEasyFirst(db, userId),
+    newCardOrder: await getNewCardOrder(db, userId),
     largePlayer: await getLargePlayer(db, userId),
   });
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; easyFirst?: boolean; largePlayer?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, easyFirst, largePlayer } = request.body ?? {};
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -189,8 +190,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     ) {
       return reply.code(400).send({ error: `newCardsPerDay must be between 0 and ${MAX_NEW_CARDS_PER_DAY}` });
     }
-    if (easyFirst !== undefined && typeof easyFirst !== "boolean") {
-      return reply.code(400).send({ error: "easyFirst must be true or false" });
+    if (newCardOrder !== undefined && !newCardOrders.includes(newCardOrder)) {
+      return reply.code(400).send({ error: `newCardOrder must be one of ${newCardOrders.join(", ")}` });
     }
     if (largePlayer !== undefined && typeof largePlayer !== "boolean") {
       return reply.code(400).send({ error: "largePlayer must be true or false" });
@@ -201,26 +202,32 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       await syncStudies(db, { userId: request.userId });
     }
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
-    if (easyFirst !== undefined) await setEasyFirst(db, request.userId, easyFirst);
+    if (newCardOrder !== undefined) await setNewCardOrder(db, request.userId, newCardOrder);
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
     return await settingsOf(request.userId);
   });
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; dayStart?: string; lang?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; dayStart?: string; ahead?: string; lang?: string } };
 
-  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie oder Staffel, Tagesbeginn beim Nutzer. */
+  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel oder JLPT-Stufe, Tagesbeginn beim Nutzer. */
   const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
     const dayStart = new Date(request.query.dayStart ?? "");
+    const ahead = new Date(request.query.ahead ?? "");
     const fallback = new Date();
     fallback.setHours(0, 0, 0, 0);
+    const mode = await getLearningMode(db, request.userId);
+    const { jlpt } = request.query;
+    const level = jlpt === "all" ? jlpt : /^[1-5]$/.test(jlpt ?? "") ? Number(jlpt) : null;
     return {
-      mode: await getLearningMode(db, request.userId),
+      mode,
+      ...(level ? { cards: await jlptCards(db, request.userId, mode, level) } : {}),
       mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
       mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
       season: toSeason(request.query.season),
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
+      ahead: Number.isNaN(ahead.getTime()) ? null : ahead,
       language: request.query.lang ?? "eng",
     };
   };

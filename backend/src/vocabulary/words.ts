@@ -1,7 +1,8 @@
-import { eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { lemmaMeanings, lemmas } from "../db/schema.js";
+import { lemmaMeanings, lemmas, mediaUnits, wordForms } from "../db/schema.js";
+import { findPlaces, type ReviewExample } from "../review/review.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { lemmaHasMeaning } from "./learnable.js";
 
@@ -24,6 +25,8 @@ export interface AdminWord {
   meanings: string[];
   removed: boolean;
   occurrenceCount: number;
+  /** Mindestens eine Stelle lässt sich als Video abspielen */
+  hasScene: boolean;
   /** Ein Satz, in dem das Wort vorkommt */
   example: { text: string; positionStart: number; positionEnd: number } | null;
 }
@@ -81,6 +84,7 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
     pos: string;
     removed: number;
     occurrenceCount: number;
+    hasScene: number;
     text: string;
     positionStart: number;
     positionEnd: number;
@@ -91,6 +95,10 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
       ORDER BY used.n DESC, l.id LIMIT ${WORDS_PER_PAGE} OFFSET ${options.offset ?? 0}
     )
     SELECT page.id, page.base_form AS "baseForm", page.reading, page.pos, page.removed, page.n AS "occurrenceCount",
+      CASE WHEN EXISTS (
+        SELECT 1 FROM word_forms f JOIN occurrences o2 ON o2.form_id = f.id JOIN subtitles s2 ON s2.id = o2.subtitle_id
+        JOIN media_units mu ON mu.id = s2.media_unit_id WHERE f.lemma_id = page.id AND mu.jellyfin_item_id IS NOT NULL
+      ) THEN 1 ELSE 0 END AS "hasScene",
       s.text, o.position_start AS "positionStart", o.position_end AS "positionEnd"
     FROM page JOIN occurrences o ON o.id = page.example JOIN subtitles s ON s.id = o.subtitle_id
     ORDER BY page.n DESC, page.id
@@ -109,15 +117,24 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
   }
 
   return {
-    words: rows.map(({ text, positionStart, positionEnd, removed, ...row }) => ({
+    words: rows.map(({ text, positionStart, positionEnd, removed, hasScene, ...row }) => ({
       ...row,
       removed: removed === 1,
+      hasScene: hasScene === 1,
       meanings: shownMeanings(meanings.get(row.id) ?? []),
       example: { text, positionStart, positionEnd },
     })),
     total,
     counts,
   };
+}
+
+/** Zufällige Stelle mit Video, an der das Wort vorkommt, nach Möglichkeit nicht wieder `previous`. */
+export async function findScene(db: Db, id: number, previous?: number): Promise<ReviewExample | null> {
+  const places = (await findPlaces(db, and(eq(wordForms.lemmaId, id), isNotNull(mediaUnits.jellyfinItemId))!)).map((p) => p.example);
+  const others = places.filter((place) => place.subtitleId !== previous);
+  const choices = others.length ? others : places;
+  return choices[Math.floor(Math.random() * choices.length)] ?? null;
 }
 
 /** Dieselben Bedeutungen, die auch die Vokabelliste zeigt. */
