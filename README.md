@@ -69,6 +69,15 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
+### Auf eine Folge vorbereiten
+
+Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
+
+- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort mit „Known“ oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
+- Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
+- Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
+- „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
+
 ### Statistik
 
 „Statistics“ in der Kopfzeile zeigt die Serie an Lerntagen, die Wiederholungen pro Tag (30 oder 90 Tage) und was in den nächsten 14 Tagen fällig wird. Die laufende Serie steht auch auf der Startseite unter „Today“.
@@ -104,6 +113,12 @@ Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands sind Listen n
 - Aus Jellyfin importierte Folgen und Filme nehmen die Bilder direkt aus Jellyfin: Serienposter, Hintergrund, Staffelposter und Folgenbild. Sie laufen über den Watchabulary-Server, das Jellyfin-Token bleibt dort.
 - Für hochgeladene Untertitel holt der Server die Bilder von [TMDB](https://www.themoviedb.org/), wenn `TMDB_API_KEY` gesetzt ist: nach Titel gesucht, inklusive Staffelposter und Folgenbilder. Hat die Suche das falsche Ergebnis gefunden, lässt sich auf der Serienseite die TMDB-ID angeben („Load images from TMDB“).
 - Ohne Bild gibt es einen farbigen Platzhalter mit dem Titel.
+
+## Darstellung
+
+Unter „Account“ → „Appearance“ wählt jeder Nutzer hell, dunkel, wie das Gerät (Standard) oder eigene Farben: ein fertiger Style wie „Sakura“ oder selbst Hintergrund und Akzent. Karten, Linien und Schrift leitet `frontend/src/theme.ts` daraus ab und achtet auf lesbaren Kontrast. Die Farben der Lernstufen (blau, gelb, orange) bleiben in jedem Style gleich.
+
+Alle Farben stehen als CSS-Variablen oben in `frontend/src/style.css`, einmal für hell und einmal für dunkel. Neue Ansichten nehmen nur diese Variablen, z. B. `--surface` für Flächen, `--accent-text` für farbige Schrift und `--on-accent` für Schrift auf der Akzentfarbe.
 
 ## Tokenizer
 
@@ -336,11 +351,12 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `DELETE` | `/api/media-units/:id` | Episode löschen (nur Admins), mit der letzten auch die Serie |
 | `PUT` | `/api/media-units/:id/subtitles` | Untertitel einer Episode durch eine Datei ersetzen (multipart: `file`, nur Admins) |
 | `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
+| `GET` | `/api/media-units/:id/comprehension` | Verstandener Anteil der gesprochenen Wörter und die 20 nützlichsten Wörter |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`). `prepare=true` mit `mediaUnitId`: nur die nützlichsten Wörter der Folge. `list`: nur die Wörter einer Vokabelliste |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET`, `POST` | `/api/lists` | Eigene Vokabellisten mit Lernstand auflisten / anlegen (`name`, `description`, `author`) |

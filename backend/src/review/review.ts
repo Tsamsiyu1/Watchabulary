@@ -101,6 +101,8 @@ export interface ReviewScope extends EpisodeScope {
   cards?: number[];
   /** Mit cards: Sie stammen aus dieser Vokabelliste, neue Wörter kommen in deren Reihenfolge */
   listId?: number | null;
+  /** Neue Karten in der Reihenfolge von `cards` statt in der eingestellten: Vorbereitung auf eine Folge */
+  cardsInOrder?: boolean;
 }
 
 export interface ReviewCounts {
@@ -317,6 +319,15 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
  * Folge vorkommen, sind sonst zuletzt dran.
  */
 async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
+  if (scope.cards && scope.cardsInOrder) {
+    const rank = new Map(scope.cards.map((id, index) => [id, index]));
+    const open = await db
+      .select({ id: learningProgress.id, card: learningProgress.card })
+      .from(learningProgress)
+      .where(and(filter, isNull(learningProgress.card)))
+      .all();
+    return open.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!).at(0);
+  }
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
   const episodes = episodeFilter(scope);
@@ -595,7 +606,7 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
       .where(and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId)))
       .get();
     if (!progress) throw new ReviewError("Card not found");
-    // "new": aus dem JLPT-Modus, kommt mit der ersten Antwort in den Trainer
+    // "new": aus dem JLPT-Modus oder der Vorbereitung auf eine Folge, kommt mit der ersten Antwort in den Trainer
     if (progress.status !== "learning" && progress.status !== "new") throw new ReviewError("Word is not in the trainer");
 
     const before = progress.card ? reviveCard(progress.card) : scheduler.newCard({ now });

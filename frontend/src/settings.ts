@@ -1,6 +1,7 @@
 import { ref } from "vue";
 
 import { api, type LearningMode, type NewCardOrder, type ReviewCounts } from "./api/client";
+import { useTheme } from "./theme";
 
 /** Lernmodus des Nutzers, app-weit geteilt. */
 export const learningMode = ref<LearningMode>("form");
@@ -19,6 +20,7 @@ export async function loadSettings() {
   newCardsPerDay.value = settings.newCardsPerDay;
   newCardOrder.value = settings.newCardOrder;
   largePlayer.value = settings.largePlayer;
+  useTheme(settings.theme, settings.themeColors);
   await refreshDueCounts();
 }
 

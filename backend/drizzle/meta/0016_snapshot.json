@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2d014bd2-988a-4653-9bdf-de91d037e653",
+  "id": "b68ffd12-5e99-411c-b761-dd4c0e0de592",
   "prevId": "e5f605ec-4d7f-43c9-aa2b-ec372ad79cfb",
   "tables": {
     "accounts": {
@@ -1509,6 +1509,21 @@
           "autoincrement": false,
           "default": false
         },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'system'"
+        },
+        "theme_colors": {
+          "name": "theme_colors",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1601,206 +1616,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "vocabulary_list_words": {
-      "name": "vocabulary_list_words",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "list_id": {
-          "name": "list_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "lemma_id": {
-          "name": "lemma_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reading": {
-          "name": "reading",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "meanings": {
-          "name": "meanings",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "source_title": {
-          "name": "source_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "source_season": {
-          "name": "source_season",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "source_episode": {
-          "name": "source_episode",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "vocabulary_list_words_list_lemma_idx": {
-          "name": "vocabulary_list_words_list_lemma_idx",
-          "columns": [
-            "list_id",
-            "lemma_id"
-          ],
-          "isUnique": true
-        },
-        "vocabulary_list_words_lemma_idx": {
-          "name": "vocabulary_list_words_lemma_idx",
-          "columns": [
-            "lemma_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "vocabulary_list_words_list_id_vocabulary_lists_id_fk": {
-          "name": "vocabulary_list_words_list_id_vocabulary_lists_id_fk",
-          "tableFrom": "vocabulary_list_words",
-          "tableTo": "vocabulary_lists",
-          "columnsFrom": [
-            "list_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vocabulary_list_words_lemma_id_lemmas_id_fk": {
-          "name": "vocabulary_list_words_lemma_id_lemmas_id_fk",
-          "tableFrom": "vocabulary_list_words",
-          "tableTo": "lemmas",
-          "columnsFrom": [
-            "lemma_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "vocabulary_lists": {
-      "name": "vocabulary_lists",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "author": {
-          "name": "author",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "vocabulary_lists_user_idx": {
-          "name": "vocabulary_lists_user_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "vocabulary_lists_user_id_users_id_fk": {
-          "name": "vocabulary_lists_user_id_users_id_fk",
-          "tableFrom": "vocabulary_lists",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

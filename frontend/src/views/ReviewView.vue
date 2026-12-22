@@ -22,9 +22,11 @@ const props = defineProps<{
   jlpt?: number | "all" | null;
   /** Nur Wörter dieser Vokabelliste */
   list?: number | null;
+  /** Vorbereitung auf die Folge: nur die Wörter, die dort am meisten bringen */
+  prepare?: boolean;
 }>();
 
-const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, list: props.list }));
+const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare, list: props.list }));
 const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
 
 const card = ref<ReviewCard | null>(null);
@@ -236,7 +238,7 @@ async function loadScopeTitle() {
     if (found) scopeTitle.value = found.name;
   } else if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
-    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
+    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
   } else if (props.series) {
     const media = await api.getMedia(props.series).catch(() => null);
     if (media) scopeTitle.value = props.season === undefined ? media.title : `${media.title} · ${seasonLabel(props.season)}`;
@@ -260,7 +262,7 @@ onBeforeUnmount(() => {
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, props.series, props.season, props.jlpt, props.list, learningMode.value],
+  () => [props.episode, props.series, props.season, props.jlpt, props.prepare, props.list, learningMode.value],
   () => {
     loading.value = true;
     ahead.value = null;
@@ -301,6 +303,7 @@ watch(
         No more {{ jlptName }} words in your series. Import more episodes to find new ones.
       </p>
       <p v-else-if="list && !extraChoices.length" class="muted">No more words to learn in this list.</p>
+      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy watching!</p>
       <p v-else-if="!extraChoices.length" class="muted">
         Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
       </p>
