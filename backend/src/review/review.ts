@@ -16,6 +16,7 @@ import {
   type LearningMode,
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
+import { getEasyFirst } from "../users/settings.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
@@ -243,10 +244,16 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
   return sql`case ${mediaUnits.mediaId} ${sql.join(cases, sql` `)} else ${order.length} + ${mediaUnits.mediaId} end`;
 }
 
-/** Nächste neue Karte, in der Reihenfolge, in der die Wörter in der Serie vorkommen. */
+/**
+ * Nächste neue Karte, in der Reihenfolge, in der die Wörter in der Serie vorkommen. Mit easy_first zuerst nach
+ * JLPT-Stufe (N5 bis N1, dann Wörter ohne Stufe), bei mehreren Serien weiterhin eine nach der anderen.
+ */
 async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
+  const easy = (await getEasyFirst(db, userId))
+    ? [sql`coalesce((select level from lemma_jlpt where lemma_id = ${wordForms.lemmaId}), 0) desc`]
+    : [];
   return await db
     .select({ id: learningProgress.id, card: learningProgress.card })
     .from(learningProgress)
@@ -255,7 +262,7 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
     .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .where(and(filter, isNull(learningProgress.card), episodeFilter(scope)))
-    .orderBy(...(episodeFilter(scope) ? [] : [await seriesRank(db, userId, scope.mode)]), occurrenceRank, asc(learningProgress.id))
+    .orderBy(...(episodeFilter(scope) ? [] : [await seriesRank(db, userId, scope.mode)]), ...easy, occurrenceRank, asc(learningProgress.id))
     .limit(1)
     .get();
 }

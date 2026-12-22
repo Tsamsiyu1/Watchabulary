@@ -3,13 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
 import { createTestDb } from "./helpers/db.js";
-import { learningProgress, lemmas, media, reviewLogs, users, wordForms } from "../src/db/schema.js";
+import { jlptWords, learningProgress, lemmas, media, reviewLogs, users, wordForms } from "../src/db/schema.js";
 import { fillMeanings } from "../src/dictionary/fill-meanings.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings } from "../src/review/review.js";
-import { setNewCardsPerDay } from "../src/users/settings.js";
+import { setEasyFirst, setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 
 const srt = (lines: string[]) =>
@@ -171,6 +171,42 @@ describe("Vokabeltrainer", () => {
     expect(order.slice(0, 3)).toEqual(["パン", "食べました", "猫"]);
     expect(order.slice(-4)).toEqual(["犬", "魚", "鳥", "馬"]);
     expect(order).not.toContain("牛");
+  });
+
+  it("bringt auf Wunsch die einfachen Wörter zuerst, je Serie, Staffel oder Folge", async () => {
+    const level = (word: string, level: number) => ({ jmdictId: word, level, kanji: word, kana: word });
+    await db.delete(jlptWords).run();
+    await db.insert(jlptWords).values([level("鳥", 5), level("魚", 4), level("馬", 1), level("牛", 5)]).run();
+    const add = async (text: string, title: string, season: number, number: number) =>
+      (
+        await importSubtitles(db, tokenizer, dictionary, {
+          content: srt([text]),
+          media: { title, type: "anime" },
+          unit: { type: "episode", season, number },
+        })
+      ).mediaUnitId;
+    const first = await add("馬と犬と魚。", "Neu", 1, 1);
+    await add("鳥。", "Neu", 1, 2);
+    await add("牛。", "Neu", 2, 1);
+    const mediaId = (await db.select().from(media).where(eq(media.title, "Neu")).get())!.id;
+    await addToDeck(db, userId, { mediaId }, "form");
+    const other = await add("鳥と虎。", "Andere", 1, 1);
+    await db.insert(jlptWords).values(level("虎", 5)).run();
+    await addToDeck(db, userId, { mediaUnitId: other }, "form");
+
+    const next = async (extra: object = {}) => (await getNextCard(db, userId, scope(extra)))?.text;
+    expect(await next({ mediaId })).toBe("馬");
+    await setEasyFirst(db, userId, true);
+    expect(await next({ mediaUnitId: first })).toBe("魚");
+    expect(await next({ mediaId, season: 2 })).toBe("牛");
+
+    const order: string[] = [];
+    for (let card = await getNextCard(db, userId, scope()); card; card = await getNextCard(db, userId, scope())) {
+      order.push(card.text);
+      await answerCard(db, userId, card.progressId, ratings.easy, start);
+    }
+    // Gleiche Stufe: wie in der Serie. Ohne Stufe zuletzt, die zweite Serie erst danach.
+    expect(order).toEqual(["鳥", "牛", "魚", "馬", "犬", "虎"]);
   });
 
   it("bringt neue Wörter in der Reihenfolge der Serie, egal wann sie dazukamen", async () => {

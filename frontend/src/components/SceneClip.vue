@@ -12,7 +12,7 @@ const video = ref<HTMLVideoElement | null>(null);
 const playing = ref(false);
 /** Szene dieser Karte wurde schon gestartet (sonst wäre noch das Bild der letzten zu sehen) */
 const started = ref(false);
-const { error, loading, blocked, show, stop, onTimeUpdate, onPlaying } = useScenePlayback(video);
+const { error, loading, blocked, show, stop, onTimeUpdate, resumeLoading, onPlaying } = useScenePlayback(video);
 
 function play() {
   if (!props.scene) return;
@@ -55,8 +55,9 @@ defineExpose({ play });
         playsinline
         :controls="!audioOnly && started && !blocked"
         @timeupdate="onTimeUpdate"
+        @seeking="resumeLoading"
         @playing="onPlaying"
-        @play="playing = true"
+        @play="((playing = true), resumeLoading())"
         @pause="playing = false"
       />
       <button v-if="!audioOnly && (!started || blocked)" type="button" class="clip-cover" @click="play">

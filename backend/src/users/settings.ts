@@ -22,6 +22,14 @@ export async function setLearningMode(db: Db, userId: number, mode: LearningMode
   await db.update(users).set({ learningMode: mode }).where(eq(users.id, userId)).run();
 }
 
+export async function getEasyFirst(db: Db, userId: number): Promise<boolean> {
+  return (await db.select({ value: users.easyFirst }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+}
+
+export async function setEasyFirst(db: Db, userId: number, value: boolean) {
+  await db.update(users).set({ easyFirst: value }).where(eq(users.id, userId)).run();
+}
+
 export const MAX_NEW_CARDS_PER_DAY = 500;
 
 export async function getNewCardsPerDay(db: Db, userId: number): Promise<number> {

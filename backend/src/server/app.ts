@@ -1,6 +1,6 @@
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
-import Fastify, { type FastifyInstance, type onRequestAsyncHookHandler } from "fastify";
+import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions, type onRequestAsyncHookHandler } from "fastify";
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
@@ -14,7 +14,7 @@ import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
 import { deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
-import type { Auth } from "../auth/auth.js";
+import { CLIENT_IP_HEADER, type Auth } from "../auth/auth.js";
 import type { JellyfinClient } from "../jellyfin/client.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
@@ -26,10 +26,10 @@ import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getLearningMode,
+  getEasyFirst, getLearningMode,
   getNewCardsPerDay,
   MAX_NEW_CARDS_PER_DAY,
-  setLearningMode,
+  setEasyFirst, setLearningMode,
   setNewCardsPerDay,
 } from "../users/settings.js";
 import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
@@ -59,7 +59,7 @@ export interface AppDependencies {
   deepl?: DeeplClient | null;
   /** Vom Admin änderbare Einstellungen */
   settings?: ServerSettings;
-  logger?: boolean;
+  logger?: FastifyServerOptions["logger"];
 }
 
 declare module "fastify" {
@@ -98,7 +98,15 @@ const optionalNumber = (value: string | undefined) => {
 
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
   const { db, tokenizer } = deps;
-  const app = Fastify({ logger: deps.logger ?? false });
+  // Nicht jede Anfrage protokollieren (Statuscheck alle 30 Sekunden, Videostücke), nur was am Server schiefgeht
+  const app = Fastify({ logger: deps.logger ?? false, logController: new LogController({ disableRequestLogging: true }) });
+  app.addHook("onError", async (request, _reply, error) => {
+    if ((error.statusCode ?? 500) >= 500) request.log.error(error);
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    if (reply.statusCode < 500) return;
+    request.log.error({ method: request.method, path: request.url.split("?")[0], status: reply.statusCode }, "request failed");
+  });
 
   const { auth } = deps;
 
@@ -113,6 +121,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const url = new URL(request.url, `${request.protocol}://${request.host}`);
       const headers = fromNodeHeaders(request.headers);
       headers.delete("content-length");
+      headers.set(CLIENT_IP_HEADER, request.ip);
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
@@ -160,12 +169,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const settingsOf = async (userId: number) => ({
     learningMode: await getLearningMode(db, userId),
     newCardsPerDay: await getNewCardsPerDay(db, userId),
+    easyFirst: await getEasyFirst(db, userId),
   });
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay } = request.body ?? {};
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; easyFirst?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, easyFirst } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -175,8 +185,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     ) {
       return reply.code(400).send({ error: `newCardsPerDay must be between 0 and ${MAX_NEW_CARDS_PER_DAY}` });
     }
+    if (easyFirst !== undefined && typeof easyFirst !== "boolean") {
+      return reply.code(400).send({ error: "easyFirst must be true or false" });
+    }
     if (mode !== undefined) await setLearningMode(db, request.userId, mode);
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
+    if (easyFirst !== undefined) await setEasyFirst(db, request.userId, easyFirst);
     return await settingsOf(request.userId);
   });
 
@@ -205,8 +219,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get<ReviewQuery>("/api/review/next", async (request) => {
     const scope = await reviewScope(request);
+    const card = await getNextCard(db, request.userId, scope);
     return {
-      card: await getNextCard(db, request.userId, scope),
+      card: card && { ...card, examples: card.examples.map((example) => ({ ...example, furigana: tokenizer.furigana(example.text) })) },
       counts: await getReviewCounts(db, request.userId, scope),
     };
   });

@@ -48,6 +48,9 @@ export function togglePlayback(key: keyof PlaybackSettings) {
 const LEAD_IN_MS = 2000;
 const LEAD_OUT_MS = 1000;
 
+/** Sekunden, die beim Weiterschauen ohne Ende im Voraus geladen werden (hls.js nimmt sonst bis zu zehn Minuten) */
+const BUFFER_AHEAD = 30;
+
 /** Japanische Tonspur pro Video merken, damit nicht jedes Mal nachgefragt wird. */
 const audioCache = new Map<string, number | null>();
 
@@ -81,11 +84,47 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
   let hls: Hls | null = null;
   let loadedKey: string | null = null;
   let playSessionId: string | null = null;
+  /** Laden ruht, weil die Szene vollständig da ist */
+  let idle = false;
   /** Zählt mit, damit eine überholte Anfrage nichts mehr abspielt */
   let request = 0;
 
   const start = () => Math.max(0, ((scene?.startTime ?? 0) - LEAD_IN_MS) / 1000);
   const end = () => (scene?.endTime !== undefined ? (scene.endTime + LEAD_OUT_MS) / 1000 : Number.POSITIVE_INFINITY);
+
+  /** Liegt ab `from` alles bis zum Ende der Szene im Puffer? */
+  function covered(from: number): boolean {
+    const buffered = video.value?.buffered;
+    if (!buffered || unlimited.value) return false;
+    // Etwas mehr als die Szene, sonst bleibt das Video kurz vor ihrem Ende hängen, statt anzuhalten
+    const last = Math.min(end() + 0.5, (video.value?.duration || Number.POSITIVE_INFINITY) - 0.1);
+    for (let i = 0; i < buffered.length; i++) {
+      if (buffered.start(i) <= from + 0.1 && buffered.end(i) >= last) return true;
+    }
+    return false;
+  }
+
+  /** Nicht mehr laden als die Szene: Sonst holt hls.js im Hintergrund die nächsten Minuten der Folge. */
+  function rest() {
+    if (!hls || idle || !covered(video.value?.currentTime ?? 0)) return;
+    idle = true;
+    hls.stopLoad();
+  }
+
+  function limitBuffer() {
+    const ahead = unlimited.value ? BUFFER_AHEAD : Math.min(BUFFER_AHEAD, end() - start() + 1);
+    if (hls) Object.assign(hls.config, { maxBufferLength: ahead, maxMaxBufferLength: ahead });
+    return ahead;
+  }
+
+  /** Ab dieser Stelle weiterladen, falls dort noch etwas fehlt. */
+  function load(from: number) {
+    if (!hls) return;
+    limitBuffer();
+    if (covered(from)) return rest();
+    idle = false;
+    hls.startLoad(from);
+  }
 
   function unload() {
     hls?.destroy();
@@ -124,6 +163,7 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     if (!el) return;
     if (loadedKey === videoKey(next)) {
       el.currentTime = start();
+      load(start());
       run();
       return;
     }
@@ -141,6 +181,10 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     if (Hls.isSupported()) {
       hls = new Hls({
         startPosition: start(),
+        maxBufferLength: limitBuffer(),
+        maxMaxBufferLength: limitBuffer(),
+        // Schon Gesehenes wieder freigeben
+        backBufferLength: BUFFER_AHEAD,
         xhrSetup: (xhr) => {
           xhr.withCredentials = true;
         },
@@ -153,6 +197,8 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
             : "The video could not be loaded.",
         );
       });
+      idle = false;
+      hls.on(Hls.Events.FRAG_BUFFERED, rest);
       hls.loadSource(url);
       hls.attachMedia(el);
     } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
@@ -173,6 +219,10 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     loading.value = false;
     blocked.value = false;
     video.value?.pause();
+    if (hls && !idle) {
+      idle = true;
+      hls.stopLoad();
+    }
   }
 
   function replay() {
@@ -181,6 +231,7 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
 
   function keepWatching() {
     unlimited.value = true;
+    load(video.value?.currentTime ?? start());
     run();
   }
 
@@ -188,7 +239,13 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     const el = video.value;
     if (!el || el.paused || el.seeking) return;
     loading.value = false;
+    rest();
     if (!unlimited.value && el.currentTime >= end()) el.pause();
+  }
+
+  /** Abspielen oder Sprung über die Leiste des Players: Dort kann noch etwas fehlen */
+  function resumeLoading() {
+    if (idle) load(video.value?.currentTime ?? 0);
   }
 
   function onPlaying() {
@@ -201,5 +258,5 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     unload();
   });
 
-  return { error, loading, blocked, unlimited, show, stop, replay, keepWatching, onTimeUpdate, onPlaying };
+  return { error, loading, blocked, unlimited, show, stop, replay, keepWatching, onTimeUpdate, resumeLoading, onPlaying };
 }

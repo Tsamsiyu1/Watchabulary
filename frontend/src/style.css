@@ -951,6 +951,11 @@ a.button.disabled {
   margin: 0.5rem 0 0;
 }
 
+.flash-sentence rt,
+.flash-examples rt {
+  font-size: 0.55em;
+}
+
 .flash-sentence mark,
 .flash-examples mark {
   background: var(--accent-soft);

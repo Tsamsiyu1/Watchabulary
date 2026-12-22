@@ -6,10 +6,12 @@ import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import SceneClip from "../components/SceneClip.vue";
+import SentenceText from "../components/SentenceText.vue";
 import { authConfig, currentUser } from "../auth";
+import { showFurigana } from "../furigana";
 import { playback } from "../playback";
 import { currentScene, playScene } from "../scene";
-import { learningMode, refreshDueCounts } from "../settings";
+import { easyFirst, learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{
   episode: number | null;
@@ -92,9 +94,6 @@ const nextDue = computed(() => {
     : `on ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
 });
 
-/** Satz in drei Teile, damit das gelernte Wort hervorgehoben werden kann. */
-const split = (text: string, start: number, end: number) => [text.slice(0, start), text.slice(start, end), text.slice(end)];
-
 function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
   if (!example?.jellyfinItemId) return null;
   return {
@@ -166,6 +165,11 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
+// Andere Reihenfolge: gleich die passende neue Karte zeigen, aber keine aufgedeckte wegnehmen
+watch(easyFirst, () => {
+  if (card.value?.state === "new" && !revealed.value) loadNext();
+});
+
 async function loadScopeTitle() {
   scopeTitle.value = null;
   if (props.episode) {
@@ -219,7 +223,7 @@ watch(
       </div>
     </div>
 
-    <PlaybackSwitches v-if="canPlay" />
+    <PlaybackSwitches :scenes="canPlay" />
 
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading" class="muted">Loading …</p>
@@ -242,16 +246,15 @@ watch(
       <SceneClip v-if="inline" ref="clip" :scene="cardScene" :audio-only="playback.audioOnly" :autoplay="playback.autoplay" />
 
       <div class="flash-front">
+        <!-- Eine Form liest sich wie im Satz, die Grundform hat ihre eigene Lesung -->
+        <SentenceText v-if="showFurigana && card.kind === 'form' && card.examples[0]" class="flash-word" :example="card.examples[0]" word-only />
         <FuriganaText
+          v-else
           class="flash-word"
           :text="card.text"
-          :reading="revealed && card.kind === 'lemma' ? card.reading : null"
+          :reading="(revealed || showFurigana) && card.kind === 'lemma' ? card.reading : null"
         />
-        <p v-if="card.examples[0]" class="flash-sentence" lang="ja">
-          <template v-for="(part, i) in split(card.examples[0].text, card.examples[0].positionStart, card.examples[0].positionEnd)" :key="i">
-            <mark v-if="i === 1">{{ part }}</mark><template v-else>{{ part }}</template>
-          </template>
-        </p>
+        <p v-if="card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
         <p v-if="revealed && translation" class="flash-translation" lang="en">{{ translation.sentence }}</p>
         <RouterLink
           v-if="revealed && card.examples[0]"
@@ -283,11 +286,7 @@ watch(
 
         <ul v-if="card.examples.length > 1" class="flash-examples">
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
-            <span lang="ja">
-              <template v-for="(part, i) in split(example.text, example.positionStart, example.positionEnd)" :key="i">
-                <mark v-if="i === 1">{{ part }}</mark><template v-else>{{ part }}</template>
-              </template>
-            </span>
+            <SentenceText :example="example" />
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
               {{ example.source }} · {{ formatTime(example.startTime) }}
             </RouterLink>

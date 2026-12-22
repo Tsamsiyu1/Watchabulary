@@ -58,6 +58,16 @@ describe("Tokenizer: Formen und Grammatik", () => {
     ]);
   });
 
+  it("liefert Furigana so, wie die Wörter im Satz stehen", () => {
+    const read = (text: string) => tokenizer.furigana(text).map(({ start, end, reading }) => `${text.slice(start, end)}:${reading}`);
+    expect(read("昨日、東京で会議が行われた。")).toEqual(["昨日:きのう", "東京:とうきょう", "会議:かいぎ", "行わ:おこなわ"]);
+    expect(read("何を\n食べて来なかったの？")).toEqual(["何:なに", "食べ:たべ", "来:こ"]);
+    expect(read("私が続きを言う")).toEqual(["私:わたし", "続き:つづき", "言う:いう"]);
+    expect(read("聞いて行こう")).toEqual(["聞い:きい", "行こう:いこう"]);
+    expect(read("何で")).toEqual(["何:なん"]);
+    expect(read("パンはうまい")).toEqual([]);
+  });
+
   it("behandelt である als Kopula, nicht als 〜てある", () => {
     const unit = tokenizer.tokenize("犯行である").units.find((u) => u.baseForm === "だ");
     expect(unit?.grammar).not.toContain("progressive");

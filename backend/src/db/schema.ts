@@ -52,6 +52,8 @@ export const users = sqliteTable("users", {
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   /** Höchstens so viele neue Karten pro Tag im Vokabeltrainer */
   newCardsPerDay: integer("new_cards_per_day").notNull().default(20),
+  /** Neue Karten nach JLPT-Stufe (N5 zuerst) statt nach der Reihenfolge in der Serie */
+  easyFirst: integer("easy_first", { mode: "boolean" }).notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()

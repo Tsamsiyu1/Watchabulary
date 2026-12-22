@@ -13,6 +13,8 @@ import { placeholderEmail, watchabulary } from "./jellyfin-plugin.js";
 export const LEGACY_DEFAULT_USERNAME = "default";
 export const MIN_PASSWORD_LENGTH = 8;
 export const AUTH_BASE_PATH = "/api/auth";
+/** Setzt der Server selbst (server/app.ts), damit die Begrenzung der Anmeldeversuche je Adresse zählt */
+export const CLIENT_IP_HEADER = "x-watchabulary-client-ip";
 
 export interface AuthOptions {
   db: Db;
@@ -42,7 +44,7 @@ export function createAuth(options: AuthOptions) {
     basePath: AUTH_BASE_PATH,
     baseURL: options.baseURL || undefined,
     secret: options.secret,
-    trustedOrigins: options.trustedOrigins,
+    trustedOrigins: (request) => [...(options.trustedOrigins ?? []), ...ownOrigin(request)],
     database: drizzleAdapter(db, {
       provider: "sqlite",
       schema: { user: users, session: sessions, account: accounts, verification: verifications },
@@ -70,6 +72,9 @@ export function createAuth(options: AuthOptions) {
       database: { generateId: "serial" },
       useSecureCookies: options.secureCookies ?? false,
       cookiePrefix: "wb",
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // Ausdrücklich an, sonst schaltet Better Auth die Prüfung in Tests ab
+      disableOriginCheck: false,
     },
     rateLimit: { enabled: options.rateLimit ?? true, window: 60, max: 100 },
     telemetry: { enabled: false },
@@ -107,6 +112,20 @@ export function createAuth(options: AuthOptions) {
       },
     },
   });
+}
+
+/**
+ * Herkunft der Anfrage, wenn sie von der App selbst kommt. Hinter einem HTTPS-Proxy sieht der Server nur http,
+ * deshalb zählt der Host ohne Protokoll. Leitet der Proxy auch den Host nicht weiter, hilft Sec-Fetch-Site:
+ * Den Header setzt der Browser, eine fremde Seite kann ihn nicht fälschen.
+ */
+export function ownOrigin(request?: Request): string[] {
+  const header = request?.headers.get("origin");
+  // Platzhalter hätten in der Liste der erlaubten Adressen eine eigene Bedeutung
+  if (!request || !header || !URL.canParse(header) || /[*?]/.test(header)) return [];
+  const { origin, host } = new URL(header);
+  const own = host === new URL(request.url).host || request.headers.get("sec-fetch-site") === "same-origin";
+  return own ? [origin] : [];
 }
 
 export type Auth = ReturnType<typeof createAuth>;

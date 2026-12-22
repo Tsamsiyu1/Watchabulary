@@ -37,7 +37,7 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 
 ## Vokabeltrainer (Spaced Repetition)
 
-Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt „Add all new to trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Auf der Serienseite geht dasselbe für die ganze Serie oder eine Staffel, und „Study this series“ bzw. „Study this season“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Gelernt wird wie in Anki:
+Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt „Add all new to trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Auf der Serienseite geht dasselbe für die ganze Serie oder eine Staffel, und „Study this series“ bzw. „Study this season“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Der Schalter „Easy words first“ über der Lernkarte sortiert die neuen Wörter der Serie, Staffel oder Folge stattdessen nach JLPT-Stufe: N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
@@ -71,7 +71,7 @@ Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [st
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
 UniDic liefert pro Wort Grundform, Lesung und Konjugationsform, erkennt viele Eigennamen und läuft ohne externe Dienste.
-Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel.
+Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel. Der Schalter „Furigana“ im Trainer zeigt Lesungen über allen Kanji, auch im Satz und schon vor der Antwort. Ohne ihn erscheint nur die Lesung des Wortes, und erst mit der Antwort.
 
 ## Einrichtung
 
@@ -241,7 +241,7 @@ Unter „Server settings“ → „Subtitles“ lassen sich importierte Untertit
 Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 
 - in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Keep watching“ läuft weiter),
-- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät,
+- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät. Geladen wird nur die Szene, nicht die Folge im Voraus,
 - auf der Episodenseite „▶ Watch episode“.
 
 Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token des Nutzers bleibt auf dem Server.
@@ -252,7 +252,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `ALLOW_REGISTRATION` | `true` | `false` verhindert neue Konten (Jellyfin-Login geht weiter) |
 | `SECURE_COOKIES` | `false` | `true` hinter HTTPS (Reverse-Proxy) |
 | `BETTER_AUTH_SECRET` | wird erzeugt | Geheimnis für die Sitzungen. Ohne Angabe beim ersten Start erzeugt und in `DATA_DIR/auth-secret` gespeichert |
-| `BASE_URL` | aus der Anfrage | Öffentliche Adresse, z. B. `https://watchabulary.example.org` |
+| `BASE_URL` | aus der Anfrage | Öffentliche Adresse, z. B. `https://watchabulary.example.org`. Die Anmeldung geht auch ohne, solange die Seite direkt oder über einen Reverse-Proxy aufgerufen wird |
 | `TRUSTED_ORIGINS` | leer | Weitere erlaubte Adressen für Anmeldeanfragen, kommagetrennt |
 | `TMDB_API_KEY` | leer | Optional: TMDB-API-Key (v3) oder Lese-Token (v4) für Poster und Folgenbilder |
 | `TMDB_LANGUAGE` | `en-US` | Sprache für TMDB-Suche und Bilder |

@@ -8,7 +8,7 @@ import { closeScene } from "../scene";
 const props = defineProps<{ scene: SceneRequest }>();
 
 const video = ref<HTMLVideoElement | null>(null);
-const { error, loading, unlimited, show, replay, keepWatching, onTimeUpdate, onPlaying } = useScenePlayback(video);
+const { error, loading, unlimited, show, replay, keepWatching, onTimeUpdate, resumeLoading, onPlaying } = useScenePlayback(video);
 
 function onKey(event: KeyboardEvent) {
   if (event.key === "Escape") closeScene();
@@ -34,7 +34,7 @@ watch(() => props.scene, show);
       </header>
 
       <div class="scene-video">
-        <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @playing="onPlaying" />
+        <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @seeking="resumeLoading" @play="resumeLoading" @playing="onPlaying" />
         <p v-if="loading && !error" class="scene-status">Preparing video …</p>
         <p v-if="error" class="scene-status error">{{ error }}</p>
       </div>

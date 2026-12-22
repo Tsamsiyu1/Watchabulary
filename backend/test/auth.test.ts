@@ -43,6 +43,22 @@ describe("Lokale Konten", () => {
     expect((await get("/api/health")).statusCode).toBe(200);
   });
 
+  it("protokolliert nur Fehler des Servers", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const broken = { get handler() { throw new Error("kaputt"); } } as unknown as ReturnType<typeof testAuth>;
+    const logged = async (auth: ReturnType<typeof testAuth>, url: string) => {
+      lines.length = 0;
+      const logger = { stream: { write: (line: string) => void lines.push(JSON.parse(line)) } };
+      const { statusCode } = await (await buildApp({ db, tokenizer, dictionary: null, auth, logger })).inject(url);
+      return statusCode;
+    };
+    expect(await logged(testAuth({ db }), "/api/health")).toBe(200);
+    expect(await logged(testAuth({ db }), "/api/media")).toBe(401);
+    expect(lines).toEqual([]);
+    expect(await logged(broken, "/api/auth/get-session?geheim=1")).toBe(500);
+    expect(lines).toMatchObject([{ err: { message: "kaputt" } }, { method: "GET", path: "/api/auth/get-session", status: 500 }]);
+  });
+
   it("registriert, meldet an und ab", async () => {
     const registered = await signUp("Marcel", "geheim123");
     expect(registered.statusCode).toBe(200);
@@ -61,6 +77,22 @@ describe("Lokale Konten", () => {
 
     expect((await post("/api/auth/sign-out", {}, cookie)).statusCode).toBe(200);
     expect((await get("/api/media", cookie)).statusCode).toBe(401);
+  });
+
+  it("nimmt Anmeldungen über jede eigene Adresse an, aber nicht von fremden Seiten", async () => {
+    app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, baseURL: undefined }) });
+    let count = 0;
+    const from = async (headers: Record<string, string>) =>
+      (await app.inject({ method: "POST", url: "/api/auth/sign-up/email", payload: { username: `nutzer${++count}`, password: "geheim123" }, headers })).statusCode;
+    // Direkt, hinter einem HTTPS-Proxy und hinter einem Proxy, der den Host nicht weiterleitet
+    expect(await from({ host: "192.168.1.5:3000", origin: "http://192.168.1.5:3000" })).toBe(200);
+    expect(await from({ host: "wb.example.org", origin: "https://wb.example.org" })).toBe(200);
+    expect(await from({ host: "watchabulary:3000", origin: "https://wb.example.org", "sec-fetch-site": "same-origin" })).toBe(200);
+
+    for (const origin of ["https://evil.example", "https://wb.example.org.evil.example", "https://wb.example.org:444", "https://*", "null"]) {
+      expect(await from({ host: "wb.example.org", origin, "sec-fetch-site": "cross-site" }), origin).toBe(403);
+    }
+    expect(await from({ host: "wb.example.org", origin: "https://sub.example.org", "sec-fetch-site": "same-site" })).toBe(403);
   });
 
   it("speichert das Passwort gehasht", async () => {

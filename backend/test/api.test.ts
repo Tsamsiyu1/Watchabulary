@@ -111,7 +111,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20 });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, easyFirst: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -126,6 +126,8 @@ describe("API", () => {
 
     const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "x" } });
     expect(bad.statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: "yes" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: true } })).json()).toMatchObject({ easyFirst: true });
   });
 
   it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {
@@ -178,6 +180,8 @@ describe("API", () => {
     expect(deck.json().added).toBeGreaterThan(0);
 
     const next = (await app.inject(`/api/review/next?mediaUnitId=${unitId}`)).json();
+    const [example] = next.card.examples;
+    expect(example.furigana).toContainEqual({ start: example.text.indexOf("食べ"), end: example.text.indexOf("食べ") + 2, reading: "たべ" });
     expect(next.counts.new).toBeGreaterThan(0);
     expect(next.card).toMatchObject({ kind: "lemma", state: "new" });
 

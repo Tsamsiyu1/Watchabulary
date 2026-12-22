@@ -27,6 +27,8 @@ export interface Token {
   baseForm: string;
   /** Lesung des Lemmas in Hiragana, z. B. たべる */
   lemmaReading: string | null;
+  /** Aussprache der Form in Katakana, lange Vokale als ー, z. B. オコナワ, キョー */
+  pronunciation: string;
   isUnknown: boolean;
   /** UTF-16-Offsets im Eingabetext */
   start: number;
@@ -50,6 +52,15 @@ export interface LearningUnit {
   start: number;
   end: number;
   tokens: Token[];
+}
+
+/** Lesung über einem Textstück mit Kanji */
+export interface FuriganaPart {
+  /** UTF-16-Offsets im Text */
+  start: number;
+  end: number;
+  /** Lesung in Hiragana, samt der Kana im Textstück: 食べ → たべ */
+  reading: string;
 }
 
 export interface TokenizedText {
@@ -125,7 +136,7 @@ export class Tokenizer {
       };
       raw.free();
 
-      const [pos1, pos2, pos3, , cType, cForm, lForm, lemma, , , orthBase] = details;
+      const [pos1, pos2, pos3, , cType, cForm, lForm, lemma, , pron, orthBase] = details;
       const baseForm = field(orthBase) || surface;
       // UniDic hängt bei Fremdwörtern die Herkunft an: パン-pao
       const cleanLemma = field(lemma).replace(/-[a-zA-Z]+$/, "") || baseForm;
@@ -140,6 +151,7 @@ export class Tokenizer {
         lemma: cleanLemma,
         baseForm,
         lemmaReading: field(lForm) ? toHiragana(lForm) : null,
+        pronunciation: field(pron),
         isUnknown,
         start: byteToUtf16[byteStart],
         end: byteToUtf16[byteEnd],
@@ -205,9 +217,50 @@ export class Tokenizer {
     return { text, units };
   }
 
+  /** Lesungen für alle Wörter mit Kanji, so wie sie im Satz stehen. */
+  furigana(text: string): FuriganaPart[] {
+    return this.analyze(text).flatMap((token, i, all) => {
+      const reading = HAS_KANJI.test(token.surface) ? surfaceReading(token, all[i + 1]) : null;
+      return reading ? [{ start: token.start, end: token.end, reading }] : [];
+    });
+  }
+
   close() {
     this.lindera.free();
   }
+}
+
+/** UniDic nennt hier die förmliche Lesung, in Serien ist fast immer die andere gemeint. */
+const COMMON_READINGS: Record<string, string> = { 私: "わたし", 明日: "あした" };
+
+/** Davor heißt 何 なに, UniDic nimmt immer なん (何で, 何の, 何人) */
+const NANI_BEFORE = new Set(["を", "が", "も", "か", "から", "に"]);
+
+/**
+ * Lesung der Form im Text. UniDic liefert dafür nur die Aussprache (キョー, ツズキ). Die Schreibweise kommt aus
+ * der Lesung des Lemmas (キョウ, ツヅク), die am Anfang übereinstimmt, und am Ende aus den Kana der Form (行こう).
+ */
+function surfaceReading({ surface, pronunciation, lemmaReading }: Token, next?: Token): string | null {
+  if (surface === "何" && NANI_BEFORE.has(next?.surface ?? "")) return "なに";
+  if (COMMON_READINGS[surface]) return COMMON_READINGS[surface];
+  if (!pronunciation) return lemmaReading;
+  const lemma = [...(lemmaReading ?? "")];
+  const form = [...toHiragana(surface)];
+  const spoken = [...toHiragana(pronunciation)];
+  return spoken
+    .map((char, i) => {
+      const ending = form[form.length - spoken.length + i];
+      if (char === "ー" && "あいうえお".includes(ending || "-")) return ending;
+      const written = lemma[i];
+      const same =
+        (char === "ー" && "あいうえお".includes(written || "-")) ||
+        (char === "ず" && written === "づ") ||
+        (char === "じ" && written === "ぢ") ||
+        // 言う wird ユー gesprochen
+        (i === 0 && char === "ゆ" && written === "い");
+      return same ? written : char;
+    })
+    .join("");
 }
 
 const U_ROW = "うくぐすつぬぶむる";

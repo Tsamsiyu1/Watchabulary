@@ -107,6 +107,13 @@ export interface ReviewCounts {
   nextDueAt: string | null;
 }
 
+/** Lesung über einem Textstück mit Kanji */
+export interface FuriganaPart {
+  start: number;
+  end: number;
+  reading: string;
+}
+
 export interface ReviewExample {
   mediaUnitId: number;
   source: string;
@@ -118,6 +125,7 @@ export interface ReviewExample {
   endTime: number;
   jellyfinItemId: string | null;
   jellyfinMediaSourceId: string | null;
+  furigana: FuriganaPart[];
 }
 
 export interface ReviewCard {
@@ -140,6 +148,8 @@ export interface ReviewCard {
 export interface Settings {
   learningMode: LearningMode;
   newCardsPerDay: number;
+  /** Neue Karten nach JLPT-Stufe statt nach der Reihenfolge in der Serie */
+  easyFirst: boolean;
 }
 
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
