@@ -2379,7 +2379,6 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  color: var(--text);
   resize: vertical;
 }
 
@@ -2445,19 +2444,6 @@ label.button:focus-within {
 
 .lists .success a,
 .add-to-list a {
-
-/* Statistik */
-.streak-link {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.5rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.9rem;
-}
-
-.streak-link:hover strong,
-.text-link {
   color: var(--accent-text);
   text-decoration: underline;
 }
@@ -2519,6 +2505,22 @@ label.button:focus-within {
   .add-word {
     grid-template-columns: 1fr;
   }
+}
+
+/* Statistik */
+.streak-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.streak-link:hover strong,
+.text-link {
+  color: var(--accent-text);
+  text-decoration: underline;
 }
 
 .stats {
