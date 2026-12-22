@@ -22,6 +22,7 @@ import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerBackupRoutes } from "./backup-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
@@ -571,6 +572,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
       throw error;
     }
+  });
+
+  // --- Backup und Anki -------------------------------------------------
+
+  registerBackupRoutes(app, {
+    db,
+    tokenizer,
+    get dictionary() {
+      return deps.dictionary;
+    },
   });
 
   // --- Jellyfin -------------------------------------------------------

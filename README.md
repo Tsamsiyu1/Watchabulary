@@ -11,6 +11,8 @@ frontend/                Vue 3 + TypeScript + Vite
 backend/
   src/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
+    anki/                Export als Anki-Stapel
+    backup/              Lernstand sichern und wiederherstellen
     db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
     import/              Import von Untertiteln
     media/               Serien, Filme, Episoden
@@ -45,6 +47,17 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
+
+## Backup und Anki
+
+Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.json.gz`): Wörter mit FSRS-Karten, alle Bewertungen, Einstellungen des Trainers und welche Serien, Staffeln und Folgen er lernt. Untertitel, Bilder und das Konto gehören nicht dazu. Wer den ganzen Server sichern will, sichert `DATA_DIR` und gegebenenfalls Postgres.
+
+- Beim Wiederherstellen gilt entweder je Wort der neuere Stand („Combine“), oder das Backup ersetzt alles („Replace“). Die Einstellungen kommen nur beim Ersetzen mit oder wenn das Konto noch nichts gelernt hat.
+- Wörter und Serien stehen mit Namen in der Datei, nicht mit IDs. Ein Backup lässt sich deshalb auch auf einem anderen Server einspielen, mit SQLite wie mit Postgres. Fehlende Wörter werden angelegt, Beispielsätze gibt es, sobald die Folgen importiert sind. Fehlt eine gelernte Serie noch, meldet das die App.
+- Vorhandene Wörter ändert ein Backup nie, denn sie gelten für alle Nutzer. Fehlende legt es bei Nutzern ohne Admin-Rechte nur an, wenn die eigene Textanalyse sie bestätigt, mit der Bedeutung aus dem Wörterbuch.
+- Eine neue Spalte zum Lernstand gehört auch nach `backend/src/backup/`. Können ältere Versionen die Datei dann nicht mehr lesen, dort `BACKUP_VERSION` erhöhen.
+
+„Export to Anki“ schreibt die Karten des Trainers (im eingestellten Lernmodus) als `.apkg`, das Anki, AnkiDroid und AnkiMobile direkt öffnen: Wort, Lesung als Furigana, Bedeutung, Grundform, Grammatik, JLPT-Stufe und ein Beispielsatz mit Fundstelle. Abstand und Fälligkeit sind enthalten, Anki übernimmt sie mit „Import any learning progress“. Ein späterer Export aktualisiert dieselben Notizen. Ton und Bild sind nicht dabei.
 
 ## Dashboard und Lernfortschritt
 
@@ -315,6 +328,9 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `GET` | `/api/backup` | Eigenen Lernstand als Datei sichern |
+| `POST` | `/api/backup/restore?mode=merge\|replace` | Backup wiederherstellen (multipart: `file`) |
+| `GET` | `/api/export/anki?words=all\|started&dayStart=` | Karten des Trainers als Anki-Stapel (`.apkg`) |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
 | `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
 | `PUT`, `DELETE` | `/api/media/:id/study?season=` | Serie, Film oder eine Staffel lernen, samt späterer Folgen, bzw. nicht mehr lernen |

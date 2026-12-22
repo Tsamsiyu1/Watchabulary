@@ -1,0 +1,143 @@
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+
+import type { Db } from "../db/index.js";
+import { learningProgress, lemmaMeanings, lemmas, wordForms, type LearningMode } from "../db/schema.js";
+import { formatGrammar } from "../lib/japanese/grammar.js";
+import type { FuriganaPart, Tokenizer } from "../lib/japanese/tokenize.js";
+import { sourceLabel } from "../review/review.js";
+import { formMeanings } from "../vocabulary/form-meaning.js";
+import { targetIsLearnable } from "../vocabulary/learnable.js";
+import { ankiText, escapeHtml } from "./furigana.js";
+import { buildAnkiPackage, type AnkiNote } from "./package.js";
+
+export const ankiWords = ["all", "started"] as const;
+/** "all": alles im Trainer, "started": nur schon abgefragte Wörter */
+export type AnkiWords = (typeof ankiWords)[number];
+
+export interface AnkiExportOptions {
+  mode: LearningMode;
+  words: AnkiWords;
+  /** Beginn des heutigen Lerntags beim Nutzer */
+  dayStart: Date;
+  now?: Date;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Karten des Trainers als Anki-Stapel (.apkg), null wenn keine da sind. */
+export async function exportToAnki(db: Db, tokenizer: Tokenizer, userId: number, options: AnkiExportOptions): Promise<Buffer | null> {
+  const notes = await ankiNotes(db, tokenizer, userId, options);
+  return notes.length ? buildAnkiPackage(notes, options) : null;
+}
+
+export async function ankiNotes(db: Db, tokenizer: Tokenizer, userId: number, { mode, words, dayStart }: AnkiExportOptions): Promise<AnkiNote[]> {
+  const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+  const rows = await db
+    .select({ progress: learningProgress, lemma: lemmas, form: wordForms })
+    .from(learningProgress)
+    .leftJoin(wordForms, eq(wordForms.id, learningProgress.formId))
+    .innerJoin(lemmas, sql`${lemmas.id} = coalesce(${learningProgress.lemmaId}, ${wordForms.lemmaId})`)
+    .where(
+      and(
+        eq(learningProgress.userId, userId),
+        eq(learningProgress.status, "learning"),
+        isNotNull(target),
+        targetIsLearnable(mode, target),
+        words === "started" ? isNotNull(learningProgress.card) : undefined,
+      ),
+    )
+    .orderBy(asc(learningProgress.addedAt), asc(learningProgress.id))
+    .all();
+  if (rows.length === 0) return [];
+
+  const examples = await firstExamples(db, userId, mode);
+  const levels = new Map(
+    (await db.rows<{ id: number; level: number }>(sql`SELECT lemma_id AS id, level FROM lemma_jlpt WHERE level IS NOT NULL`)).map((row) => [row.id, row.level]),
+  );
+  const meanings = new Map<number, string[]>();
+  for (const row of await db.select().from(lemmaMeanings).where(eq(lemmaMeanings.language, "eng")).orderBy(asc(lemmaMeanings.position)).all()) {
+    meanings.set(row.lemmaId, [...(meanings.get(row.lemmaId) ?? []), row.meaning]);
+  }
+
+  const notes: AnkiNote[] = [];
+  for (const [index, { progress, lemma, form }] of rows.entries()) {
+    // Bei tausenden Sätzen zwischendurch andere Anfragen bedienen
+    if (index % 100 === 99) await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const word = form?.surface ?? lemma.baseForm;
+    const example = examples.get(form?.id ?? lemma.id);
+    const sentence = example && tokenizer.furigana(example.text);
+    const bold = example && { start: example.start, end: example.end };
+    const base = meanings.get(lemma.id) ?? [];
+    const level = levels.get(lemma.id);
+    const baseForm = ankiText(lemma.baseForm, { furigana: readingOf(lemma.baseForm, lemma.reading) });
+    notes.push({
+      key: ["watchabulary", mode, lemma.pos, lemma.baseForm, form?.surface ?? ""].join("\u0000"),
+      fields: {
+        Word: escapeHtml(word),
+        Reading: form
+          ? // Im Satz ist die Lesung sicherer als beim Wort allein
+            ankiText(word, { furigana: sentence && bold ? within(sentence, bold) : tokenizer.furigana(word) })
+          : baseForm,
+        Meaning: (form ? formMeanings({ surface: word, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base).map(escapeHtml).join("<br>"),
+        "Base form": word === lemma.baseForm ? "" : baseForm,
+        Grammar: form?.grammar.length ? escapeHtml(formatGrammar(form.grammar)) : "",
+        Sentence: example ? ankiText(example.text, { bold }) : "",
+        "Sentence furigana": example ? ankiText(example.text, { bold, furigana: sentence }) : "",
+        Source: example ? escapeHtml(example.source) : "",
+        JLPT: level ? `N${level}` : "",
+      },
+      tags: ["watchabulary", ...(level ? [`jlpt-n${level}`] : [])],
+      schedule: scheduleOf(progress.card, dayStart),
+    });
+  }
+  return notes;
+}
+
+const readingOf = (text: string, reading: string | null): FuriganaPart[] =>
+  reading && reading !== text ? [{ start: 0, end: text.length, reading }] : [];
+
+/** Lesungen nur für den Ausschnitt */
+const within = (parts: FuriganaPart[], { start, end }: { start: number; end: number }) =>
+  parts.filter((part) => part.start >= start && part.end <= end).map((part) => ({ ...part, start: part.start - start, end: part.end - start }));
+
+/** Karten in den ersten Lernschritten beginnen in Anki neu, alle anderen behalten Abstand und Fälligkeit. */
+function scheduleOf(card: Record<string, unknown> | null, dayStart: Date): AnkiNote["schedule"] {
+  const state = Number(card?.state ?? 0);
+  if (!card || state < 2) return null;
+  return {
+    due: Math.floor((new Date(String(card.dueAt)).getTime() - dayStart.getTime()) / DAY_MS),
+    interval: Math.max(1, Math.round(Number(card.scheduledDays))),
+    reps: Number(card.reps),
+    lapses: Number(card.lapses),
+  };
+}
+
+interface Example {
+  text: string;
+  start: number;
+  end: number;
+  source: string;
+}
+
+/** Je Wort im Trainer ein Satz: aus der frühesten Folge, darin der kürzeste. */
+async function firstExamples(db: Db, userId: number, mode: LearningMode): Promise<Map<number, Example>> {
+  const word = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
+  const target = mode === "form" ? sql`form_id` : sql`lemma_id`;
+  const rows = await db.rows<Omit<Example, "source"> & { id: number; title: string; season: number | null; number: number | null }>(sql`
+    SELECT id, text, position_start AS start, position_end AS "end", title, season, number FROM (
+      SELECT ${word} AS id, s.text, o.position_start, o.position_end, m.title, mu.season, mu.number,
+        row_number() OVER (
+          PARTITION BY ${word}
+          ORDER BY mu.media_id, coalesce(nullif(mu.season, 0), 9000), coalesce(mu.number, 0), length(s.text), o.id
+        ) AS place
+      FROM occurrences o
+      JOIN word_forms wf ON wf.id = o.form_id
+      JOIN subtitles s ON s.id = o.subtitle_id
+      JOIN media_units mu ON mu.id = s.media_unit_id
+      JOIN media m ON m.id = mu.media_id
+      WHERE ${word} IN (SELECT ${target} FROM learning_progress WHERE user_id = ${userId} AND status = 'learning' AND ${target} IS NOT NULL)
+    ) places WHERE place = 1
+  `);
+  return new Map(rows.map(({ id, title, season, number, ...example }) => [id, { ...example, source: sourceLabel(title, season, number) }]));
+}
