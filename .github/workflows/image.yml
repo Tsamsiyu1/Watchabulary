@@ -1,0 +1,38 @@
+# Baut bei jedem Push auf main das Docker-Image und legt es in der GitHub Container Registry ab.
+# So muss der Server (z. B. Portainer) es nicht selbst bauen.
+name: Docker image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          push: true
+          tags: |
+            ghcr.io/tsamsiyu1/watchabulary:latest
+            ghcr.io/tsamsiyu1/watchabulary:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/Tsamsiyu1/Watchabulary
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -2,8 +2,9 @@
 # Mit Postgres: siehe compose.postgres.yaml
 services:
   watchabulary:
+    # Fertiges Image von GitHub. Mit --build wird es stattdessen aus diesem Ordner gebaut.
+    image: ghcr.io/tsamsiyu1/watchabulary:latest
     build: .
-    image: watchabulary
     init: true
     restart: unless-stopped
     ports:

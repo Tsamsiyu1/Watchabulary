@@ -170,6 +170,8 @@ Fehlende Ordner legt Docker an, die Rechte setzt der Container beim Start. Vorha
 
 Für einen schon vorhandenen Postgres-Server reicht `compose.yaml` mit `DATABASE_URL` in `.env`.
 
+Ohne `--build` nimmt Docker das fertige Image `ghcr.io/tsamsiyu1/watchabulary` (für x86-64), das GitHub bei jedem Push auf `main` baut (`.github/workflows/image.yml`). Aktualisieren: `docker compose pull`, dann `docker compose up -d`.
+
 In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES` und `TRUSTED_ORIGINS`, alles andere stellt der Admin in der App ein.
 
 Daten aus dem Ordner `data` der Entwicklungsumgebung mitnehmen (App vorher beenden, vor dem ersten Start des Containers):
