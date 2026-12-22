@@ -57,6 +57,8 @@ Watchabulary lässt sich als App auf den Startbildschirm legen (PWA). Dafür bra
 - **Android (Chrome, Edge)**: „Account“ → „Install app“, oder im Browser-Menü „App installieren“.
 - **iPhone und iPad**: in Safari „Teilen“ → „Zum Home-Bildschirm“.
 
+Auf schmalen Bildschirmen (bis 720 px) gilt ein eigenes Layout: Navigation unten statt Kopfzeile, größere Schrift und Knöpfe, und beim Lernen füllt die Karte den Bildschirm. Lernmodus, Server-Einstellungen und Abmelden stehen dort unter „Account“. Die Regeln dazu stehen gesammelt am Ende von `frontend/src/style.css`. Ist trotzdem alles winzig, ist in Chrome „Desktopwebsite“ eingeschaltet, das gilt auch für die installierte App.
+
 Unter „Account“ → „Phone app and reminders“ lässt sich je Gerät eine tägliche Erinnerung einschalten. Sie kommt zur gewählten Uhrzeit (Ortszeit des Geräts), aber nur, wenn Karten anstehen. Auf dem iPhone geht das erst, wenn die App vom Startbildschirm geöffnet wurde (ab iOS 16.4). „Send a test“ schickt sofort eine Nachricht. Abmelden schaltet die Erinnerung auf dem Gerät aus.
 
 Die Nachrichten laufen verschlüsselt über den Push-Dienst des Browsers. Der Server muss dafür `fcm.googleapis.com` (Chrome), `*.push.apple.com` (Safari), `*.push.services.mozilla.com` (Firefox) oder `*.notify.windows.com` (Edge) erreichen. Einzurichten ist nichts: Den nötigen Schlüssel erzeugt der Server selbst und legt ihn in der Datenbank ab (`server_settings`, `vapidKeys`).

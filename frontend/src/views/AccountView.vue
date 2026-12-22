@@ -4,7 +4,9 @@ import { useRoute } from "vue-router";
 
 import AppearanceSettings from "../components/AppearanceSettings.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
-import { largePlayer, newCardOrder, newCardsPerDay, saveTrainerSettings } from "../settings";
+import ModeToggle from "../components/ModeToggle.vue";
+import { largePlayer, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
+import { useSignOut } from "../sign-out";
 
 import {
   authConfig,
@@ -17,6 +19,8 @@ import {
   type User,
 } from "../auth";
 import PhoneSettings from "../components/PhoneSettings.vue";
+
+const signOut = useSignOut();
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(oidcError(useRoute().query.error));
@@ -86,6 +90,16 @@ async function linkOidc() {
 
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
+
+    <!-- Steht am Computer in der Kopfzeile, die es auf dem Handy nicht gibt -->
+    <section class="card phone-only account-menu">
+      <div>
+        <span>Learn by</span>
+        <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
+      </div>
+      <RouterLink v-if="currentUser.isAdmin" to="/settings" class="button">Server settings</RouterLink>
+      <button type="button" @click="signOut">Sign out</button>
+    </section>
 
     <section v-if="authConfig.passwordLogin" class="card">
       <h2>{{ currentUser.hasPassword ? "Change password" : "Set password" }}</h2>

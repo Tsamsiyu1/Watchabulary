@@ -2774,15 +2774,31 @@ label.button:focus-within {
   gap: 0.5rem;
 }
 
-/* Auf dem Handy soll der Platz der Karte gehören und nicht der Kopfzeile */
+.phone-only,
+.bottom-nav {
+  display: none;
+}
+
+/*
+ * Eigenes Layout für das Handy: Navigation unten statt Kopfzeile, alles größer, Knöpfe mindestens so hoch wie ein
+ * Finger. Der Block steht am Ende, weil er Regeln von oben überschreibt.
+ */
 @media (max-width: 720px) {
+  :root {
+    /* Alle Größen in rem wachsen mit */
+    font-size: 112.5%;
+  }
+
+  .phone-only {
+    display: block;
+  }
+
   .topbar {
     position: static;
     padding: 0.6rem 1rem;
-    gap: 0.5rem;
   }
 
-  .mode-label {
+  .topbar.signed-in {
     display: none;
   }
 
@@ -2790,22 +2806,239 @@ label.button:focus-within {
     padding: 1rem;
   }
 
+  .topbar.signed-in + .container {
+    padding-bottom: 5.5rem;
+  }
+
+  .bottom-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  .bottom-nav a {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.5rem 0;
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+
+  .bottom-nav a.active {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .bottom-nav .due-pill {
+    position: absolute;
+    top: 0.25rem;
+    left: 50%;
+    margin-left: 0.35rem;
+    font-size: 0.65rem;
+  }
+
+  /* Bedienelemente */
+  button:not(.link, .poster-link, .clip-cover, .close, [role="switch"]),
+  a.button,
+  label.button,
+  input:not([type="checkbox"], [type="radio"], [type="file"]),
+  select {
+    min-height: 2.6rem;
+  }
+
+  a.button,
+  label.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .back {
+    display: inline-block;
+    padding: 0.4rem 0.75rem 0.4rem 0;
+    font-size: 1rem;
+  }
+
+  .panel .close,
+  .scene-head .close {
+    width: 2.6rem;
+    height: 2.6rem;
+    font-size: 1.8rem;
+  }
+
+  .account-menu > * {
+    display: flex;
+    width: 100%;
+    margin-top: 0.75rem;
+  }
+
+  .account-menu > div {
+    align-items: center;
+    gap: 0.75rem;
+    justify-content: space-between;
+    margin-top: 0;
+  }
+
+  .account-menu .segmented button {
+    padding-inline: 0.6rem;
+  }
+
+  .account-menu > button {
+    justify-content: center;
+    align-items: center;
+  }
+
+  .deck-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .deck-actions > * {
+    flex: 1 1 auto;
+    white-space: nowrap;
+  }
+
+  /* Startseite: Was heute ansteht, kommt zuerst */
+  .home > aside {
+    display: contents;
+  }
+
+  .home > aside > * {
+    order: 1;
+    margin: 0;
+  }
+
+  .home > aside > .due-card {
+    order: -1;
+  }
+
+  .poster-grid:not(.thumbs) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .episode-head .stat {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  /* Das angetippte Wort legt sich von unten über die Liste, statt an ihrem Ende zu stehen */
+  .panel {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    max-height: 80vh;
+    max-height: 80dvh;
+    border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.5);
+    overscroll-behavior: contain;
+  }
+
+  /* Trainer: Die Karte füllt den Bildschirm, die Knöpfe liegen beim Daumen */
+  .topbar.signed-in + .container:has(> .review) {
+    padding: 0;
+  }
+
+  .review {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .review > * {
+    margin-inline: 1rem;
+  }
+
+  .review-head {
+    align-items: center;
+    margin-block: 0.25rem;
+  }
+
+  .review-head h1 {
+    display: none;
+  }
+
+  .review-head p {
+    font-size: 0.8rem;
+  }
+
+  /* Eine Zeile, die sich seitlich schieben lässt */
+  .playback-switches {
+    flex-wrap: nowrap;
+    margin-inline: 0;
+    margin-bottom: 0;
+    padding: 0.25rem 1rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .playback-switches button {
+    flex-shrink: 0;
+    min-height: 2.6rem;
+  }
+
   .flashcard {
+    flex: 1;
+    margin: 0;
     padding: 2.5rem 1rem 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
   }
 
-  .clip-large {
-    margin-inline: -1rem;
+  .clip:not(.clip-audio) {
+    width: auto;
+    margin: -2.5rem -1rem 1rem;
   }
 
-  /* Die Knöpfe bleiben auch bei langen Karten in Reichweite */
+  .clip:not(.clip-audio) .clip-screen {
+    width: 100%;
+    max-height: 40vh;
+    border-radius: 0;
+  }
+
+  .flashcard:has(.clip:not(.clip-audio)) .state-badges {
+    position: static;
+    order: 1;
+    justify-content: center;
+    margin-bottom: 0.5rem;
+  }
+
+  .flashcard:has(.clip:not(.clip-audio)) > :not(.clip, .state-badges) {
+    order: 2;
+  }
+
   .flash-actions {
     position: sticky;
     bottom: 0;
     margin-inline: -1rem;
     padding: 0.75rem 1rem;
     background: var(--surface);
-    border-radius: 0 0 var(--radius) var(--radius);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .series-hero {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  /* Beim Aufdecken wird zur Bedeutung gescrollt, sie soll über den Knöpfen stehen */
+  .flash-meanings {
+    scroll-margin-bottom: 7rem;
+  }
+
+  .flash-actions .show-answer {
+    min-height: 3.5rem;
+  }
+
+  .rate {
+    padding-block: 0.7rem;
   }
 }
 

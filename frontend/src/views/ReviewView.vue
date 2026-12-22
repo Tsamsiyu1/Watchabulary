@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api, formatTime, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
@@ -72,6 +72,7 @@ async function loadNext() {
     card.value = next.card;
     counts.value = next.counts;
     revealed.value = false;
+    if (onPhone()) window.scrollTo(0, 0);
     sceneFailed.value = false;
     gapShown.value = false;
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
@@ -192,10 +193,14 @@ watch([card, inline], async () => {
 });
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 
+/** Auf dem Handy passt die Karte nicht immer ganz ins Bild: zur Bedeutung scrollen, bei der nächsten Karte wieder nach oben */
+const onPhone = () => window.matchMedia("(max-width: 720px)").matches;
+
 function reveal() {
   const heard = concealed.value;
   revealed.value = true;
   if (heard && playback.value.autoplay && playback.value.video) clip.value?.playRevealed();
+  if (onPhone()) nextTick(() => document.querySelector(".flash-meanings")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 
 function onKey(event: KeyboardEvent) {
