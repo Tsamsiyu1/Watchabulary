@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 
-import { api, unitLabel, type ImportResult, type Media, type MediaUnit } from "../api/client";
+import { api, countLabel, isBook, unitLabel, type ImportResult, type Media, type MediaUnit } from "../api/client";
 import { authConfig } from "../auth";
 import SubtitleSearch from "./SubtitleSearch.vue";
 
-/** Importierte Untertitel in den Server-Einstellungen: ändern oder löschen. */
+/** Importiertes in den Server-Einstellungen: Untertitel ändern oder löschen, Bücher löschen. */
 const media = ref<Media[]>([]);
 const loading = ref(true);
 const busy = ref(false);
@@ -15,7 +15,7 @@ const error = ref<string | null>(null);
 const changing = ref<number | null>(null);
 
 const canSearch = computed(() => Boolean(authConfig.value.jellyfin?.connected));
-const lines = (count: number) => `${count.toLocaleString("en-US")} subtitle ${count === 1 ? "line" : "lines"}`;
+const lines = (count: number) => countLabel(count, "subtitle line");
 const nameOf = (entry: Media, unit: MediaUnit) => (unit.number === null ? entry.title : `${entry.title}, ${unitLabel(unit)}`);
 
 const load = async () => {
@@ -69,6 +69,17 @@ function remove(entry: Media, unit: MediaUnit) {
   });
 }
 
+function removeBook(entry: Media) {
+  if (!window.confirm(`Delete the book ${entry.title}? It disappears from the library for everyone. Learned words are kept.`)) return;
+  run(async () => {
+    await api.deleteMedia(entry.id);
+    return `Deleted ${entry.title}.`;
+  });
+}
+
+const works = computed(() => media.value.filter((entry) => !isBook(entry)));
+const books = computed(() => media.value.filter(isBook));
+
 onMounted(async () => {
   try {
     await load();
@@ -88,9 +99,9 @@ onMounted(async () => {
       <h2>Imported subtitles</h2>
       <p class="muted">Change the subtitles of an episode or movie, or delete them. Learned words are kept either way.</p>
       <p v-if="loading" class="muted">Loading …</p>
-      <p v-else-if="media.length === 0" class="muted">Nothing imported yet.</p>
+      <p v-else-if="works.length === 0" class="muted">Nothing imported yet.</p>
 
-      <details v-for="entry in media" :key="entry.id" :open="media.length === 1">
+      <details v-for="entry in works" :key="entry.id" :open="works.length === 1">
         <summary>
           <strong>{{ entry.title }}</strong>
           <span v-if="entry.units.some((u) => u.number !== null)" class="muted">
@@ -131,6 +142,22 @@ onMounted(async () => {
           </li>
         </ul>
       </details>
+    </section>
+
+    <section v-if="books.length" class="card">
+      <h2>Imported books</h2>
+      <p class="muted">To replace a book, import it again. Learned words are kept.</p>
+      <ul class="user-list">
+        <li v-for="entry in books" :key="entry.id" class="user-row">
+          <div>
+            <RouterLink :to="{ name: 'series', params: { id: entry.id } }">{{ entry.title }}</RouterLink>
+            <p class="muted">{{ [entry.author, countLabel(entry.units.length, "chapter")].filter(Boolean).join(" · ") }}</p>
+          </div>
+          <div class="user-actions">
+            <button type="button" class="danger" :disabled="busy" @click="removeBook(entry)">Delete</button>
+          </div>
+        </li>
+      </ul>
     </section>
   </div>
 </template>

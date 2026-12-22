@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, unitLabel, type MediaUnit, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
+import { api, countLabel, isChapter, unitLabel, type MediaUnit, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
 import EpisodePreparation from "../components/EpisodePreparation.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import StudyButton from "../components/StudyButton.vue";
@@ -23,6 +23,8 @@ const reviewDue = computed(() =>
 );
 /** Ein Film ist ein Werk mit genau einer Folge */
 const isMovie = computed(() => unit.value?.number === null);
+const chapter = computed(() => unit.value !== null && isChapter(unit.value.type));
+const kind = computed(() => (chapter.value ? "chapter" : isMovie.value ? "movie" : "episode"));
 
 async function loadReviewCounts() {
   reviewCounts.value = await api.reviewCounts({ mediaUnitId: props.id });
@@ -66,7 +68,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           ← {{ unit.number !== null ? unit.mediaTitle : "Library" }}
         </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
-        <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} subtitle lines</p>
+        <p class="muted">{{ unitLabel(unit) }} · {{ countLabel(unit.subtitleCount, chapter ? "sentence" : "subtitle line") }}</p>
         <button
           v-if="unit.jellyfinItemId && currentUser?.isAdmin && videosAllowed"
           type="button"
@@ -98,15 +100,16 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           :name="`${unit.mediaTitle}, ${unitLabel(unit)}`"
           :state="unit.studying ? 'on' : 'off'"
           :included-by="isMovie || unit.studying === 'episode' ? null : unit.studying"
+          :book="chapter"
           @changed="load"
         />
         <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
-          Review this {{ isMovie ? "movie" : "episode" }}
+          Review this {{ kind }}
         </RouterLink>
       </div>
     </div>
 
-    <EpisodePreparation :unit="unit" :is-movie="isMovie" @known="onKnown" />
+    <EpisodePreparation :unit="unit" :kind="kind" @known="onKnown" />
 
     <VocabularyList :items="items" :loading="loading" :unit="unit" @changed="refresh" />
   </div>

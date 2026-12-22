@@ -117,7 +117,7 @@ describe("Jellyfin-Bilder", () => {
       seasonPosterUrl: `/api/jellyfin/items/${"e".repeat(32)}/image`,
     });
     expect(entry.progress.total).toBeGreaterThan(0);
-    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true, dictionary: "ready", translation: false });
+    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true, dictionary: "ready", translation: false, bookorbit: false });
     await app.close();
   });
 });

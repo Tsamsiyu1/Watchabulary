@@ -43,8 +43,11 @@ export interface Media {
   studying: "all" | "some" | null;
   id: number;
   title: string;
+  /** z. B. "anime", "series", "movie", "book" */
   type: string;
   language: string;
+  /** Nur bei Büchern */
+  author: string | null;
   artwork: { posterUrl: string | null; backdropUrl: string | null };
   tmdbType: string | null;
   tmdbId: number | null;
@@ -194,6 +197,28 @@ export interface ImportResult {
   formCount: number;
 }
 
+export interface BookImportResult {
+  mediaId: number;
+  title: string;
+  chapterCount: number;
+  sentenceCount: number;
+  newLemmaCount: number;
+}
+
+/** Buch in BookOrbit, das sich importieren lässt */
+export interface BookOrbitBook {
+  id: number;
+  title: string;
+  authors: string[];
+  series: string | null;
+  seriesIndex: string | null;
+  hasCover: boolean;
+  /** EPUB- und MOBI-Dateien, leer = nichts zum Importieren */
+  files: { id: number; format: string; sizeBytes: number | null }[];
+  /** Schon importiert? */
+  mediaId: number | null;
+}
+
 export type Rating = "again" | "hard" | "good" | "easy";
 
 export interface ReviewCounts {
@@ -218,8 +243,11 @@ export interface FuriganaPart {
 
 export interface ReviewExample {
   mediaUnitId: number;
+  /** "episode", "movie" oder "chapter" */
+  unitType: string;
   source: string;
   subtitleId: number;
+  /** Millisekunden, bei Büchern die Nummer des Satzes */
   startTime: number;
   text: string;
   positionStart: number;
@@ -302,6 +330,8 @@ export interface ServerSettings {
   openSubtitlesUsername: string | null;
   openSubtitlesPasswordSet: boolean;
   deeplConfigured: boolean;
+  bookorbitUrl: string | null;
+  bookorbitConfigured: boolean;
   oidcConfigured: boolean;
   oidcIssuer: string | null;
   oidcClientId: string | null;
@@ -495,6 +525,8 @@ export interface PreparedScene {
 /** Lädt die Liste als Datei herunter */
 export const listExportUrl = (id: number) => `/api/lists/${id}/export`;
 
+export const bookOrbitCoverUrl = (id: number) => `/api/bookorbit/books/${id}/cover`;
+
 export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
 
 export class ApiError extends Error {
@@ -558,7 +590,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -567,6 +599,7 @@ export const api = {
       openSubtitlesApiKey?: string | null;
       openSubtitlesPassword?: string | null;
       deeplApiKey?: string | null;
+      bookorbitApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
   signInJellyfin: (username: string, password: string) =>
@@ -661,10 +694,12 @@ export const api = {
   /** Zufällige Videostelle, möglichst nicht wieder `previous` */
   randomScene: (lemmaId: number, previous?: number) =>
     request<ReviewExample>(`/api/words/${lemmaId}/scene${previous === undefined ? "" : `?previous=${previous}`}`),
-  features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing"; translation: boolean }>("/api/features"),
+  features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing"; translation: boolean; bookorbit: boolean }>("/api/features"),
   refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
     request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
   overallProgress: () => request<OverallProgress>("/api/progress"),
+  /** Löscht ein ganzes Werk, z. B. ein Buch mit allen Kapiteln */
+  deleteMedia: (id: number) => request<void>(`/api/media/${id}`, { method: "DELETE" }),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 
@@ -686,6 +721,11 @@ export const api = {
     return request<ImportResult>(`/api/media-units/${unitId}/subtitles`, { method: "PUT", body: form });
   },
   importSubtitles: (form: FormData) => request<ImportResult>("/api/import", { method: "POST", body: form }),
+  importBook: (form: FormData) => request<BookImportResult>("/api/books/import", { method: "POST", body: form }),
+  /** Seite mit Büchern aus BookOrbit, die erste ist 0 */
+  bookOrbitBooks: (search: string, page: number) =>
+    request<{ total: number; books: BookOrbitBook[] }>(`/api/bookorbit/books?${new URLSearchParams({ search, page: String(page) })}`),
+  bookOrbitImport: (bookId: number, replace = false) => request<BookImportResult>("/api/bookorbit/import", json("POST", { bookId, replace })),
 };
 
 /** 83456 ms → "1:23" bzw. "1:02:03" */
@@ -697,10 +737,23 @@ export function formatTime(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/** Bücher sind Werke wie Serien, ihre Kapitel sind die Folgen */
+export const isBook = (media: Pick<Media, "type">) => media.type === "book";
+export const isChapter = (unitType: string) => unitType === "chapter";
+
+/** Stelle in der Folge ("1:23") oder im Kapitel ("Sentence 12") */
+export const positionLabel = (unitType: string, position: number) =>
+  isChapter(unitType) ? `Sentence ${position}` : formatTime(position);
+
+/** "1 chapter", "12 episodes" */
+export const countLabel = (count: number, noun: string) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+
 export const seasonLabel = (season: number | null) =>
   season === null ? "No season" : season === 0 ? "Specials" : `Season ${season}`;
 
 export function unitLabel(unit: Pick<MediaUnit, "season" | "number" | "title" | "type">): string {
+  // Überschriften nennen das Kapitel meist selbst ("第一章 …")
+  if (isChapter(unit.type)) return unit.title ?? `Chapter ${unit.number}`;
   const parts: string[] = [];
   if (unit.season !== null) parts.push(`Season ${unit.season}`);
   if (unit.number !== null) parts.push(`Episode ${unit.number}`);

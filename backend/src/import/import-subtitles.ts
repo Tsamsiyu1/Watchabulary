@@ -41,8 +41,8 @@ export interface ImportSubtitlesResult {
 
 /** Die Datei enthält keine Zeile mit japanischer Schrift. */
 export class NoJapaneseTextError extends Error {
-  constructor() {
-    super("These subtitles contain no Japanese text");
+  constructor(message = "These subtitles contain no Japanese text") {
+    super(message);
   }
 }
 
@@ -55,11 +55,17 @@ export class ImportConflictError extends Error {
   }
 }
 
-interface PreparedSubtitle {
+/** Eine Zeile Text, so wie sie gespeichert werden soll */
+export interface TextLine {
   number: number;
   startTime: number;
   endTime: number;
   text: string;
+}
+
+interface PreparedLine extends TextLine {
+  /** Platz der Folge bzw. des Kapitels in `parts` */
+  part: number;
   units: LearningUnit[];
 }
 
@@ -147,9 +153,8 @@ async function writeSubtitles(
   input: Pick<ImportSubtitlesInput, "content" | "format">,
   target: (tx: Db, lineCount: number) => Promise<{ mediaId: number; unitId: number }>,
 ): Promise<ImportSubtitlesResult> {
-  // 1. Parsen, bereinigen, tokenisieren
   const furiganaReadings = new Map<string, string>();
-  const prepared: PreparedSubtitle[] = [];
+  const lines: TextLine[] = [];
 
   for (const cue of parseSubtitles(input.content, input.format)) {
     const cleaned = cleanSubtitleText(cue.text);
@@ -160,8 +165,37 @@ async function writeSubtitles(
       if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);
     }
 
-    const { text, units } = tokenizer.tokenize(cleaned.text);
-    prepared.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text, units });
+    lines.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text: cleaned.text });
+  }
+
+  const { unitIds, ...result } = await writeLines(db, tokenizer, dictionary, { parts: [lines], readings: furiganaReadings }, async (tx) => {
+    const { mediaId, unitId } = await target(tx, lines.length);
+    return { mediaId, unitIds: [unitId] };
+  });
+  return { ...result, mediaUnitId: unitIds[0] };
+}
+
+/** So viele Zeilen zerlegt ein Import am Stück, danach kommen andere Anfragen an die Reihe */
+const LINES_AT_ONCE = 100;
+
+/**
+ * Zerlegt Zeilen in Wörter und schreibt sie samt neuen Grundformen, Formen und Vorkommen. `parts` sind die Zeilen je
+ * Folge oder Kapitel, `target` liefert dazu die IDs in derselben Reihenfolge.
+ */
+export async function writeLines(
+  db: Db,
+  tokenizer: Tokenizer,
+  dictionary: Dictionary | null,
+  { parts, readings }: { parts: TextLine[][]; /** Lesungen aus Furigana */ readings: Map<string, string> },
+  target: (tx: Db) => Promise<{ mediaId: number; unitIds: number[] }>,
+): Promise<Omit<ImportSubtitlesResult, "mediaUnitId"> & { unitIds: number[] }> {
+  // 1. Tokenisieren
+  const prepared: PreparedLine[] = [];
+  for (const [part, lines] of parts.entries()) {
+    for (const line of lines) {
+      prepared.push({ ...line, part, ...tokenizer.tokenize(line.text) });
+      if (prepared.length % LINES_AT_ONCE === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 
   // 2. Neue Grundformen im Wörterbuch nachschlagen
@@ -189,7 +223,7 @@ async function writeSubtitles(
 
   // 3. Alles in einer Transaktion schreiben
   return await db.transaction(async (tx) => {
-    const { mediaId, unitId } = await target(tx, prepared.length);
+    const { mediaId, unitIds } = await target(tx);
 
     // Untertitel
     const subtitleIds: number[] = [];
@@ -198,7 +232,7 @@ async function writeSubtitles(
         .insert(subtitles)
         .values(
           batch.map((s) => ({
-            mediaUnitId: unitId,
+            mediaUnitId: unitIds[s.part],
             number: s.number,
             startTime: s.startTime,
             endTime: s.endTime,
@@ -214,7 +248,7 @@ async function writeSubtitles(
     for (const [key, { baseForm, pos, reading, dictionaryForm }] of missing) {
       const entry = lookups.get(key) ?? null;
       // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
-      await insertLemma(tx, { baseForm, pos, dictionaryForm, reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null }, entry);
+      await insertLemma(tx, { baseForm, pos, dictionaryForm, reading: reading ?? entry?.reading ?? readings.get(baseForm) ?? null }, entry);
     }
 
     const lemmaIds = new Map(
@@ -273,7 +307,7 @@ async function writeSubtitles(
 
     return {
       mediaId,
-      mediaUnitId: unitId,
+      unitIds,
       subtitleCount: prepared.length,
       occurrenceCount: occurrenceValues.length,
       newLemmaCount: missing.length,

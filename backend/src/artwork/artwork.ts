@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { media, mediaUnits } from "../db/schema.js";
+import { BOOK, media, mediaUnits } from "../db/schema.js";
 import { TMDB_IMAGE_BASE, type TmdbClient } from "./tmdb.js";
 
 /**
  * Bilder für Serien, Staffeln und Folgen. Quelle ist Jellyfin (über den
  * Bild-Proxy, braucht eine Jellyfin-Verknüpfung) oder TMDB (öffentliche URLs).
+ * Bücher haben nur ein Titelbild, es stammt aus der Buchdatei.
  */
 export interface MediaArtwork {
   posterUrl: string | null;
@@ -24,7 +25,13 @@ const jellyfinImage = (itemId: string, type: "Primary" | "Backdrop" = "Primary")
   `/api/jellyfin/items/${itemId}/image${type === "Backdrop" ? "?type=Backdrop" : ""}`;
 const tmdbImage = (path: string, size: string) => `${TMDB_IMAGE_BASE}/${size}${path}`;
 
-export function mediaArtwork(row: { jellyfinItemId: string | null; tmdbPosterPath: string | null }): MediaArtwork {
+export function mediaArtwork(row: {
+  id: number;
+  jellyfinItemId: string | null;
+  tmdbPosterPath: string | null;
+  coverVersion: string | null;
+}): MediaArtwork {
+  if (row.coverVersion) return { posterUrl: `/api/media/${row.id}/cover?v=${row.coverVersion}`, backdropUrl: null };
   if (row.jellyfinItemId) {
     return { posterUrl: jellyfinImage(row.jellyfinItemId), backdropUrl: jellyfinImage(row.jellyfinItemId, "Backdrop") };
   }
@@ -63,7 +70,7 @@ export async function refreshTmdbArtwork(
   override?: { tmdbId: number; type: "tv" | "movie" },
 ): Promise<boolean> {
   const entry = await db.select().from(media).where(eq(media.id, mediaId)).get();
-  if (!entry) return false;
+  if (!entry || entry.type === BOOK) return false;
   const units = await db.select().from(mediaUnits).where(eq(mediaUnits.mediaId, mediaId)).all();
   const type = override?.type ?? (units.every((u) => u.number === null) ? "movie" : "tv");
 

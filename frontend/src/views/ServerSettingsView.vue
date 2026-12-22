@@ -14,7 +14,7 @@ type Section = "import" | "subtitles" | "words" | "dictionary" | "users" | "regi
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab }>(), { tab: "media" });
 const sections: { id: Section; label: string }[] = [
   { id: "import", label: "Import" },
-  { id: "subtitles", label: "Subtitles" },
+  { id: "subtitles", label: "Subtitles & books" },
   { id: "words", label: "Words" },
   { id: "dictionary", label: "Dictionary" },
   { id: "users", label: "Users" },

@@ -4,14 +4,14 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
-import { learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { BOOK, BOOK_UNIT, learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
-import { deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
+import { deleteMedia, deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
 import { CLIENT_IP_HEADER, type Auth } from "../auth/auth.js";
@@ -23,7 +23,9 @@ import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import type { BookOrbitClient } from "../bookorbit/client.js";
 import { registerBackupRoutes } from "./backup-routes.js";
+import { registerBookRoutes } from "./book-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import { registerListRoutes } from "./list-routes.js";
 import { registerPushRoutes } from "./push-routes.js";
@@ -74,6 +76,8 @@ export interface AppDependencies {
   subtitleProviders?: SubtitleProvider[];
   /** Optional: Übersetzung der Sätze auf den Lernkarten */
   deepl?: DeeplClient | null;
+  /** Optional: Bücher aus BookOrbit importieren */
+  bookorbit?: BookOrbitClient | null;
   /** Vom Admin änderbare Einstellungen */
   settings?: ServerSettings;
   /** Versand der Erinnerungen, Standard: über die Push-Dienste der Browser */
@@ -412,11 +416,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
   });
 
+  /** Ein ganzes Werk löschen, z. B. ein Buch mit allen Kapiteln */
+  app.delete<{ Params: { id: string } }>("/api/media/:id", { onRequest: requireAdmin }, async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !(await deleteMedia(db, id))) return reply.code(404).send({ error: "Not found" });
+    return reply.code(204).send();
+  });
+
   app.get("/api/features", async () => ({
     tmdb: Boolean(deps.tmdb),
     jellyfin: Boolean(deps.jellyfin),
     dictionary: deps.dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
     translation: Boolean(deps.deepl),
+    bookorbit: Boolean(deps.bookorbit),
   }));
 
   /** Bilder von TMDB (neu) laden, optional mit fester TMDB-ID, falls die Suche danebenlag. */
@@ -500,6 +512,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const file = await request.file();
     if (!file) return reply.code(400).send({ error: "No file uploaded" });
     const id = toId(request.params.id);
+    if (id && (await getMediaUnit(db, id))?.type === BOOK_UNIT) return reply.code(400).send({ error: "Books have no subtitles" });
     try {
       const result = id && (await replaceSubtitles(db, tokenizer, deps.dictionary, id, decodeSubtitleFile(await file.toBuffer())));
       return result || reply.code(404).send({ error: "Episode not found" });
@@ -598,13 +611,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const title = field("title")?.trim();
     if (!title) return reply.code(400).send({ error: "Title is missing" });
 
+    const type = field("type") || "anime";
+    if (type === BOOK) return reply.code(400).send({ error: "Books are imported from EPUB and MOBI files" });
+
     const season = optionalNumber(field("season"));
     const number = optionalNumber(field("episode"));
 
     try {
       const result = await importSubtitles(db, tokenizer, deps.dictionary, {
         content,
-        media: { title, type: field("type") || "anime" },
+        media: { title, type },
         unit: {
           type: number === null ? "movie" : "episode",
           season,
@@ -625,6 +641,18 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
       throw error;
     }
+  });
+
+  registerBookRoutes(app, {
+    db,
+    tokenizer,
+    get dictionary() {
+      return deps.dictionary;
+    },
+    get bookorbit() {
+      return deps.bookorbit ?? null;
+    },
+    requireAdmin,
   });
 
   // --- Backup und Anki -------------------------------------------------

@@ -4,7 +4,7 @@ import type { Db } from "../db/index.js";
 import { learningProgress, lemmaMeanings, lemmas, wordForms, type LearningMode } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import type { FuriganaPart, Tokenizer } from "../lib/japanese/tokenize.js";
-import { sourceLabel } from "../review/review.js";
+import { sourceLabel, type SourceUnit } from "../review/review.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { targetIsLearnable } from "../vocabulary/learnable.js";
 import { ankiText, escapeHtml } from "./furigana.js";
@@ -124,9 +124,9 @@ interface Example {
 async function firstExamples(db: Db, userId: number, mode: LearningMode): Promise<Map<number, Example>> {
   const word = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const target = mode === "form" ? sql`form_id` : sql`lemma_id`;
-  const rows = await db.rows<Omit<Example, "source"> & { id: number; title: string; season: number | null; number: number | null }>(sql`
-    SELECT id, text, position_start AS start, position_end AS "end", title, season, number FROM (
-      SELECT ${word} AS id, s.text, o.position_start, o.position_end, m.title, mu.season, mu.number,
+  const rows = await db.rows<Omit<Example, "source"> & SourceUnit & { id: number; title: string }>(sql`
+    SELECT id, text, position_start AS start, position_end AS "end", title, "unitType", "unitTitle", season, number FROM (
+      SELECT ${word} AS id, s.text, o.position_start, o.position_end, m.title, mu.type AS "unitType", mu.title AS "unitTitle", mu.season, mu.number,
         row_number() OVER (
           PARTITION BY ${word}
           ORDER BY mu.media_id, coalesce(nullif(mu.season, 0), 9000), coalesce(mu.number, 0), length(s.text), o.id
@@ -139,5 +139,5 @@ async function firstExamples(db: Db, userId: number, mode: LearningMode): Promis
       WHERE ${word} IN (SELECT ${target} FROM learning_progress WHERE user_id = ${userId} AND status = 'learning' AND ${target} IS NOT NULL)
     ) places WHERE place = 1
   `);
-  return new Map(rows.map(({ id, title, season, number, ...example }) => [id, { ...example, source: sourceLabel(title, season, number) }]));
+  return new Map(rows.map(({ id, title, unitType, unitTitle, season, number, ...example }) => [id, { ...example, source: sourceLabel(title, { unitType, unitTitle, season, number }) }]));
 }

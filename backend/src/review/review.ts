@@ -4,6 +4,7 @@ import { DefaultScheduler, Rating, type Grade } from "ts-fsrs";
 
 import type { Db } from "../db/index.js";
 import {
+  BOOK_UNIT,
   learningProgress,
   lemmaMeanings,
   lemmas,
@@ -240,9 +241,12 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
 
 export interface ReviewExample {
   mediaUnitId: number;
+  /** "episode", "movie" oder "chapter" */
+  unitType: string;
   /** z. B. "Detektiv Conan · S1E3" */
   source: string;
   subtitleId: number;
+  /** Millisekunden, bei Büchern die Nummer des Satzes */
   startTime: number;
   text: string;
   positionStart: number;
@@ -522,9 +526,18 @@ async function describeCard(
   };
 }
 
-/** Fundstelle, z. B. "Detektiv Conan · S1E3" */
-export const sourceLabel = (title: string, season: number | null, number: number | null) =>
-  [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
+/** Folge oder Kapitel, wie es in einer Fundstelle steht */
+export interface SourceUnit {
+  unitType: string;
+  season: number | null;
+  number: number | null;
+  /** Überschrift eines Kapitels, bei Folgen nicht gezeigt */
+  unitTitle: string | null;
+}
+
+/** Fundstelle, z. B. "Detektiv Conan · S1E3" oder "Kokoro · 先生と私" */
+export const sourceLabel = (title: string, { unitType, season, number, unitTitle }: SourceUnit) =>
+  unitType === BOOK_UNIT ? `${title} · ${unitTitle ?? `Chapter ${number}`}` : [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
 
 /**
  * Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. Mit `userId` haben nur Stellen aus
@@ -544,6 +557,8 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
       positionStart: occurrences.positionStart,
       positionEnd: occurrences.positionEnd,
       title: media.title,
+      unitType: mediaUnits.type,
+      unitTitle: mediaUnits.title,
       season: mediaUnits.season,
       number: mediaUnits.number,
       studied: sql<number>`CASE WHEN ${studied} THEN 1 ELSE 0 END`,
@@ -561,13 +576,13 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
   const seen = new Set<number>();
   return rows
     .filter((row) => !seen.has(row.subtitleId) && seen.add(row.subtitleId))
-    .map(({ title, season, number, preferred, studied, ...row }) => ({
+    .map(({ title, unitTitle, season, number, preferred, studied, ...row }) => ({
       preferred: Number(preferred) === 1,
       studied: Number(studied) === 1,
       example: {
         ...row,
         ...(Number(studied) === 1 ? {} : { jellyfinItemId: null, jellyfinMediaSourceId: null }),
-        source: sourceLabel(title, season, number),
+        source: sourceLabel(title, { unitType: row.unitType, unitTitle, season, number }),
       } satisfies ReviewExample,
     }));
 }
@@ -609,6 +624,7 @@ async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: nu
 /**
  * Bis zu drei Beispielsätze, frühe Folgen zuerst und darin kurze Sätze. Der erste davon wechselt mit jeder
  * Wiederholung, bevorzugt innerhalb der gewählten Folgen, dann derer, die der Nutzer lernt, und unter Stellen mit Video.
+ * Sätze aus Büchern haben nie eins und zählen dabei so viel wie die mit Video.
  */
 async function findExamples(
   db: Db,
@@ -624,7 +640,7 @@ async function findExamples(
   if (reps > 0 || turn.video) {
     const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
       list.some(test) ? list.filter(test) : list;
-    const choices = narrow(narrow(narrow(places, (p) => p.preferred), (p) => p.studied), (p) => p.example.jellyfinItemId !== null);
+    const choices = narrow(narrow(narrow(places, (p) => p.preferred), (p) => p.studied), (p) => p.example.jellyfinItemId !== null || (!turn.video && p.example.unitType === BOOK_UNIT));
     const [chosen] = choices.slice(placeIndex(turn.progressId, reps, choices.length));
     if (chosen) places.unshift(...places.splice(places.indexOf(chosen), 1));
   }

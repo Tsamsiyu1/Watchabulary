@@ -6,14 +6,14 @@ import { learningMode } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
 
-/** Vor dem Schauen: wie viel man schon versteht und welche Wörter am meisten bringen. */
-const props = defineProps<{ unit: MediaUnit; isMovie: boolean }>();
+/** Vor dem Schauen oder Lesen: wie viel man schon versteht und welche Wörter am meisten bringen. */
+const props = defineProps<{ unit: MediaUnit; kind: "episode" | "movie" | "chapter" }>();
 const emit = defineEmits<{ known: [word: PreparationWord] }>();
 
 const data = ref<Comprehension | null>(null);
 const error = ref<string | null>(null);
 const busy = ref(false);
-const kind = computed(() => (props.isMovie ? "movie" : "episode"));
+const reading = computed(() => props.kind === "chapter");
 
 async function load() {
   const { id } = props.unit;
@@ -52,11 +52,11 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
   <section v-if="data?.total" class="card preparation">
     <div class="preparation-head">
       <div>
-        <h2>You understand {{ data.percent }}% of the words spoken</h2>
+        <h2>You understand {{ data.percent }}% of the words {{ reading ? "in this chapter" : "spoken" }}</h2>
         <p v-if="data.words.length" class="muted">
           {{ data.percentWithWords }}% once you know the {{ data.words.length === 1 ? "word" : `${data.words.length} words` }} below, the most useful for this {{ kind }}.
         </p>
-        <p v-else class="muted">You know every word in this {{ kind }}. Enjoy watching!</p>
+        <p v-else class="muted">You know every word in this {{ kind }}. Enjoy {{ reading ? "reading" : "watching" }}!</p>
       </div>
       <RouterLink
         v-if="data.words.length"
@@ -77,7 +77,7 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
           <span class="muted meaning" :title="word.meanings.join('; ')">{{ word.meanings.slice(0, 2).join("; ") }}</span>
         </div>
         <JlptBadge :level="word.jlpt" />
-        <span class="muted count" title="Times spoken, all forms together">{{ word.occurrenceCount }}×</span>
+        <span class="muted count" :title="`Times ${reading ? 'used' : 'spoken'}, all forms together`">{{ word.occurrenceCount }}×</span>
         <button type="button" class="button small" :disabled="busy" :aria-label="`I know ${word.text}`" title="I already know this word, mark it as learned" @click="markKnown(word)">
           Know it
         </button>

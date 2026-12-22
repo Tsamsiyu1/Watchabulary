@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+
+import { api, bookOrbitCoverUrl, type BookImportResult, type BookOrbitBook } from "../api/client";
+
+/** Bücher aus BookOrbit suchen und importieren */
+const emit = defineEmits<{ imported: [BookImportResult] }>();
+
+const search = ref("");
+const books = ref<BookOrbitBook[]>([]);
+const total = ref(0);
+const loading = ref(false);
+const error = ref<string | null>(null);
+/** Buch, das gerade importiert wird. Eins nach dem anderen, die Analyse lastet den Server aus. */
+const importing = ref<number | null>(null);
+/** Buch-ID → Fehler beim Importieren */
+const failed = ref<Record<number, string>>({});
+let page = 0;
+/** Zählt die Anfragen, damit eine langsame alte Antwort die neue nicht überschreibt */
+let latest = 0;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function load(nextPage: number) {
+  const request = ++latest;
+  loading.value = true;
+  error.value = null;
+  try {
+    const result = await api.bookOrbitBooks(search.value, nextPage);
+    if (request !== latest) return;
+    books.value = nextPage === 0 ? result.books : [...books.value, ...result.books];
+    total.value = result.total;
+    page = nextPage;
+  } catch (e) {
+    if (request === latest) error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (request === latest) loading.value = false;
+  }
+}
+
+function onSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => load(0), 300);
+}
+
+async function importBook(book: BookOrbitBook) {
+  const replace = book.mediaId !== null;
+  if (replace && !window.confirm(`Import ${book.title} again? This replaces its chapters. Learned words are kept.`)) return;
+  importing.value = book.id;
+  const { [book.id]: _, ...others } = failed.value;
+  failed.value = others;
+  try {
+    const result = await api.bookOrbitImport(book.id, replace);
+    book.mediaId = result.mediaId;
+    emit("imported", result);
+  } catch (e) {
+    failed.value = { ...failed.value, [book.id]: e instanceof Error ? e.message : String(e) };
+  } finally {
+    importing.value = null;
+  }
+}
+
+const details = (book: BookOrbitBook) =>
+  [
+    book.authors.join(", "),
+    book.series && [book.series, book.seriesIndex].filter(Boolean).join(" "),
+    book.files[0]?.format.toUpperCase(),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+onMounted(() => load(0));
+onBeforeUnmount(() => clearTimeout(searchTimer));
+</script>
+
+<template>
+  <section class="card jellyfin-import">
+    <h2>Import from BookOrbit</h2>
+    <input v-model="search" type="search" placeholder="Search title or author" aria-label="Search BookOrbit" @input="onSearchInput" />
+    <ul v-if="books.length" class="jf-results">
+      <li v-for="book in books" :key="book.id" class="book-result">
+        <img v-if="book.hasCover" :src="bookOrbitCoverUrl(book.id)" alt="" loading="lazy" />
+        <span v-else class="jf-placeholder" />
+        <div>
+          <strong lang="ja">{{ book.title }}</strong>
+          <span class="muted">{{ details(book) }}</span>
+          <RouterLink v-if="book.mediaId" :to="{ name: 'series', params: { id: book.mediaId } }" class="text-link">Imported, open book</RouterLink>
+          <span v-if="failed[book.id]" class="book-error" role="alert">{{ failed[book.id] }}</span>
+        </div>
+        <button type="button" :disabled="importing !== null || !book.files.length" :aria-label="`Import ${book.title}`" @click="importBook(book)">
+          {{ importing === book.id ? "Importing …" : book.mediaId ? "Import again" : "Import" }}
+        </button>
+      </li>
+    </ul>
+    <p v-if="loading" class="muted">Loading …</p>
+    <button v-else-if="books.length < total" type="button" @click="load(page + 1)">Show more</button>
+    <p v-if="!loading && !error && books.length === 0" class="muted">No EPUB or MOBI books found.</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+  </section>
+</template>

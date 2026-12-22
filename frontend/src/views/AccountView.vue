@@ -131,7 +131,7 @@ async function linkOidc() {
         <label>
           Order of new words
           <select v-model="order">
-            <option value="appearance">First appearance, as in the series</option>
+            <option value="appearance">First appearance, as in the series or book</option>
             <option value="easy">Easy words first, by JLPT level</option>
             <option value="common">Most common words first</option>
           </select>

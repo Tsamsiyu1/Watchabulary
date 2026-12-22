@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { createTmdbClient, TmdbError, type TmdbClient } from "../artwork/tmdb.js";
+import { BookOrbitError, createBookOrbitClient, type BookOrbitClient } from "../bookorbit/client.js";
 import { checkOidcIssuer, normalizeIssuer, type OidcSettings } from "../auth/oidc.js";
 import type { Db } from "../db/index.js";
 import { serverSettings } from "../db/schema.js";
@@ -26,6 +27,9 @@ export interface ServerSettingsValues extends SceneSettings {
   openSubtitlesPassword: string | null;
   /** DeepL: übersetzt Sätze und Wörter auf den Lernkarten */
   deeplApiKey: string | null;
+  /** BookOrbit: Bücher importieren */
+  bookorbitUrl: string | null;
+  bookorbitApiKey: string | null;
   /** OpenID Connect, z. B. Authentik */
   oidcIssuer: string | null;
   oidcClientId: string | null;
@@ -48,6 +52,8 @@ const KEYS = [
   "openSubtitlesUsername",
   "openSubtitlesPassword",
   "deeplApiKey",
+  "bookorbitUrl",
+  "bookorbitApiKey",
   "oidcIssuer",
   "oidcClientId",
   "oidcClientSecret",
@@ -68,6 +74,8 @@ const DEFAULTS: ServerSettingsValues = {
   openSubtitlesUsername: null,
   openSubtitlesPassword: null,
   deeplApiKey: null,
+  bookorbitUrl: null,
+  bookorbitApiKey: null,
   oidcIssuer: null,
   oidcClientId: null,
   oidcClientSecret: null,
@@ -112,6 +120,10 @@ const patchSchema = z.strictObject({
   openSubtitlesUsername: z.preprocess(emptyToNull, z.string().trim().max(200).nullable()).optional(),
   openSubtitlesPassword: z.preprocess(emptyToNull, z.string().max(1000).nullable()).optional(),
   deeplApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
+  bookorbitUrl: z
+    .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "BookOrbit URL must start with http:// or https://" }).nullable())
+    .optional(),
+  bookorbitApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
   oidcIssuer: z
     .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Issuer URL must start with http:// or https://" }).nullable())
     .optional(),
@@ -153,11 +165,15 @@ export async function createServerSettings(
   let tmdb: TmdbClient | null;
   let subtitleProviders: SubtitleProvider[];
   let deepl: DeeplClient | null;
+  let bookorbit: BookOrbitClient | null;
   let oidc: OidcSettings | null;
 
   const tmdbClient = (key: string, language: string) => createTmdbClient(key, { language, fetch: doFetch });
 
   const deeplClient = (apiKey: string) => createDeeplClient({ apiKey, fetch: doFetch });
+
+  const bookorbitClient = ({ bookorbitUrl: url, bookorbitApiKey: apiKey }: ServerSettingsValues) =>
+    url && apiKey ? createBookOrbitClient({ url: url.replace(/\/+$/, ""), apiKey, fetch: doFetch }) : null;
 
   const openSubtitlesClient = (from: ServerSettingsValues) =>
     from.openSubtitlesApiKey
@@ -190,6 +206,7 @@ export async function createServerSettings(
     tmdb = values.tmdbApiKey ? tmdbClient(values.tmdbApiKey, values.tmdbLanguage) : null;
     subtitleProviders = [jimakuClient(values), openSubtitlesClient(values)].filter((provider) => provider !== null);
     deepl = values.deeplApiKey ? deeplClient(values.deeplApiKey) : null;
+    bookorbit = bookorbitClient(values);
     const { oidcIssuer, oidcClientId, oidcClientSecret } = values;
     oidc =
       oidcIssuer && oidcClientId && oidcClientSecret
@@ -254,13 +271,16 @@ export async function createServerSettings(
     get deepl() {
       return deepl;
     },
+    get bookorbit() {
+      return bookorbit;
+    },
     get oidc() {
       return oidc;
     },
 
     /** Für die Einstellungsseite. Schlüssel und Passwort verlassen den Server nicht. */
     describe() {
-      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, oidcClientSecret, ...rest } = values;
+      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, bookorbitApiKey, oidcClientSecret, ...rest } = values;
       return {
         ...rest,
         jellyfinAccount: jellyfinLogin?.userName ?? null,
@@ -269,6 +289,7 @@ export async function createServerSettings(
         openSubtitlesConfigured: openSubtitlesApiKey !== null,
         openSubtitlesPasswordSet: openSubtitlesPassword !== null,
         deeplConfigured: deeplApiKey !== null,
+        bookorbitConfigured: bookorbit !== null,
         oidcClientSecretSet: oidcClientSecret !== null,
         oidcConfigured: oidc !== null,
         locked: KEYS.filter((key) => key in env),
@@ -304,6 +325,7 @@ export async function createServerSettings(
       if (!parsed.success) throw new SettingsError(parsed.error.issues[0]?.message ?? "Invalid settings");
       const patch = parsed.data;
       if (patch.jellyfinUrl) patch.jellyfinUrl = patch.jellyfinUrl.trim().replace(/\/+$/, "");
+      if (patch.bookorbitUrl) patch.bookorbitUrl = patch.bookorbitUrl.trim().replace(/\/+$/, "");
       if (patch.oidcIssuer) patch.oidcIssuer = normalizeIssuer(patch.oidcIssuer);
       if (patch.publicUrl) patch.publicUrl = new URL(patch.publicUrl).origin;
 
@@ -336,6 +358,19 @@ export async function createServerSettings(
           throw new SettingsError("Enter both the OpenSubtitles username and password, or neither");
         }
         await verify(openSubtitlesClient(next));
+      }
+
+      if (patch.bookorbitUrl || patch.bookorbitApiKey) {
+        const next = { ...values, ...patch } as ServerSettingsValues;
+        // Der gespeicherte Schlüssel darf an keinen anderen Server gehen
+        if (patch.bookorbitUrl && patch.bookorbitUrl !== values.bookorbitUrl && !patch.bookorbitApiKey) next.bookorbitApiKey = null;
+        const client = bookorbitClient(next);
+        if (!client) throw new SettingsError("Enter the BookOrbit URL and an API key");
+        try {
+          await client.verify();
+        } catch (error) {
+          throw error instanceof BookOrbitError ? new SettingsError(error.message) : error;
+        }
       }
 
       if (entries.some(({ key, value }) => key.startsWith("oidc") && value !== null)) {

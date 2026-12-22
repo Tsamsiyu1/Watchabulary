@@ -2,7 +2,7 @@ import { asc, count, eq, inArray, sql, or } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
-import { media, mediaUnits, subtitles } from "../db/schema.js";
+import { media, mediaCovers, mediaUnits, subtitles } from "../db/schema.js";
 
 export interface MediaUnitSummary {
   id: number;
@@ -23,6 +23,8 @@ export interface MediaSummary {
   title: string;
   type: string;
   language: string;
+  /** Nur bei Büchern */
+  author: string | null;
   artwork: MediaArtwork;
   /** "tv" oder "movie", falls bei TMDB gefunden */
   tmdbType: string | null;
@@ -30,7 +32,7 @@ export interface MediaSummary {
   units: MediaUnitSummary[];
 }
 
-/** Alle Serien/Filme mit ihren Episoden, alphabetisch bzw. nach Staffel/Folge. */
+/** Alle Serien, Filme und Bücher mit ihren Episoden, alphabetisch bzw. nach Staffel/Folge. */
 export async function listMedia(db: Db): Promise<MediaSummary[]> {
   const mediaRows = await db.select().from(media).orderBy(asc(media.title)).all();
   const unitRows = await listUnits(db);
@@ -43,6 +45,7 @@ const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): Med
   title: m.title,
   type: m.type,
   language: m.language,
+  author: m.author,
   artwork: mediaArtwork(m),
   tmdbType: m.tmdbType,
   tmdbId: m.tmdbId,
@@ -56,11 +59,11 @@ export async function getMedia(db: Db, id: number): Promise<MediaSummary | null>
   return toSummary(row, (await listUnits(db)).filter((u) => u.mediaId === id));
 }
 
-export async function getMediaUnit(db: Db, id: number): Promise<(MediaUnitSummary & { mediaTitle: string }) | null> {
+export async function getMediaUnit(db: Db, id: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string }) | null> {
   const unit = (await listUnits(db, id))[0];
   if (!unit) return null;
-  const parent = await db.select({ title: media.title }).from(media).where(eq(media.id, unit.mediaId)).get();
-  return { ...unit, mediaTitle: parent?.title ?? "" };
+  const parent = await db.select({ title: media.title, type: media.type }).from(media).where(eq(media.id, unit.mediaId)).get();
+  return { ...unit, mediaTitle: parent?.title ?? "", mediaType: parent?.type ?? "" };
 }
 
 /** Löscht eine Episode samt Untertiteln, mit der letzten auch die Serie oder den Film. */
@@ -72,6 +75,23 @@ export async function deleteMediaUnit(db: Db, id: number): Promise<boolean> {
     if (!rest) await tx.delete(media).where(eq(media.id, deleted.mediaId)).run();
     return true;
   });
+}
+
+/** Löscht ein Werk mit allen Folgen bzw. Kapiteln. Der Lernstand der Wörter bleibt. */
+export async function deleteMedia(db: Db, id: number): Promise<boolean> {
+  return (await db.delete(media).where(eq(media.id, id)).returning({ id: media.id }).all()).length > 0;
+}
+
+export async function getCover(db: Db, id: number): Promise<{ contentType: string; data: Uint8Array } | null> {
+  const row = await db.select().from(mediaCovers).where(eq(mediaCovers.mediaId, id)).get();
+  return row ? { contentType: row.contentType, data: Buffer.from(row.data, "base64") } : null;
+}
+
+/** Welche Bücher aus BookOrbit schon importiert sind: ID dort → media-ID */
+export async function mediaByBookOrbitId(db: Db, ids: number[]): Promise<Map<number, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.select({ id: media.id, bookorbitId: media.bookorbitId }).from(media).where(inArray(media.bookorbitId, ids)).all();
+  return new Map(rows.map((row) => [row.bookorbitId!, row.id]));
 }
 
 async function listUnits(db: Db, id?: number): Promise<MediaUnitSummary[]> {

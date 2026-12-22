@@ -77,7 +77,7 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
     <div v-if="stats?.inMedia" class="deck-bar card">
       <div>
         <strong>Vocabulary trainer</strong>
-        <span class="muted">Learn the N{{ level }} words from all your series and movies</span>
+        <span class="muted">Learn the N{{ level }} words from all your series, movies and books</span>
       </div>
       <div class="deck-actions">
         <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">Learn N{{ level }} words</RouterLink>

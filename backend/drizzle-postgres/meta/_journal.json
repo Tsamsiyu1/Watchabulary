@@ -64,6 +64,13 @@
       "when": 1797948398861,
       "tag": "0008_vocabulary_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797973010357,
+      "tag": "0009_books",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,8 @@
 # Watchabulary
 
-Japanisch lernen mit den Untertiteln der Serien und Filme, die man sowieso schaut.
-Eine SRT-Datei wird importiert, in Lerneinheiten zerlegt und mit Bedeutungen aus JMdict angereichert.
-Danach lässt sich genau das Vokabular einer Episode lernen.
+Japanisch lernen mit den Untertiteln der Serien und Filme, die man sowieso schaut, und mit den Büchern, die man liest.
+Eine Untertiteldatei oder ein Buch (EPUB, MOBI) wird importiert, in Lerneinheiten zerlegt und mit Bedeutungen aus JMdict angereichert.
+Danach lässt sich genau das Vokabular einer Episode oder eines Kapitels lernen.
 
 ## Aufbau
 
@@ -13,11 +13,13 @@ backend/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
     anki/                Export als Anki-Stapel
     backup/              Lernstand sichern und wiederherstellen
+    bookorbit/           Client für BookOrbit
     db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
-    import/              Import von Untertiteln
+    import/              Import von Untertiteln und Büchern
     reminders/           Tägliche Erinnerung an fällige Karten (Web Push)
-    media/               Serien, Filme, Episoden
+    media/               Serien, Filme, Episoden, Bücher
     server/              Fastify-API (und Auslieferung des Frontends)
+    lib/books/           EPUB- und MOBI-Parser, Kapitel, Sätze
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     lists/               Eigene Vokabellisten, Export und Import als Datei
@@ -78,7 +80,7 @@ Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.j
 
 ## Dashboard und Lernfortschritt
 
-Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
+Die Startseite zeigt Serien, Filme und Bücher als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
 
 - Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
 - **Learned** (blau) = von Hand mit „Learned“ markiert (wird dann nicht abgefragt) oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
@@ -211,6 +213,29 @@ Später holt Watchabulary sie direkt über die Jellyfin-API.
 Optionen: `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episode neu importieren), `--no-dictionary` (ohne JMdict).
 Der Import läuft in einer Transaktion: Bricht er ab, bleibt die Datenbank unverändert.
 
+## Bücher importieren
+
+Bücher sind eine eigene Medienart neben Serien und Filmen. Admins importieren sie unter „Server settings“ → „Import“ als Datei oder aus BookOrbit. Titel, Autor, Titelbild und Kapitel kommen aus der Datei.
+
+- Ein Buch lernt man ganz oder kapitelweise, mit „+ Study“ wie bei Serien. Auf der Lernkarte steht an der Stelle des Videos der Satz aus dem Buch, darunter Buch, Kapitel und Satznummer.
+- Unterstützt werden EPUB, KEPUB, MOBI, AZW und AZW3 bis 100 MB. Das Format wird am Inhalt erkannt. Dateien mit Kopierschutz (DRM) lehnt der Import ab.
+- Am besten eignen sich EPUB und AZW3. Alte MOBI-Dateien (MOBI 6) kennen keine Furigana, dort steht die Lesung mitten im Satz (図書館としょかん) und stört die Worterkennung.
+- Kapitel kommen aus dem Inhaltsverzeichnis, sonst aus den Überschriften. Sehr kurze Abschnitte wie ein Titelblatt gehören zum nächsten Kapitel. Sätze ohne japanische Schrift fallen weg.
+- Wird ein Buch noch einmal importiert, fragt die App, ob sie es ersetzen soll. Gelernte Wörter bleiben, ebenso die Auswahl einzelner Kapitel (nach Nummer).
+- Gelöscht werden Bücher unter „Server settings“ → „Subtitles & books“.
+
+In der Datenbank ist ein Buch ein Werk (`media.type` = `book`), ein Kapitel eine Folge (`media_units.type` = `chapter`) und ein Satz eine Untertitelzeile. Zeiten gibt es nicht, in `start_time` und `end_time` steht die Nummer des Satzes.
+
+### BookOrbit
+
+Mit [BookOrbit](https://github.com/bookorbit/bookorbit) lassen sich Bücher direkt aus der eigenen Sammlung übernehmen:
+
+1. In BookOrbit in den eigenen Einstellungen unter „API keys“ einen Schlüssel anlegen. Als Zugriff reicht „Read only“, aber unter „Extra permissions“ muss „Download books“ angehakt sein, auch bei Admins. Das BookOrbit-Konto braucht dafür selbst die Rechte „Create API keys“ und „Download books“.
+2. In Watchabulary unter „Server settings“ → „Connections“ → „Books“ Adresse und Schlüssel eintragen. Der Watchabulary-Server muss BookOrbit selbst erreichen, auch aus dem Container heraus.
+3. Unter „Server settings“ → „Import“ erscheint „Import from BookOrbit“ mit Suche. Hat ein Buch mehrere Dateien, nimmt Watchabulary zuerst EPUB, dann AZW3, dann MOBI.
+
+Schlüssel laufen in BookOrbit ab (Standard: nach 90 Tagen). Danach dort einen neuen anlegen und in Watchabulary eintragen.
+
 ## App starten
 
 ### Mit Docker
@@ -279,7 +304,7 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, BookOrbit, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `BOOKORBIT_URL`, `BOOKORBIT_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.

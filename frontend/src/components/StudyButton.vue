@@ -14,6 +14,8 @@ const props = defineProps<{
   /** Schon durch das hier dabei ("series" oder "season"), lässt sich nur dort abschalten */
   includedBy?: "series" | "season" | null;
   overlay?: boolean;
+  /** Buch oder Kapitel statt Serie und Folge */
+  book?: boolean;
 }>();
 const emit = defineEmits<{ changed: [] }>();
 
@@ -23,8 +25,9 @@ const on = computed(() => props.state === "on");
 const label = computed(() => (on.value ? "✓ Studying" : props.state === "some" ? "+ Study all" : "+ Study"));
 const hint = computed(() => {
   if (failed.value) return failed.value;
-  if (props.includedBy) return `Included because you study the whole ${props.includedBy}`;
+  if (props.includedBy) return `Included because you study the whole ${props.book ? "book" : props.includedBy}`;
   if (on.value) return "Stop studying. Words you have already started stay in your trainer.";
+  if (props.book) return props.target.mediaUnitId === undefined ? "Study all words of this book" : "Study all words of this chapter";
   return props.target.mediaUnitId === undefined
     ? "Study all words, including those from episodes added later"
     : "Study all words of this episode";

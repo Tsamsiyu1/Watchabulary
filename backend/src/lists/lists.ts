@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import {
+  BOOK_UNIT,
   lemmaMeanings,
   lemmas,
   media,
@@ -15,6 +16,7 @@ import { insertLemma, JAPANESE, selectLemmas } from "../import/import-subtitles.
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { GrammarTag } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { sourceLabel } from "../review/review.js";
 import { describeWords, type JlptVocabularyItem } from "../vocabulary/jlpt-vocabulary.js";
 import { stageOf } from "../vocabulary/learnable.js";
 
@@ -277,11 +279,17 @@ export async function addVocabulary(
     items.mediaUnitId === undefined
       ? undefined
       : await db
-          .select({ title: media.title, season: mediaUnits.season, episode: mediaUnits.number })
+          .select({ title: media.title, season: mediaUnits.season, episode: mediaUnits.number, unitType: mediaUnits.type, unitTitle: mediaUnits.title })
           .from(mediaUnits)
           .innerJoin(media, eq(mediaUnits.mediaId, media.id))
           .where(eq(mediaUnits.id, items.mediaUnitId))
           .get();
+  // Kapitel stehen beim Titel, "Episode 3" wäre bei einem Buch falsch
+  const source: WordSource | null = !unit
+    ? null
+    : unit.unitType === BOOK_UNIT
+      ? { title: sourceLabel(unit.title, { ...unit, number: unit.episode }), season: null, episode: null }
+      : { title: unit.title, season: unit.season, episode: unit.episode };
   const rows =
     items.kind === "form"
       ? await db.select({ id: wordForms.id, lemmaId: wordForms.lemmaId }).from(wordForms).where(inArray(wordForms.id, items.ids)).all()
@@ -289,7 +297,7 @@ export async function addVocabulary(
   const lemmaOf = new Map(rows.map((row) => [row.id, row.lemmaId]));
   const words = [...new Set(items.ids.flatMap((id) => lemmaOf.get(id) ?? []))];
   return await db.transaction((tx) =>
-    append(tx, listId, words.map((lemmaId) => ({ lemmaId, reading: null, meanings: null, note: "", source: unit ?? null })), words.length),
+    append(tx, listId, words.map((lemmaId) => ({ lemmaId, reading: null, meanings: null, note: "", source })), words.length),
   );
 }
 
