@@ -465,14 +465,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   /** Sätze mit einem Wort (Grundform) aus allen Medien */
   app.get<{ Params: { id: string } }>("/api/words/:id/places", async (request, reply) => {
     const id = toId(request.params.id);
-    return id ? await listPlaces(db, id) : reply.code(400).send({ error: "Invalid request" });
+    return id ? await listPlaces(db, request.userId, id) : reply.code(400).send({ error: "Invalid request" });
   });
 
-  /** Eine zufällige Videostelle zum Wort, mit `previous` (Untertitelzeile) möglichst eine andere als zuletzt. */
+  /** Eine zufällige Videostelle zum Wort aus dem, was der Nutzer lernt, mit `previous` (Untertitelzeile) möglichst eine andere als zuletzt. */
   app.get<{ Params: { id: string }; Querystring: { previous?: string } }>("/api/words/:id/scene", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid request" });
-    return (await findScene(db, id, toId(request.query.previous ?? "") ?? undefined)) ?? reply.code(404).send({ error: "No video for this word" });
+    const previous = toId(request.query.previous ?? "") ?? undefined;
+    return (await findScene(db, id, { previous, userId: request.userId })) ?? reply.code(404).send({ error: "No video for this word" });
   });
 
   app.get("/api/progress", async (request) => {

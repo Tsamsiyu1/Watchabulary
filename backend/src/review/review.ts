@@ -19,6 +19,7 @@ import {
   type LearningMode,
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
+import { isStudied } from "../study/studied.js";
 import { getNewCardOrder } from "../users/settings.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
@@ -525,8 +526,12 @@ async function describeCard(
 export const sourceLabel = (title: string, season: number | null, number: number | null) =>
   [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
 
-/** Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. */
-export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL } = {}) {
+/**
+ * Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. Mit `userId` haben nur Stellen aus
+ * Folgen ein Video, die der Nutzer lernt. Ohne gilt das nicht (Wörterverwaltung für Admins).
+ */
+export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL; userId?: number } = {}) {
+  const studied = options.userId === undefined ? sql`1 = 1` : isStudied(options.userId);
   const rows = await db
     .select({
       mediaUnitId: subtitles.mediaUnitId,
@@ -541,6 +546,7 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
       title: media.title,
       season: mediaUnits.season,
       number: mediaUnits.number,
+      studied: sql<number>`CASE WHEN ${studied} THEN 1 ELSE 0 END`,
       preferred: options.preferred ? sql<number>`CASE WHEN ${options.preferred} THEN 1 ELSE 0 END` : sql<number>`1`,
     })
     .from(occurrences)
@@ -555,10 +561,12 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
   const seen = new Set<number>();
   return rows
     .filter((row) => !seen.has(row.subtitleId) && seen.add(row.subtitleId))
-    .map(({ title, season, number, preferred, ...row }) => ({
+    .map(({ title, season, number, preferred, studied, ...row }) => ({
       preferred: Number(preferred) === 1,
+      studied: Number(studied) === 1,
       example: {
         ...row,
+        ...(Number(studied) === 1 ? {} : { jellyfinItemId: null, jellyfinMediaSourceId: null }),
         source: sourceLabel(title, season, number),
       } satisfies ReviewExample,
     }));
@@ -579,12 +587,17 @@ export function placeIndex(progressId: number, reps: number, count: number): num
   return index;
 }
 
-/** Alle Stellen zum Wort einer Karte: die gewählten Folgen zuerst, dann frühe Folgen und darin kurze Sätze. */
+/**
+ * Alle Stellen zum Wort einer Karte: die gewählten Folgen zuerst, dann die, die der Nutzer lernt, dann frühe Folgen und
+ * darin kurze Sätze.
+ */
 async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: number, episodes?: SQL) {
   return await findPlaces(db, kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id), {
     preferred: episodes,
+    userId,
     orderBy: [
       ...(episodes ? [sql`CASE WHEN ${episodes} THEN 0 ELSE 1 END`] : []),
+      sql`CASE WHEN ${isStudied(userId)} THEN 0 ELSE 1 END`,
       // Der Satz soll aus der Folge kommen, wegen der das Wort dran ist
       await seriesRank(db, userId, kind),
       episodeRank,
@@ -595,7 +608,7 @@ async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: nu
 
 /**
  * Bis zu drei Beispielsätze, frühe Folgen zuerst und darin kurze Sätze. Der erste davon wechselt mit jeder
- * Wiederholung, bevorzugt innerhalb der gewählten Folgen und unter Stellen mit Video.
+ * Wiederholung, bevorzugt innerhalb der gewählten Folgen, dann derer, die der Nutzer lernt, und unter Stellen mit Video.
  */
 async function findExamples(
   db: Db,
@@ -611,7 +624,7 @@ async function findExamples(
   if (reps > 0 || turn.video) {
     const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
       list.some(test) ? list.filter(test) : list;
-    const choices = narrow(narrow(places, (p) => p.preferred), (p) => p.example.jellyfinItemId !== null);
+    const choices = narrow(narrow(narrow(places, (p) => p.preferred), (p) => p.studied), (p) => p.example.jellyfinItemId !== null);
     const [chosen] = choices.slice(placeIndex(turn.progressId, reps, choices.length));
     if (chosen) places.unshift(...places.splice(places.indexOf(chosen), 1));
   }

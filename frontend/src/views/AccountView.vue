@@ -19,6 +19,7 @@ import {
   type User,
 } from "../auth";
 import PhoneSettings from "../components/PhoneSettings.vue";
+import VideoSettings from "../components/VideoSettings.vue";
 
 const signOut = useSignOut();
 
@@ -145,6 +146,8 @@ async function linkOidc() {
         <button type="submit">Save</button>
       </form>
     </section>
+
+    <VideoSettings v-if="authConfig.jellyfin?.connected" />
 
     <AppearanceSettings />
 

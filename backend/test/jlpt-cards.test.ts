@@ -8,6 +8,7 @@ import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, ratings } from "../src/review/review.js";
 import { jlptCards, type JlptChoice } from "../src/study/jlpt-cards.js";
+import { startStudy } from "../src/study/studies.js";
 import { setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 import { createTestDb } from "./helpers/db.js";
@@ -109,7 +110,7 @@ describe("JLPT-Modus", () => {
     expect(await getNextCard(db, userId, await scope(4))).toBeNull();
   });
 
-  it("zeigt schon beim ersten Mal eine Stelle mit Video", async () => {
+  it("zeigt schon beim ersten Mal eine Stelle mit Video, wenn der Nutzer die Folge lernt", async () => {
     const cat = async () => {
       const cards = await scope(5);
       const { id } = (await db.select().from(learningProgress).where(and(eq(learningProgress.userId, userId), eq(learningProgress.formId, await formId("猫")))).get())!;
@@ -117,6 +118,8 @@ describe("JLPT-Modus", () => {
     };
     expect((await cat())!.examples[0].source).toBe("Eins · S1E1");
     await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, second)).run();
+    expect((await cat())!.examples.every((example) => example.jellyfinItemId === null)).toBe(true);
+    await startStudy(db, userId, { mediaUnitId: second });
     expect((await cat())!.examples[0]).toMatchObject({ source: "Zwei · S1E1", jellyfinItemId: "item" });
 
     // Vorausgeladen wird dieselbe Szene, die danach kommt

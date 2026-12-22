@@ -3,8 +3,8 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { api, type AdminWord, type WordFilter, type WordPage } from "../api/client";
-import { authConfig } from "../auth";
 import { playScene, sceneOf } from "../scene";
+import { canPlay } from "../videos";
 import { refreshDueCounts } from "../settings";
 
 /** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
@@ -158,7 +158,6 @@ const translate = (word: AdminWord) =>
 
 /** Zuletzt gezeigte Stelle je Wort, damit beim nächsten Klick eine andere kommt */
 const shownScene = new Map<number, number>();
-const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 const showScene = (word: AdminWord) =>
   run(async () => {
     const example = await api.wordScene(word.id, shownScene.get(word.id));

@@ -1585,6 +1585,11 @@ button.play {
   transform: translateX(0.9rem);
 }
 
+.videos-off {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+}
+
 .clip {
   width: min(400px, 100%);
   margin: 0 auto 1rem;

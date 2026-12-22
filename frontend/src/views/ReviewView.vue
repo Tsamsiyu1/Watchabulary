@@ -12,6 +12,7 @@ import { showFurigana } from "../furigana";
 import { playback } from "../playback";
 import { currentScene, playScene, sceneOf } from "../scene";
 import { largePlayer, learningMode, refreshDueCounts } from "../settings";
+import { canPlay, videoMode, videosAllowed } from "../videos";
 
 const props = defineProps<{
   episode: number | null;
@@ -174,7 +175,6 @@ function play(example: ReviewExample) {
   if (scene) playScene(scene);
 }
 
-const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
 const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly || playback.value.listening));
 const cardScene = computed(() => sceneOf(card.value?.examples[0]));
@@ -235,7 +235,7 @@ function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "switch" && [" ", "Enter"].includes(event.key)) return;
   if (!card.value || currentScene.value) return;
   // S: Szene zum ersten Beispiel abspielen
-  if ((event.key === "s" || event.key === "S") && card.value.examples[0]?.jellyfinItemId) {
+  if ((event.key === "s" || event.key === "S") && canPlay.value && card.value.examples[0]?.jellyfinItemId) {
     if (inline.value) clip.value?.play();
     else play(card.value.examples[0]);
     return;
@@ -327,6 +327,10 @@ watch(
     </div>
 
     <PlaybackSwitches :scenes="canPlay" />
+    <p v-if="authConfig.jellyfin?.connected && !videosAllowed" class="muted videos-off">
+      Videos are off{{ videoMode === "never" ? " on this device" : " on mobile data" }}.
+      <RouterLink :to="{ name: 'account' }" class="text-link">Change</RouterLink>
+    </p>
 
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading" class="muted">Loading …</p>
@@ -389,7 +393,7 @@ watch(
         >
           {{ card.examples[0].source }} · {{ formatTime(card.examples[0].startTime) }}
         </RouterLink>
-        <button v-if="!inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
+        <button v-if="canPlay && !inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
           ▶ Watch scene <kbd>S</kbd>
         </button>
         <!-- Sonst steht der Knopf unter dem Video -->
@@ -426,7 +430,7 @@ watch(
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
               {{ example.source }} · {{ formatTime(example.startTime) }}
             </RouterLink>
-            <button v-if="example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
+            <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
           </li>
         </ul>
       </div>

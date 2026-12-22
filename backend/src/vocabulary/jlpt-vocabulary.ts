@@ -4,13 +4,14 @@ import type { Db } from "../db/index.js";
 import { learningProgress, lemmas, mediaUnits, occurrences, subtitles, wordForms, type LearningMode } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { better } from "../study/jlpt-cards.js";
+import { isStudied } from "../study/studied.js";
 import { addMeanings, type EpisodeVocabularyItem } from "./episode-vocabulary.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { stageOf, type Stage } from "./learnable.js";
 
 export type JlptVocabularyItem = Omit<EpisodeVocabularyItem, "firstStartTime" | "firstSubtitleId"> & {
   lemmaId: number;
-  /** Mindestens eine Stelle lässt sich als Video abspielen */
+  /** Mindestens eine Stelle lässt sich als Video abspielen, aus einer Folge, die der Nutzer lernt */
   hasScene: boolean;
 };
 
@@ -44,7 +45,7 @@ export async function describeWords(db: Db, userId: number, mode: LearningMode, 
       pos: lemmas.pos,
       count: sql<number>`count(${occurrences.id})`.mapWith(Number),
       isBase: sql<number>`CASE WHEN ${wordForms.surface} = ${lemmas.baseForm} THEN 1 ELSE 0 END`,
-      hasVideo: sql<number>`max(CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL THEN 1 ELSE 0 END)`,
+      hasVideo: sql<number>`max(CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL AND ${isStudied(userId)} THEN 1 ELSE 0 END)`,
     })
     .from(lemmas)
     .innerJoin(wordForms, eq(wordForms.lemmaId, lemmas.id))
