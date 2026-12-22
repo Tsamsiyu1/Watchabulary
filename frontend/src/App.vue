@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 
-import { currentUser, logout } from "./auth";
+import { currentUser } from "./auth";
+import BottomNav from "./components/BottomNav.vue";
 import ModeToggle from "./components/ModeToggle.vue";
 import { showBadge } from "./install";
-import { loadReminder, turnOffReminder } from "./reminder";
+import { loadReminder } from "./reminder";
 import { currentScene } from "./scene";
 import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
+import { useSignOut } from "./sign-out";
 
-const router = useRouter();
+const route = useRoute();
+const signOut = useSignOut();
 // Der Player (mit hls.js) wird erst geladen, wenn jemand eine Szene ansieht
 const ScenePlayer = defineAsyncComponent(() => import("./components/ScenePlayer.vue"));
 
@@ -27,18 +30,10 @@ watch(
 const dueTotal = computed(() => (dueCounts.value ? dueCounts.value.new + dueCounts.value.learning + dueCounts.value.review : 0));
 
 watch(dueTotal, showBadge);
-
-async function signOut() {
-  // Auf einem abgemeldeten Gerät soll niemand mehr erinnert werden. Klappt das nicht, geht das Abmelden vor.
-  await turnOffReminder().catch(() => {});
-  await logout();
-  showBadge(0);
-  router.push({ name: "login" });
-}
 </script>
 
 <template>
-  <header class="topbar">
+  <header :class="['topbar', { 'signed-in': currentUser }]">
     <RouterLink to="/" class="brand">
       <span class="brand-mark">見</span>
       Watchabulary
@@ -66,5 +61,7 @@ async function signOut() {
   <main class="container">
     <RouterView />
   </main>
+  <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
+  <BottomNav v-if="currentUser && route.name !== 'review'" :due="dueTotal" />
   <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>
