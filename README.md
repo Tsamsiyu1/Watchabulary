@@ -85,7 +85,7 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 
 Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
 
-- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort mit „Known“ oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
+- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort, das man von Hand mit „Learned“ markiert hat, oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
 - Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
 - Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
 - „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
