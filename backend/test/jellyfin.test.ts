@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
@@ -24,8 +25,7 @@ beforeAll(async () => {
 afterAll(() => tokenizer.close());
 
 beforeEach(async () => {
-  db = createDb(":memory:");
-  runMigrations(db);
+  db = await createTestDb();
   fake = createFakeJellyfin();
   app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client });
   cookie = cookieOf(

@@ -3,7 +3,8 @@ import type { FastifyInstance } from "fastify";
 
 import { createTmdbClient, type TmdbClient } from "../src/artwork/tmdb.js";
 import { refreshTmdbArtwork } from "../src/artwork/artwork.js";
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -40,13 +41,12 @@ beforeAll(async () => {
   tokenizer = await Tokenizer.create();
 });
 afterAll(() => tokenizer.close());
-beforeEach(() => {
-  db = createDb(":memory:");
-  runMigrations(db);
+beforeEach(async () => {
+  db = await createTestDb();
 });
 
-const add = (title: string, number: number | null) =>
-  importSubtitles(db, tokenizer, null, {
+const add = async (title: string, number: number | null) =>
+  await importSubtitles(db, tokenizer, null, {
     content: srt,
     media: { title, type: number === null ? "movie" : "anime" },
     unit: { type: number === null ? "movie" : "episode", season: number === null ? null : 1, number },
@@ -58,7 +58,7 @@ describe("TMDB-Bilder", () => {
     await add("Detektiv Conan", 2);
     expect(await refreshTmdbArtwork(db, fakeTmdb, mediaId)).toBe(true);
 
-    const entry = getMedia(db, mediaId)!;
+    const entry = (await getMedia(db, mediaId))!;
     expect(entry).toMatchObject({ tmdbType: "tv", tmdbId: 30983 });
     expect(entry.artwork.posterUrl).toBe("https://image.tmdb.org/t/p/w342/conan.jpg");
     expect(entry.units[0].artwork).toEqual({
@@ -71,10 +71,10 @@ describe("TMDB-Bilder", () => {
   it("erkennt Filme und lässt sich mit einer TMDB-ID korrigieren", async () => {
     const { mediaId } = await add("Totoro", null);
     await refreshTmdbArtwork(db, fakeTmdb, mediaId);
-    expect(getMedia(db, mediaId)).toMatchObject({ tmdbType: "movie", tmdbId: 8392 });
+    expect(await getMedia(db, mediaId)).toMatchObject({ tmdbType: "movie", tmdbId: 8392 });
 
     await refreshTmdbArtwork(db, fakeTmdb, mediaId, { tmdbId: 1, type: "movie" });
-    expect(getMedia(db, mediaId)!.artwork.posterUrl).toContain("/richtig.jpg");
+    expect((await getMedia(db, mediaId))!.artwork.posterUrl).toContain("/richtig.jpg");
     expect(await refreshTmdbArtwork(db, fakeTmdb, (await add("Unbekannt", 1)).mediaId)).toBe(false);
   });
 
@@ -118,7 +118,7 @@ describe("Jellyfin-Bilder", () => {
       seasonPosterUrl: `/api/jellyfin/items/${"e".repeat(32)}/image`,
     });
     expect(entry.progress.total).toBeGreaterThan(0);
-    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true, dictionary: "ready" });
+    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true, dictionary: "ready", translation: false });
     await app.close();
   });
 });

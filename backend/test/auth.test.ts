@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { accounts, learningProgress, lemmas, users } from "../src/db/schema.js";
 import { createJellyfinClient, type JellyfinClient } from "../src/jellyfin/client.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -16,8 +17,7 @@ let app: FastifyInstance;
 const fakeJellyfin = createFakeJellyfin().client;
 
 async function setup(options: { jellyfin?: JellyfinClient | null; allowRegistration?: boolean } = {}) {
-  db = createDb(":memory:");
-  runMigrations(db);
+  db = await createTestDb();
   const auth = testAuth({ db, jellyfin: fakeJellyfin, ...options });
   app = await buildApp({ db, tokenizer, dictionary: null, auth });
 }
@@ -35,7 +35,7 @@ beforeAll(async () => {
   tokenizer = await Tokenizer.create();
 });
 afterAll(() => tokenizer.close());
-beforeEach(() => setup());
+beforeEach(async () => await setup());
 
 describe("Lokale Konten", () => {
   it("sperrt die API ohne Anmeldung", async () => {
@@ -65,7 +65,7 @@ describe("Lokale Konten", () => {
 
   it("speichert das Passwort gehasht", async () => {
     await signUp("marcel", "geheim123");
-    const [account] = db.select().from(accounts).all();
+    const [account] = await db.select().from(accounts).all();
     expect(account.providerId).toBe("credential");
     expect(account.password).not.toContain("geheim123");
   });
@@ -89,14 +89,14 @@ describe("Lokale Konten", () => {
   });
 
   it("übernimmt beim ersten Konto den alten Standardnutzer samt Lernstand", async () => {
-    const [legacy] = db.insert(users).values({ username: "default", learningMode: "lemma" }).returning().all();
-    const [lemma] = db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
-    db.insert(learningProgress).values({ userId: legacy.id, lemmaId: lemma.id, status: "known" }).run();
+    const [legacy] = await db.insert(users).values({ username: "default", learningMode: "lemma" }).returning().all();
+    const [lemma] = await db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
+    await db.insert(learningProgress).values({ userId: legacy.id, lemmaId: lemma.id, status: "known" }).run();
 
     const response = await signUp("marcel", "geheim123");
     const userId = Number(response.json().user.id);
-    expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
-    expect(db.select().from(learningProgress).all()).toMatchObject([{ userId, status: "known" }]);
+    expect((await db.select().from(users).all()).map((u) => u.username)).toEqual(["marcel"]);
+    expect(await db.select().from(learningProgress).all()).toMatchObject([{ userId, status: "known" }]);
     expect((await get("/api/settings", cookieOf(response))).json()).toMatchObject({ learningMode: "lemma" });
   });
 
@@ -114,7 +114,7 @@ describe("Lokale Konten", () => {
 
   it("vergibt bei gleichzeitiger Einrichtung nur einen Administrator", async () => {
     await Promise.all(["marcel", "anna", "ben"].map((name) => signUp(name, "geheim123")));
-    expect(db.select().from(users).all().filter((u) => u.isAdmin)).toHaveLength(1);
+    expect((await db.select().from(users).all()).filter((u) => u.isAdmin)).toHaveLength(1);
   });
 
   it("lässt niemanden sich selbst zum Administrator machen", async () => {
@@ -122,7 +122,7 @@ describe("Lokale Konten", () => {
     await post("/api/auth/sign-up/email", { username: "anna", password: "geheim123", isAdmin: true });
     const cookie = cookieOf(await signUp("ben", "geheim123"));
     await post("/api/auth/update-user", { isAdmin: true }, cookie);
-    expect(db.select().from(users).all().filter((u) => u.isAdmin).map((u) => u.username)).toEqual(["marcel"]);
+    expect((await db.select().from(users).all()).filter((u) => u.isAdmin).map((u) => u.username)).toEqual(["marcel"]);
   });
 
   it("lässt sich die Registrierung abschalten, nur das Admin-Konto geht noch", async () => {
@@ -155,7 +155,7 @@ describe("Jellyfin (optional)", () => {
 
     const second = await jellyfinLogin();
     expect(second.json().user.id).toBe(first.json().user.id);
-    expect(db.select().from(users).all()).toHaveLength(1);
+    expect(await db.select().from(users).all()).toHaveLength(1);
 
     expect((await jellyfinLogin("falsch")).statusCode).toBe(401);
   });
@@ -166,7 +166,7 @@ describe("Jellyfin (optional)", () => {
     const linked = await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" }, cookie);
     expect(linked.statusCode).toBe(200);
     expect(await providers(cookie)).toEqual(["credential", "jellyfin"]);
-    expect(db.select().from(accounts).all().find((a) => a.providerId === "jellyfin")?.accessToken).toBe("token-anna");
+    expect((await db.select().from(accounts).all()).find((a) => a.providerId === "jellyfin")?.accessToken).toBe("token-anna");
 
     // Jellyfin-Login landet jetzt im verknüpften Konto
     expect((await jellyfinLogin()).json().user.username).toBe("marcel");

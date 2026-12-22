@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
-import { lemmaIsLearnable } from "./learnable.js";
+import { cardStateOf, lemmaIsLearnable } from "./learnable.js";
 
 /**
  * Lernfortschritt einer Episode, eines Films oder einer ganzen Serie.
@@ -28,6 +28,14 @@ export interface VocabularyProgress {
   /** Anteil gelernter Vokabeln in Prozent (ohne ignorierte), gerundet */
   percent: number;
 }
+
+/** Zählt die Einträge aus learning_progress (als lp) je Lernstand. */
+const state = cardStateOf(sql`lp.card`);
+const statusCounts = sql`
+      count(*) FILTER (WHERE lp.status = 'known') AS known,
+      count(*) FILTER (WHERE lp.status = 'learning' AND ${state} = 2) AS mastered,
+      count(*) FILTER (WHERE lp.status = 'learning' AND coalesce(${state}, 0) <> 2) AS learning,
+      count(*) FILTER (WHERE lp.status = 'ignored') AS ignored`;
 
 interface Row {
   key: number;
@@ -63,14 +71,14 @@ export const NO_SEASON = -1;
  * nach den Staffeln einer Serie ("season", `only` ist dann die Serie).
  * Bei "media" zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt.
  */
-export function getProgress(
+export async function getProgress(
   db: Db,
   userId: number,
   mode: LearningMode,
   groupBy: "unit" | "media" | "season",
   /** Nur diese Episode bzw. Serie berechnen */
   only?: number,
-): Map<number, VocabularyProgress> {
+): Promise<Map<number, VocabularyProgress>> {
   const target = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const progressColumn = mode === "form" ? sql`lp.form_id` : sql`lp.lemma_id`;
   const keys = { unit: sql`s.media_unit_id`, media: sql`mu.media_id`, season: sql`coalesce(mu.season, ${NO_SEASON})` };
@@ -81,7 +89,7 @@ export function getProgress(
     sql`, `,
   );
 
-  const rows = db.all<Row>(sql`
+  const rows = await db.rows<Row>(sql`
     WITH items AS (
       SELECT DISTINCT ${key} AS key, ${target} AS target
       FROM occurrences o
@@ -95,10 +103,7 @@ export function getProgress(
     SELECT
       items.key AS key,
       count(*) AS total,
-      coalesce(sum(lp.status = 'known'), 0) AS known,
-      coalesce(sum(lp.status = 'learning' AND json_extract(lp.card, '$.state') = 2), 0) AS mastered,
-      coalesce(sum(lp.status = 'learning' AND coalesce(json_extract(lp.card, '$.state'), 0) <> 2), 0) AS learning,
-      coalesce(sum(lp.status = 'ignored'), 0) AS ignored
+      ${statusCounts}
     FROM items
     LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND ${progressColumn} = items.target
     GROUP BY items.key
@@ -108,14 +113,14 @@ export function getProgress(
 }
 
 /** Fortschritt über alles, was importiert ist (jede Vokabel einmal). */
-export function getOverallProgress(db: Db, userId: number, mode: LearningMode): VocabularyProgress {
+export async function getOverallProgress(db: Db, userId: number, mode: LearningMode): Promise<VocabularyProgress> {
   const target = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const progressColumn = mode === "form" ? sql`lp.form_id` : sql`lp.lemma_id`;
   const functionWords = sql.join(
     FUNCTION_WORD_POS.map((pos) => sql`${pos}`),
     sql`, `,
   );
-  const row = db.get<Omit<Row, "key">>(sql`
+  const [row] = await db.rows<Omit<Row, "key">>(sql`
     WITH items AS (
       SELECT DISTINCT ${target} AS target
       FROM occurrences o
@@ -125,10 +130,7 @@ export function getOverallProgress(db: Db, userId: number, mode: LearningMode): 
     )
     SELECT
       count(*) AS total,
-      coalesce(sum(lp.status = 'known'), 0) AS known,
-      coalesce(sum(lp.status = 'learning' AND json_extract(lp.card, '$.state') = 2), 0) AS mastered,
-      coalesce(sum(lp.status = 'learning' AND coalesce(json_extract(lp.card, '$.state'), 0) <> 2), 0) AS learning,
-      coalesce(sum(lp.status = 'ignored'), 0) AS ignored
+      ${statusCounts}
     FROM items
     LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND ${progressColumn} = items.target
   `);

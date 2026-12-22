@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { learningModes, users, type LearningMode } from "../db/schema.js";
 
-export function getLearningMode(db: Db, userId: number): LearningMode {
-  const row = db
+export async function getLearningMode(db: Db, userId: number): Promise<LearningMode> {
+  const row = await db
     .select({ learningMode: users.learningMode })
     .from(users)
     .where(eq(users.id, userId))
@@ -14,23 +14,23 @@ export function getLearningMode(db: Db, userId: number): LearningMode {
   return row.learningMode;
 }
 
-export function setLearningMode(db: Db, userId: number, mode: LearningMode) {
+export async function setLearningMode(db: Db, userId: number, mode: LearningMode) {
   if (!learningModes.includes(mode)) {
     throw new Error(`Unknown learning mode: ${mode}`);
   }
 
-  db.update(users).set({ learningMode: mode }).where(eq(users.id, userId)).run();
+  await db.update(users).set({ learningMode: mode }).where(eq(users.id, userId)).run();
 }
 
 export const MAX_NEW_CARDS_PER_DAY = 500;
 
-export function getNewCardsPerDay(db: Db, userId: number): number {
-  return db.select({ value: users.newCardsPerDay }).from(users).where(eq(users.id, userId)).get()?.value ?? 20;
+export async function getNewCardsPerDay(db: Db, userId: number): Promise<number> {
+  return (await db.select({ value: users.newCardsPerDay }).from(users).where(eq(users.id, userId)).get())?.value ?? 20;
 }
 
-export function setNewCardsPerDay(db: Db, userId: number, value: number) {
+export async function setNewCardsPerDay(db: Db, userId: number, value: number) {
   if (!Number.isInteger(value) || value < 0 || value > MAX_NEW_CARDS_PER_DAY) {
     throw new Error(`New cards per day: 0 to ${MAX_NEW_CARDS_PER_DAY}`);
   }
-  db.update(users).set({ newCardsPerDay: value }).where(eq(users.id, userId)).run();
+  await db.update(users).set({ newCardsPerDay: value }).where(eq(users.id, userId)).run();
 }

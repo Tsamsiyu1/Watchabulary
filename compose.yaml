@@ -1,0 +1,27 @@
+# Watchabulary mit SQLite: docker compose up -d
+# Mit Postgres: siehe compose.postgres.yaml
+services:
+  watchabulary:
+    build: .
+    image: watchabulary
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${WATCHABULARY_PORT:-3000}:3000"
+    volumes:
+      - data:/data
+    env_file:
+      # Optional, Vorlage: .env.example
+      - path: .env
+        required: false
+    environment:
+      PORT: 3000
+      # Aus .env oder aus den Variablen eines Portainer-Stacks, leer = Standard
+      DATABASE_URL: ${DATABASE_URL:-}
+      BASE_URL: ${BASE_URL:-}
+      SECURE_COOKIES: ${SECURE_COOKIES:-}
+      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+
+volumes:
+  # Datenbank (SQLite), Wörterbuch und das Geheimnis für die Anmeldung
+  data:

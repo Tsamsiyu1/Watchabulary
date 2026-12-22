@@ -29,10 +29,17 @@ export const router = createRouter({
     },
     { path: "/account", name: "account", component: AccountView },
     {
-      path: "/settings/:section(import|subtitles|words|dictionary|users|registration|jellyfin|jimaku|opensubtitles|tmdb)",
+      path: "/settings/:section(import|subtitles|words|dictionary|users|registration)",
       name: "settings",
       component: ServerSettingsView,
       props: true,
+      meta: { admin: true },
+    },
+    {
+      path: "/settings/connections/:tab(media|subtitles|translation)?",
+      name: "connections",
+      component: ServerSettingsView,
+      props: ({ params }) => ({ section: "connections", tab: params.tab || "media" }),
       meta: { admin: true },
     },
     { path: "/settings/:rest(.*)?", redirect: "/settings/import" },

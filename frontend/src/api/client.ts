@@ -152,6 +152,7 @@ export interface ServerSettings {
   openSubtitlesConfigured: boolean;
   openSubtitlesUsername: string | null;
   openSubtitlesPasswordSet: boolean;
+  deeplConfigured: boolean;
   locked: string[];
 }
 
@@ -276,6 +277,12 @@ export interface SubtitleSearchResult {
   configured: boolean;
 }
 
+export interface LineTranslation {
+  sentence: string;
+  /** Das Wort, wie es in diesem Satz gemeint ist */
+  word: string;
+}
+
 /** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
 export interface SceneRequest {
   itemId: string;
@@ -337,8 +344,13 @@ export const api = {
       jimakuApiKey?: string | null;
       openSubtitlesApiKey?: string | null;
       openSubtitlesPassword?: string | null;
+      deeplApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
+  deeplUsage: () => request<{ used: number; limit: number }>("/api/admin/deepl/usage"),
+  /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
+  translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>
+    request<LineTranslation>(`/api/subtitles/${example.subtitleId}/translation?start=${example.positionStart}&end=${example.positionEnd}`),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
   createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
     request<{ id: number }>("/api/admin/users", json("POST", user)),
@@ -353,6 +365,8 @@ export const api = {
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
   lookupWord: (word: string, pos: string) =>
     request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ word, pos })}`),
+  /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */
+  translateWord: (id: number) => request<{ meaning: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
   installDictionary: () => request<DictionaryStatus>("/api/admin/dictionary/install", { method: "POST" }),
   deleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: "DELETE" }),
@@ -380,7 +394,7 @@ export const api = {
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
-  features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing" }>("/api/features"),
+  features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing"; translation: boolean }>("/api/features"),
   refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
     request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
   overallProgress: () => request<VocabularyProgress & { mode: LearningMode }>("/api/progress"),

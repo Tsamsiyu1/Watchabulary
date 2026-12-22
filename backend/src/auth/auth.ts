@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { username } from "better-auth/plugins";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { accounts, learningProgress, sessions, users, verifications } from "../db/schema.js";
@@ -75,13 +75,13 @@ export function createAuth(options: AuthOptions) {
     telemetry: { enabled: false },
     plugins: [
       username({ minUsernameLength: 3, maxUsernameLength: 32 }),
-      watchabulary({ jellyfin, allowRegistration, setupRequired: () => !hasAdmin(db) }),
+      watchabulary({ jellyfin, allowRegistration, setupRequired: async () => !(await hasAdmin(db)) }),
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-up/email") return;
         // Das Admin-Konto lässt sich auch bei abgeschalteter Registrierung anlegen
-        if (!allowRegistration() && hasAdmin(db)) {
+        if (!allowRegistration() && (await hasAdmin(db))) {
           throw new APIError("BAD_REQUEST", {
             code: "EMAIL_PASSWORD_SIGN_UP_DISABLED",
             message: "Registration is disabled",
@@ -100,8 +100,8 @@ export function createAuth(options: AuthOptions) {
       user: {
         create: {
           after: async (user) => {
-            takeOverLegacyUser(db, Number(user.id));
-            if (promoteFirstUser(db, Number(user.id))) options.onSetup?.();
+            await takeOverLegacyUser(db, Number(user.id));
+            if (await promoteFirstUser(db, Number(user.id))) options.onSetup?.();
           },
         },
       },
@@ -112,36 +112,35 @@ export function createAuth(options: AuthOptions) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /** Ohne Administrator ist die App noch nicht eingerichtet. */
-export function hasAdmin(db: Db): boolean {
-  return db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).get() !== undefined;
+export async function hasAdmin(db: Db): Promise<boolean> {
+  return (await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).get()) !== undefined;
 }
 
-/** Macht das Konto zum Administrator, wenn es noch keinen gibt (ein Statement, also auch bei parallelen Anfragen nur einer). */
-export function promoteFirstUser(db: Db, userId: number): boolean {
-  const { changes } = db
-    .update(users)
-    .set({ isAdmin: true })
-    .where(and(eq(users.id, userId), sql`NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)`))
-    .run();
-  return changes > 0;
+/** Macht das Konto zum Administrator, wenn es noch keinen gibt (in einer Transaktion, also auch bei parallelen Anfragen nur einer). */
+export async function promoteFirstUser(db: Db, userId: number): Promise<boolean> {
+  return await db.transaction(async (tx) => {
+    if (await hasAdmin(tx)) return false;
+    await tx.update(users).set({ isAdmin: true }).where(eq(users.id, userId)).run();
+    return true;
+  });
 }
 
 /**
  * Das erste echte Konto übernimmt den Lernstand und Lernmodus des alten
  * Standardnutzers (ohne Anmeldeweg) und löscht ihn danach.
  */
-export function takeOverLegacyUser(db: Db, userId: number) {
-  const legacy = db
+export async function takeOverLegacyUser(db: Db, userId: number) {
+  const legacy = await db
     .select({ id: users.id, learningMode: users.learningMode })
     .from(users)
     .where(and(eq(users.username, LEGACY_DEFAULT_USERNAME), ne(users.id, userId)))
     .get();
   if (!legacy) return;
-  if (db.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, legacy.id)).get()) return;
+  if (await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, legacy.id)).get()) return;
 
-  db.transaction((tx) => {
-    tx.update(learningProgress).set({ userId }).where(eq(learningProgress.userId, legacy.id)).run();
-    tx.update(users).set({ learningMode: legacy.learningMode }).where(eq(users.id, userId)).run();
-    tx.delete(users).where(eq(users.id, legacy.id)).run();
+  await db.transaction(async (tx) => {
+    await tx.update(learningProgress).set({ userId }).where(eq(learningProgress.userId, legacy.id)).run();
+    await tx.update(users).set({ learningMode: legacy.learningMode }).where(eq(users.id, userId)).run();
+    await tx.delete(users).where(eq(users.id, legacy.id)).run();
   });
 }

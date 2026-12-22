@@ -36,6 +36,10 @@ const error = ref<string | null>(null);
 const editing = ref<number | null>(null);
 const form = reactive({ reading: "", meanings: "", lookup: "" });
 const lookupError = ref<string | null>(null);
+/** Ist DeepL eingerichtet? */
+const canTranslate = ref(false);
+/** Wort, das DeepL gerade übersetzt */
+const translating = ref<number | null>(null);
 
 const number = (value: number) => value.toLocaleString("en-US");
 const words = computed(() => page.value?.words ?? []);
@@ -137,6 +141,19 @@ async function lookup(word: AdminWord) {
   }
 }
 
+/** Öffnet das Formular mit der Übersetzung. Gespeichert wird sie erst, wenn der Admin sie bestätigt. */
+const translate = (word: AdminWord) =>
+  run(async () => {
+    translating.value = word.id;
+    try {
+      const { meaning } = await api.translateWord(word.id);
+      if (editing.value !== word.id) edit(word);
+      form.meanings = meaning;
+    } finally {
+      translating.value = null;
+    }
+  });
+
 const save = (word: AdminWord) =>
   run(async () => {
     const meanings = [...new Set(form.meanings.split("\n").map((m) => m.trim()).filter(Boolean))];
@@ -158,6 +175,9 @@ const parts = ({ text, positionStart, positionEnd }: NonNullable<AdminWord["exam
 ];
 
 onMounted(() => run(() => load()));
+onMounted(async () => {
+  canTranslate.value = (await api.features().catch(() => null))?.translation ?? false;
+});
 </script>
 
 <template>
@@ -175,7 +195,13 @@ onMounted(() => run(() => load()));
         {{ entry.label }}<template v-if="page"> ({{ number(page.counts[entry.id]) }})</template>
       </button>
     </div>
-    <p class="muted">{{ hints[filter] }}</p>
+    <p class="muted">
+      {{ hints[filter] }}
+      <template v-if="filter === 'attention' && !canTranslate">
+        To get suggestions, set up
+        <RouterLink :to="{ name: 'connections', params: { tab: 'translation' } }">DeepL</RouterLink>.
+      </template>
+    </p>
 
     <div class="word-bar">
       <input v-model="search" type="search" placeholder="Search (word, reading, meaning)" aria-label="Search words" />
@@ -210,6 +236,9 @@ onMounted(() => run(() => load()));
             </p>
           </div>
           <div class="user-actions">
+            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate with DeepL" @click="translate(word)">
+              {{ translating === word.id ? "Translating …" : "Translate" }}
+            </button>
             <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">
               {{ editing === word.id ? "Cancel" : "Edit" }}
             </button>

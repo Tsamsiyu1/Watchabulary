@@ -56,14 +56,14 @@ export interface EpisodeVocabularyOptions {
  * pro Form oder pro Grundform zusammengefasst, sortiert nach
  * erstem Auftreten.
  */
-export function getEpisodeVocabulary(
+export async function getEpisodeVocabulary(
   db: Db,
   mediaUnitId: number,
   options: EpisodeVocabularyOptions,
-): EpisodeVocabularyItem[] {
+): Promise<EpisodeVocabularyItem[]> {
   const { mode, userId, language = "eng", includeFunctionWords = false } = options;
 
-  const rows = db
+  const rows = await db
     .select({
       formId: wordForms.id,
       surface: wordForms.surface,
@@ -127,7 +127,7 @@ export function getEpisodeVocabulary(
   // Bedeutungen der Grundformen laden
   const lemmaIds = [...new Set([...items.values()].map((i) => i.lemmaId))];
   const meanings = new Map<number, { language: string; meaning: string }[]>();
-  for (const row of db
+  for (const row of await db
     .select({ lemmaId: lemmaMeanings.lemmaId, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
     .from(lemmaMeanings)
     .where(inArray(lemmaMeanings.lemmaId, lemmaIds))
@@ -151,13 +151,13 @@ export function getEpisodeVocabulary(
     }
   }
 
-  const jlpt = jlptLevelsFor(db, lemmaIds);
+  const jlpt = await jlptLevelsFor(db, lemmaIds);
   for (const item of items.values()) item.jlpt = jlpt.get(item.lemmaId) ?? null;
 
   // Lernstand im passenden Modus
   if (userId !== undefined) {
     const column = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
-    const progress = db
+    const progress = await db
       .select({ targetId: column, status: learningProgress.status })
       .from(learningProgress)
       .where(and(eq(learningProgress.userId, userId), inArray(column, [...items.keys()])))
@@ -172,9 +172,9 @@ export function getEpisodeVocabulary(
 }
 
 /** Anzahl der Vokabeln einer Episode im jeweiligen Modus. */
-export function countEpisodeVocabulary(db: Db, mediaUnitId: number, mode: LearningMode): number {
+export async function countEpisodeVocabulary(db: Db, mediaUnitId: number, mode: LearningMode): Promise<number> {
   const column = mode === "form" ? wordForms.id : lemmas.id;
-  const row = db
+  const row = await db
     .select({ count: sql<number>`count(distinct ${column})` })
     .from(occurrences)
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))

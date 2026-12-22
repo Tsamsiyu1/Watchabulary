@@ -23,12 +23,12 @@ export async function refreshWords(
   dictionary: Dictionary,
   onProgress: (percent: number) => void = () => {},
 ): Promise<number> {
-  const done = db.select().from(serverSettings).where(eq(serverSettings.key, KEY)).get()?.value;
+  const done = (await db.select().from(serverSettings).where(eq(serverSettings.key, KEY)).get())?.value;
   if (typeof done === "number" && done >= WORD_DATA_VERSION) return 0;
 
   // 1. Untertitel neu analysieren und den gespeicherten Vorkommen zuordnen
   const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string }[]>();
-  for (const row of db
+  for (const row of await db
     .select({
       subtitleId: occurrences.subtitleId,
       formId: wordForms.id,
@@ -47,7 +47,7 @@ export async function refreshWords(
   const grammar = new Map<number, string[]>();
   const spellings = new Map<number, Map<string, number>>();
   const readings = new Map<number, string | null>();
-  const lines = db.select({ id: subtitles.id, text: subtitles.text }).from(subtitles).orderBy(asc(subtitles.id)).all();
+  const lines = await db.select({ id: subtitles.id, text: subtitles.text }).from(subtitles).orderBy(asc(subtitles.id)).all();
   for (const [index, line] of lines.entries()) {
     if (index % 100 === 0) {
       onProgress(Math.floor((index / lines.length) * 50));
@@ -67,9 +67,9 @@ export async function refreshWords(
   }
 
   // 2. Einträge neu wählen, außer jemand hat die Bedeutung von Hand geändert
-  const words = db.select().from(lemmas).all();
+  const words = await db.select().from(lemmas).all();
   const meanings = new Map<number, string[]>();
-  for (const row of db.select().from(lemmaMeanings).orderBy(asc(lemmaMeanings.position)).all()) {
+  for (const row of await db.select().from(lemmaMeanings).orderBy(asc(lemmaMeanings.position)).all()) {
     meanings.set(row.lemmaId, [...(meanings.get(row.lemmaId) ?? []), row.meaning]);
   }
   const texts = (entry: DictionaryEntry | null | undefined) => JSON.stringify(entry?.meanings.map((m) => m.text) ?? []);
@@ -89,28 +89,26 @@ export async function refreshWords(
   }
 
   // 3. In einem Schritt schreiben
-  db.transaction((tx) => {
-    for (const [id, tags] of grammar) tx.update(wordForms).set({ grammar: tags }).where(eq(wordForms.id, id)).run();
+  await db.transaction(async (tx) => {
+    for (const [id, tags] of grammar) await tx.update(wordForms).set({ grammar: tags }).where(eq(wordForms.id, id)).run();
     for (const word of words) {
       const dictionaryForm = spellingOf(word.id);
       const entry = replaced.get(word.id);
       // 待てる hatte bisher die Lesung von 待つ
       const reading = word.reading && readings.get(word.id) && dictionaryForm && isPotentialOf(word.baseForm, dictionaryForm) ? readings.get(word.id)! : word.reading;
-      tx.update(lemmas)
+      await tx.update(lemmas)
         .set({ dictionaryForm, reading, ...(entry ? { jmdictId: entry.jmdictId } : {}) })
         .where(eq(lemmas.id, word.id))
         .run();
       if (!entry) continue;
-      tx.delete(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, word.id)).run();
-      tx.insert(lemmaMeanings)
+      await tx.delete(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, word.id)).run();
+      await tx.insert(lemmaMeanings)
         .values(entry.meanings.map((m, position) => ({ lemmaId: word.id, language: m.language, meaning: m.text, position })))
         .onConflictDoNothing()
         .run();
     }
-    tx.insert(serverSettings)
-      .values({ key: KEY, value: WORD_DATA_VERSION })
-      .onConflictDoUpdate({ target: serverSettings.key, set: { value: WORD_DATA_VERSION } })
-      .run();
+    await tx.delete(serverSettings).where(eq(serverSettings.key, KEY)).run();
+    await tx.insert(serverSettings).values({ key: KEY, value: WORD_DATA_VERSION }).run();
   });
   return replaced.size;
 }

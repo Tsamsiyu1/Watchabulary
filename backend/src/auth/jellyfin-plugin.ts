@@ -28,7 +28,7 @@ export function watchabulary(options: {
   jellyfin: () => JellyfinClient | null;
   allowRegistration: () => boolean;
   /** Fehlt noch das Admin-Konto? */
-  setupRequired: () => boolean;
+  setupRequired: () => Promise<boolean>;
 }): BetterAuthPlugin {
   const { allowRegistration, setupRequired } = options;
 
@@ -51,7 +51,7 @@ export function watchabulary(options: {
       appConfig: createAuthEndpoint("/app-config", { method: "GET" }, async (ctx) => {
         const jellyfin = options.jellyfin();
         return ctx.json({
-          setupRequired: setupRequired(),
+          setupRequired: await setupRequired(),
           registration: allowRegistration(),
           jellyfin: jellyfin ? { url: jellyfin.url } : null,
         });

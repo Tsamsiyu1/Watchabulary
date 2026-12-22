@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { createDictionaryService, type DictionaryService } from "../src/dictionary/service.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -83,7 +84,7 @@ const create = () =>
     languages: ["eng"],
     fetch: fakeFetch,
   });
-const word = (text: string) => getEpisodeVocabulary(db, unitId, { mode: "lemma" }).find((item) => item.text === text);
+const word = async (text: string) => (await getEpisodeVocabulary(db, unitId, { mode: "lemma" })).find((item) => item.text === text);
 
 beforeAll(async () => {
   tokenizer = await Tokenizer.create();
@@ -94,8 +95,7 @@ beforeEach(async () => {
   damaged = false;
   offline = false;
   dir = mkdtempSync(join(tmpdir(), "dictionary-"));
-  db = createDb(":memory:");
-  runMigrations(db);
+  db = await createTestDb();
   const result = await importSubtitles(db, tokenizer, null, {
     content: "1\n00:00:01,000 --> 00:00:02,000\n目暮と犬。\n",
     media: { title: "Test", type: "movie" },
@@ -112,22 +112,22 @@ afterEach(async () => {
 describe("Wörterbuch des Servers", () => {
   it("lädt das Wörterbuch und trägt fehlende Bedeutungen nach", async () => {
     await service.start();
-    expect(service.status()).toEqual({ installed: false, running: null, error: null, words: { total: 2, withoutMeaning: 2 } });
+    expect(await service.status()).toEqual({ installed: false, running: null, error: null, words: { total: 2, withoutMeaning: 2 } });
 
     expect(service.install()).toBe(true);
     expect(service.install()).toBe(false);
-    expect(service.status().running).not.toBeNull();
+    expect((await service.status()).running).not.toBeNull();
     await service.idle();
 
-    expect(service.status()).toEqual({ installed: true, running: null, error: null, words: { total: 2, withoutMeaning: 0 } });
-    expect(word("犬")?.meanings).toEqual(["dog"]);
-    expect(word("目暮")?.meanings).toEqual(["Megure (surname)"]);
+    expect(await service.status()).toEqual({ installed: true, running: null, error: null, words: { total: 2, withoutMeaning: 0 } });
+    expect((await word("犬"))?.meanings).toEqual(["dog"]);
+    expect((await word("目暮"))?.meanings).toEqual(["Megure (surname)"]);
     expect(await service.current?.lookup("犬", "NOUN")).toMatchObject({ jmdictId: "1" });
 
     // Ein Update über ein geöffnetes Wörterbuch hinweg
     service.install();
     await service.idle();
-    expect(service.status()).toMatchObject({ installed: true, error: null });
+    expect(await service.status()).toMatchObject({ installed: true, error: null });
     expect(existsSync(join(dir, "db.building"))).toBe(false);
   });
 
@@ -137,7 +137,7 @@ describe("Wörterbuch des Servers", () => {
     await service.close();
     service = create();
     await service.start();
-    expect(service.status().installed).toBe(true);
+    expect((await service.status()).installed).toBe(true);
     await service.idle();
   });
 
@@ -165,11 +165,11 @@ describe("Wörterbuch des Servers", () => {
     offline = true;
     service.installIfMissing();
     await service.idle();
-    expect(service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("reach GitHub") });
+    expect(await service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("reach GitHub") });
     offline = false;
     expect(service.install()).toBe(true);
     await service.idle();
-    expect(service.status()).toMatchObject({ installed: true, error: null });
+    expect(await service.status()).toMatchObject({ installed: true, error: null });
     service.installIfMissing();
     expect(service.busy).toBe(false);
   });
@@ -178,7 +178,7 @@ describe("Wörterbuch des Servers", () => {
     damaged = true;
     service.install();
     await service.idle();
-    expect(service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("damaged") });
+    expect(await service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("damaged") });
     expect(existsSync(join(dir, "db"))).toBe(false);
   });
 
@@ -186,6 +186,6 @@ describe("Wörterbuch des Servers", () => {
     writeFileSync(join(dir, "jmdict-all.json"), JSON.stringify(words));
     await service.start();
     await service.idle();
-    expect(service.status()).toMatchObject({ installed: true, words: { withoutMeaning: 1 } });
+    expect(await service.status()).toMatchObject({ installed: true, words: { withoutMeaning: 1 } });
   });
 });

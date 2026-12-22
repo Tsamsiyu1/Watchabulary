@@ -6,8 +6,8 @@ import { accounts } from "../db/schema.js";
 import type { JellyfinSession } from "./client.js";
 
 /** Jellyfin-Zugang eines Nutzers aus seiner Kontoverknüpfung, sonst null. */
-export function getJellyfinSession(db: Db, userId: number): JellyfinSession | null {
-  const row = db
+export async function getJellyfinSession(db: Db, userId: number): Promise<JellyfinSession | null> {
+  const row = await db
     .select({ accountId: accounts.accountId, accessToken: accounts.accessToken })
     .from(accounts)
     .where(and(eq(accounts.userId, userId), eq(accounts.providerId, JELLYFIN_PROVIDER)))

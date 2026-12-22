@@ -42,7 +42,7 @@ if (!file || !values.title) {
 const toNumber = (value: string | undefined) => (value === undefined ? null : Number(value));
 
 const db = getDb();
-runMigrations(db);
+await runMigrations(db);
 
 const tokenizer = await Tokenizer.create();
 const opened: { close(): Promise<void> }[] = [];
@@ -104,4 +104,5 @@ try {
 } finally {
   tokenizer.close();
   for (const d of opened) await d.close();
+  await db.close();
 }

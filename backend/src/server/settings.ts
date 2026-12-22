@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { createTmdbClient, TmdbError, type TmdbClient } from "../artwork/tmdb.js";
@@ -8,6 +8,7 @@ import { createJellyfinClient, type JellyfinClient } from "../jellyfin/client.js
 import { createJimakuClient } from "../subtitle-providers/jimaku.js";
 import { createOpenSubtitlesClient } from "../subtitle-providers/opensubtitles.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
+import { createDeeplClient, DeeplError, type DeeplClient } from "../translation/deepl.js";
 
 export interface ServerSettingsValues {
   /** Dürfen sich neue Nutzer selbst registrieren? */
@@ -21,6 +22,8 @@ export interface ServerSettingsValues {
   /** Konto bei OpenSubtitles, optional für ein höheres Download-Limit */
   openSubtitlesUsername: string | null;
   openSubtitlesPassword: string | null;
+  /** DeepL: übersetzt Sätze und Wörter auf den Lernkarten */
+  deeplApiKey: string | null;
 }
 
 const KEYS = [
@@ -32,6 +35,7 @@ const KEYS = [
   "openSubtitlesApiKey",
   "openSubtitlesUsername",
   "openSubtitlesPassword",
+  "deeplApiKey",
 ] as const;
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
@@ -42,6 +46,7 @@ const DEFAULTS: ServerSettingsValues = {
   openSubtitlesApiKey: null,
   openSubtitlesUsername: null,
   openSubtitlesPassword: null,
+  deeplApiKey: null,
 };
 
 const emptyToNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
@@ -61,12 +66,13 @@ const patchSchema = z.strictObject({
   openSubtitlesApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
   openSubtitlesUsername: z.preprocess(emptyToNull, z.string().trim().max(200).nullable()).optional(),
   openSubtitlesPassword: z.preprocess(emptyToNull, z.string().max(1000).nullable()).optional(),
+  deeplApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
 });
 
 /** Eingabefehler, die der Admin sehen soll. */
 export class SettingsError extends Error {}
 
-export type ServerSettings = ReturnType<typeof createServerSettings>;
+export type ServerSettings = Awaited<ReturnType<typeof createServerSettings>>;
 
 /**
  * Einstellungen, die ein Admin zur Laufzeit ändern kann. Umgebungsvariablen
@@ -74,7 +80,7 @@ export type ServerSettings = ReturnType<typeof createServerSettings>;
  * Jellyfin und TMDB werden nach einer Änderung neu erstellt, deshalb immer
  * über dieses Objekt zugreifen statt sie zu merken.
  */
-export function createServerSettings(
+export async function createServerSettings(
   db: Db,
   options: { env?: Partial<ServerSettingsValues>; fetch?: typeof fetch } = {},
 ) {
@@ -87,8 +93,11 @@ export function createServerSettings(
   let jellyfin: JellyfinClient | null;
   let tmdb: TmdbClient | null;
   let subtitleProviders: SubtitleProvider[];
+  let deepl: DeeplClient | null;
 
   const tmdbClient = (key: string, language: string) => createTmdbClient(key, { language, fetch: doFetch });
+
+  const deeplClient = (apiKey: string) => createDeeplClient({ apiKey, fetch: doFetch });
 
   const openSubtitlesClient = (from: ServerSettingsValues) =>
     from.openSubtitlesApiKey
@@ -111,14 +120,15 @@ export function createServerSettings(
     }
   }
 
-  function load() {
-    const rows = db.select().from(serverSettings).where(inArray(serverSettings.key, [...KEYS])).all();
+  async function load() {
+    const rows = await db.select().from(serverSettings).where(inArray(serverSettings.key, [...KEYS])).all();
     values = { ...DEFAULTS, ...Object.fromEntries(rows.map((row) => [row.key, row.value])), ...env };
     jellyfin = values.jellyfinUrl ? createJellyfinClient(values.jellyfinUrl, { fetch: doFetch }) : null;
     tmdb = values.tmdbApiKey ? tmdbClient(values.tmdbApiKey, values.tmdbLanguage) : null;
     subtitleProviders = [jimakuClient(values), openSubtitlesClient(values)].filter((provider) => provider !== null);
+    deepl = values.deeplApiKey ? deeplClient(values.deeplApiKey) : null;
   }
-  load();
+  await load();
 
   async function checkJellyfin(url: string) {
     let info: { Id?: string } | null = null;
@@ -144,16 +154,20 @@ export function createServerSettings(
     get subtitleProviders() {
       return subtitleProviders;
     },
+    get deepl() {
+      return deepl;
+    },
 
     /** Für die Einstellungsseite. Schlüssel und Passwort verlassen den Server nicht. */
     describe() {
-      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, ...rest } = values;
+      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, ...rest } = values;
       return {
         ...rest,
         tmdbConfigured: tmdbApiKey !== null,
         jimakuConfigured: jimakuApiKey !== null,
         openSubtitlesConfigured: openSubtitlesApiKey !== null,
         openSubtitlesPasswordSet: openSubtitlesPassword !== null,
+        deeplConfigured: deeplApiKey !== null,
         locked: KEYS.filter((key) => key in env),
       };
     },
@@ -178,6 +192,14 @@ export function createServerSettings(
         }
       }
 
+      if (patch.deeplApiKey) {
+        try {
+          await deeplClient(patch.deeplApiKey).usage();
+        } catch (error) {
+          throw error instanceof DeeplError ? new SettingsError(error.message) : error;
+        }
+      }
+
       if (patch.jimakuApiKey) await verify(jimakuClient({ ...values, jimakuApiKey: patch.jimakuApiKey }));
       if (entries.some(({ key, value }) => key.startsWith("openSubtitles") && value !== null)) {
         const next = { ...values, ...patch } as ServerSettingsValues;
@@ -188,15 +210,14 @@ export function createServerSettings(
         await verify(openSubtitlesClient(next));
       }
 
-      db.transaction((tx) => {
+      await db.transaction(async (tx) => {
         for (const { key, value } of entries) {
           // null = zurück auf den Standard
-          if (value === null) tx.delete(serverSettings).where(inArray(serverSettings.key, [key])).run();
-          else
-            tx.insert(serverSettings).values({ key, value }).onConflictDoUpdate({ target: serverSettings.key, set: { value } }).run();
+          await tx.delete(serverSettings).where(eq(serverSettings.key, key)).run();
+          if (value !== null) await tx.insert(serverSettings).values({ key, value }).run();
         }
       });
-      load();
+      await load();
     },
   };
 }

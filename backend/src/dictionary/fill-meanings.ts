@@ -15,7 +15,7 @@ export async function fillMeanings(
   dictionary: Dictionary,
   onProgress: (percent: number) => void = () => {},
 ): Promise<number> {
-  const missing = db
+  const missing = await db
     .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos, dictionaryForm: lemmas.dictionaryForm, reading: lemmas.reading })
     .from(lemmas)
     .where(sql`NOT EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = ${lemmas.id})`)
@@ -28,15 +28,15 @@ export async function fillMeanings(
       const entry = await dictionary.lookup(baseForm, pos, hint);
       if (entry?.meanings.length) found.push({ id, entry });
     }
-    db.transaction((tx) => {
+    await db.transaction(async (tx) => {
       for (const { id, entry } of found) {
-        const { changes } = tx.update(lemmas).set({ jmdictId: entry.jmdictId }).where(eq(lemmas.id, id)).run();
+        const updated = await tx.update(lemmas).set({ jmdictId: entry.jmdictId }).where(eq(lemmas.id, id)).returning({ id: lemmas.id }).get();
         // Inzwischen gelöscht
-        if (changes === 0) continue;
+        if (!updated) continue;
         if (entry.reading) {
-          tx.update(lemmas).set({ reading: entry.reading }).where(and(eq(lemmas.id, id), isNull(lemmas.reading))).run();
+          await tx.update(lemmas).set({ reading: entry.reading }).where(and(eq(lemmas.id, id), isNull(lemmas.reading))).run();
         }
-        tx.insert(lemmaMeanings)
+        await tx.insert(lemmaMeanings)
           .values(entry.meanings.map((m, position) => ({ lemmaId: id, language: m.language, meaning: m.text, position })))
           .onConflictDoNothing()
           .run();

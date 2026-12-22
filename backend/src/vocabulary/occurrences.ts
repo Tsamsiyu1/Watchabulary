@@ -19,13 +19,13 @@ export interface Occurrence {
  * Alle Stellen einer Vokabel in einer Episode, chronologisch.
  * `kind` "form" → id ist eine word_forms.id, "lemma" → lemmas.id.
  */
-export function getOccurrences(
+export async function getOccurrences(
   db: Db,
   mediaUnitId: number,
   kind: LearningMode,
   id: number,
-): Occurrence[] {
-  return db
+): Promise<Occurrence[]> {
+  return await db
     .select({
       subtitleId: subtitles.id,
       startTime: subtitles.startTime,
@@ -49,11 +49,11 @@ export function getOccurrences(
 }
 
 /** Untertitel rund um einen Untertitel (für den Satzkontext), in Millisekunden-Fenster. */
-export function getSubtitleContext(db: Db, subtitleId: number, beforeMs = 5000, afterMs = 5000) {
-  const target = db.select().from(subtitles).where(eq(subtitles.id, subtitleId)).get();
+export async function getSubtitleContext(db: Db, subtitleId: number, beforeMs = 5000, afterMs = 5000) {
+  const target = await db.select().from(subtitles).where(eq(subtitles.id, subtitleId)).get();
   if (!target) return null;
 
-  return db
+  return await db
     .select({ id: subtitles.id, startTime: subtitles.startTime, endTime: subtitles.endTime, text: subtitles.text })
     .from(subtitles)
     .where(

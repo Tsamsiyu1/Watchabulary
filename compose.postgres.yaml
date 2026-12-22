@@ -1,0 +1,29 @@
+# Zusatz zu compose.yaml: Watchabulary mit Postgres statt SQLite
+#   docker compose -f compose.yaml -f compose.postgres.yaml up -d
+# Vorher in .env ein POSTGRES_PASSWORD setzen.
+services:
+  watchabulary:
+    environment:
+      DATABASE_URL: postgres://watchabulary@postgres:5432/watchabulary
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: watchabulary
+      POSTGRES_DB: watchabulary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U watchabulary -d watchabulary"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres:

@@ -571,7 +571,8 @@ mark {
   border-bottom: 1px solid var(--line);
 }
 
-.tabs button {
+.tabs button,
+.server-settings .tabs a {
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -580,7 +581,8 @@ mark {
   color: var(--muted);
 }
 
-.tabs button.active {
+.tabs button.active,
+.server-settings .tabs a.active {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
@@ -654,22 +656,22 @@ mark {
   margin: 0.5rem 0 0.75rem;
 }
 
-.server-settings nav {
+.server-settings aside nav {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
 }
 
-.server-settings nav a {
+.server-settings aside nav a {
   padding: 0.5rem 0.75rem;
   border-radius: 8px;
 }
 
-.server-settings nav a:hover {
+.server-settings aside nav a:hover {
   background: var(--line);
 }
 
-.server-settings nav a.router-link-active {
+.server-settings aside nav a.router-link-active {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
@@ -689,7 +691,7 @@ mark {
     position: static;
   }
 
-  .server-settings nav {
+  .server-settings aside nav {
     flex-direction: row;
     flex-wrap: wrap;
   }
@@ -955,6 +957,23 @@ a.button.disabled {
   color: var(--accent);
   border-radius: 3px;
   padding: 0 0.1em;
+}
+
+.flash-translation {
+  margin: 0.35rem 0 0;
+}
+
+.flash-in-sentence {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 1.1rem;
+}
+
+.flash-in-sentence .muted {
+  font-size: 0.85rem;
+  margin-right: 0.35rem;
 }
 
 .flash-front .source {

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -28,8 +29,8 @@ const call = (method: Method, url: string, payload?: object, cookie = admin) =>
 const list = async (query = ""): Promise<WordPage> => (await call("GET", `/api/admin/words${query}`)).json();
 const find = async (baseForm: string, filter = "all"): Promise<AdminWord> =>
   (await list(`?filter=${filter}`)).words.find((w) => w.baseForm === baseForm)!;
-const add = (number: number) =>
-  importSubtitles(db, tokenizer, dictionary, {
+const add = async (number: number) =>
+  await importSubtitles(db, tokenizer, dictionary, {
     content: "1\n00:00:01,000 --> 00:00:02,000\n犬と猫と猫。\n",
     media: { title: "Test", type: "anime" },
     unit: { type: "episode", season: 1, number },
@@ -43,8 +44,7 @@ beforeAll(async () => {
 afterAll(() => tokenizer.close());
 
 beforeEach(async () => {
-  db = createDb(":memory:");
-  runMigrations(db);
+  db = await createTestDb();
   app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db }) });
   const signUp = async (username: string) =>
     cookieOf(await call("POST", "/api/auth/sign-up/email", { username, password: "geheim123" }, ""));

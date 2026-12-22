@@ -2,7 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createAuth } from "../src/auth/auth.js";
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { learningProgress, lemmas, serverSettings, users } from "../src/db/schema.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
@@ -23,6 +24,12 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   if (url.host === "api.themoviedb.org") {
     return url.searchParams.get("api_key") === "good-key" ? Response.json({ results: [] }) : new Response("", { status: 401 });
   }
+  if (url.host === "api-free.deepl.com") {
+    return new Headers(init?.headers).get("authorization") === "DeepL-Auth-Key dl-key:fx"
+      ? Response.json({ character_count: 1200, character_limit: 500_000 })
+      : new Response("", { status: 403 });
+  }
+  if (url.host === "api.deepl.com") return new Response("", { status: 403 });
   if (url.host === "jimaku.cc") {
     return new Headers(init?.headers).get("authorization") === "jm-key" ? Response.json([]) : new Response("", { status: 401 });
   }
@@ -38,9 +45,8 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
 }) as typeof fetch;
 
 async function setup(env: Partial<ServerSettingsValues> = {}) {
-  db = createDb(":memory:");
-  runMigrations(db);
-  const settings = createServerSettings(db, { env, fetch: fakeFetch });
+  db = await createTestDb();
+  const settings = await createServerSettings(db, { env, fetch: fakeFetch });
   const auth = createAuth({
     db,
     secret: "watchabulary-test-secret-0123456789abcdef",
@@ -75,13 +81,13 @@ const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
 const signUp = (username: string) => call("POST", "/api/auth/sign-up/email", "", { username, password: "geheim123" });
 const signIn = (username: string, password: string) => call("POST", "/api/auth/sign-in/username", "", { username, password });
-const idOf = (username: string) => db.select().from(users).all().find((u) => u.username === username)!.id;
+const idOf = async (username: string) => (await db.select().from(users).all()).find((u) => u.username === username)!.id;
 
 beforeAll(async () => {
   tokenizer = await Tokenizer.create();
 });
 afterAll(() => tokenizer.close());
-beforeEach(() => setup());
+beforeEach(async () => await setup());
 
 describe("Rechte", () => {
   const adminRoutes: [Method, string][] = [
@@ -118,7 +124,7 @@ describe("Rechte", () => {
   });
 
   it("entzieht Rechte sofort, auch bei offener Sitzung", async () => {
-    const annaId = idOf("anna");
+    const annaId = await idOf("anna");
     expect((await call("PATCH", `/api/admin/users/${annaId}`, admin, { isAdmin: true })).statusCode).toBe(204);
     expect((await call("GET", "/api/admin/users", user)).statusCode).toBe(200);
     await call("PATCH", `/api/admin/users/${annaId}`, admin, { isAdmin: false });
@@ -139,8 +145,9 @@ describe("Benutzerverwaltung", () => {
 
   it("zählt Wörter und letzte Aktivität je Konto", async () => {
     await call("POST", "/api/admin/users", admin, { username: "ben", password: "geheim123" });
-    const added = db.insert(lemmas).values(["猫", "犬"].map((baseForm) => ({ baseForm, pos: "NOUN" }))).returning().all();
-    db.insert(learningProgress).values(added.map((lemma) => ({ userId: idOf("anna"), lemmaId: lemma.id, status: "known" as const }))).run();
+    const added = await db.insert(lemmas).values(["猫", "犬"].map((baseForm) => ({ baseForm, pos: "NOUN" }))).returning().all();
+    const anna = await idOf("anna");
+    await db.insert(learningProgress).values(added.map((lemma) => ({ userId: anna, lemmaId: lemma.id, status: "known" as const }))).run();
     const list = (await call("GET", "/api/admin/users", admin)).json() as { words: number; lastActiveAt: string | null }[];
     expect(list.map((u) => u.words)).toEqual([0, 2, 0]);
     expect(list.map((u) => u.lastActiveAt !== null)).toEqual([true, true, false]);
@@ -158,7 +165,7 @@ describe("Benutzerverwaltung", () => {
   });
 
   it("setzt ein Passwort zurück und beendet die Sitzungen", async () => {
-    const url = `/api/admin/users/${idOf("anna")}/password`;
+    const url = `/api/admin/users/${(await idOf("anna"))}/password`;
     expect((await call("POST", url, admin, { newPassword: "kurz" })).statusCode).toBe(400);
     expect((await call("GET", "/api/media", user)).statusCode).toBe(200);
     expect((await call("POST", url, admin, { newPassword: "neuesPasswort1" })).statusCode).toBe(204);
@@ -168,27 +175,27 @@ describe("Benutzerverwaltung", () => {
   });
 
   it("löscht ein Konto samt Lernstand", async () => {
-    const [lemma] = db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
-    db.insert(learningProgress).values([
-      { userId: idOf("anna"), lemmaId: lemma.id, status: "known" },
-      { userId: idOf("marcel"), lemmaId: lemma.id, status: "known" },
+    const [lemma] = await db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
+    await db.insert(learningProgress).values([
+      { userId: await idOf("anna"), lemmaId: lemma.id, status: "known" },
+      { userId: await idOf("marcel"), lemmaId: lemma.id, status: "known" },
     ]).run();
-    expect((await call("DELETE", `/api/admin/users/${idOf("anna")}`, admin)).statusCode).toBe(204);
-    expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
-    expect(db.select().from(learningProgress).all()).toMatchObject([{ userId: idOf("marcel") }]);
+    expect((await call("DELETE", `/api/admin/users/${(await idOf("anna"))}`, admin)).statusCode).toBe(204);
+    expect((await db.select().from(users).all()).map((u) => u.username)).toEqual(["marcel"]);
+    expect(await db.select().from(learningProgress).all()).toMatchObject([{ userId: await idOf("marcel") }]);
     expect((await call("GET", "/api/media", user)).statusCode).toBe(401);
     expect((await call("DELETE", "/api/admin/users/999", admin)).statusCode).toBe(404);
   });
 
   it("behält immer einen Admin", async () => {
-    const own = `/api/admin/users/${idOf("marcel")}`;
+    const own = `/api/admin/users/${(await idOf("marcel"))}`;
     expect((await call("PATCH", own, admin, { isAdmin: false })).statusCode).toBe(400);
     expect((await call("DELETE", own, admin)).statusCode).toBe(400);
 
     // Zwei Admins entziehen sich gegenseitig die Rechte: nur der erste kommt durch
-    setAdmin(db, idOf("marcel"), idOf("anna"), true);
-    setAdmin(db, idOf("marcel"), idOf("anna"), false);
-    expect(() => setAdmin(db, idOf("anna"), idOf("marcel"), false)).toThrow(/Admins only/);
+    await setAdmin(db, await idOf("marcel"), await idOf("anna"), true);
+    await setAdmin(db, await idOf("marcel"), await idOf("anna"), false);
+    await expect(setAdmin(db, await idOf("anna"), await idOf("marcel"), false)).rejects.toThrow(/Admins only/);
   });
 });
 
@@ -206,6 +213,7 @@ describe("Server-Einstellungen", () => {
       openSubtitlesConfigured: false,
       openSubtitlesUsername: null,
       openSubtitlesPasswordSet: false,
+      deeplConfigured: false,
       locked: [],
     });
     expect((await call("GET", "/api/admin/settings", admin)).body).not.toContain("good-key");
@@ -213,12 +221,12 @@ describe("Server-Einstellungen", () => {
       registration: false,
       jellyfin: { url: "https://jellyfin.test" },
     });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true, dictionary: "missing" });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true, dictionary: "missing", translation: false });
     // Bleibt gespeichert
-    expect(createServerSettings(db).values).toMatchObject({ allowRegistration: false, tmdbApiKey: "good-key" });
+    expect((await createServerSettings(db)).values).toMatchObject({ allowRegistration: false, tmdbApiKey: "good-key" });
 
     await put({ jellyfinUrl: "", tmdbApiKey: null });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing" });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing", translation: false });
   });
 
   it("lehnt falsche Werte ab und speichert dann nichts", async () => {
@@ -232,7 +240,7 @@ describe("Server-Einstellungen", () => {
       { allowRegistration: false, tmdbApiKey: "falsch" },
     ];
     for (const payload of bad) expect((await put(payload)).statusCode).toBe(400);
-    expect(db.select().from(serverSettings).all()).toEqual([]);
+    expect(await db.select().from(serverSettings).all()).toEqual([]);
   });
 
   it("prüft den Schlüssel für Jimaku und gibt ihn nicht heraus", async () => {
@@ -243,13 +251,24 @@ describe("Server-Einstellungen", () => {
     expect((await put({ jimakuApiKey: null })).json()).toMatchObject({ jimakuConfigured: false });
   });
 
+  it("prüft den Schlüssel für DeepL und zeigt den Verbrauch", async () => {
+    expect((await call("GET", "/api/admin/deepl/usage", admin)).statusCode).toBe(404);
+    expect((await put({ deeplApiKey: "falsch:fx" })).json().error).toBe("DeepL rejected the API key");
+    const saved = await put({ deeplApiKey: "dl-key:fx" });
+    expect(saved.json()).toMatchObject({ deeplConfigured: true });
+    expect(saved.body).not.toContain("dl-key");
+    expect((await call("GET", "/api/admin/deepl/usage", admin)).json()).toEqual({ used: 1200, limit: 500_000 });
+    expect((await call("GET", "/api/admin/deepl/usage", user)).statusCode).toBe(403);
+    expect((await put({ deeplApiKey: null })).json()).toMatchObject({ deeplConfigured: false });
+  });
+
   it("prüft die Zugangsdaten für OpenSubtitles und gibt sie nicht heraus", async () => {
     const account = { openSubtitlesUsername: "marcel", openSubtitlesPassword: "os-pass" };
     expect((await put({ openSubtitlesApiKey: "falsch" })).json().error).toMatch(/API key/);
     expect((await put(account)).json().error).toMatch(/needs an API key/);
     expect((await put({ openSubtitlesApiKey: "os-key", openSubtitlesUsername: "marcel" })).json().error).toMatch(/both/);
     expect((await put({ openSubtitlesApiKey: "os-key", ...account, openSubtitlesPassword: "falsch" })).json().error).toMatch(/username or password/);
-    expect(db.select().from(serverSettings).all()).toEqual([]);
+    expect(await db.select().from(serverSettings).all()).toEqual([]);
 
     const saved = await put({ openSubtitlesApiKey: "os-key", ...account });
     expect(saved.json()).toMatchObject({ openSubtitlesConfigured: true, openSubtitlesUsername: "marcel", openSubtitlesPasswordSet: true });

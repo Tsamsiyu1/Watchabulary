@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-import { createDb, runMigrations } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
@@ -47,8 +47,7 @@ function multipartBody(fields: Record<string, string>, file: { name: string; con
 
 beforeAll(async () => {
   tokenizer = await Tokenizer.create();
-  const db = createDb(":memory:");
-  runMigrations(db);
+  const db = await createTestDb();
   app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db }) });
 
   const response = await app.inject({

@@ -36,7 +36,7 @@ onMounted(loadTitles);
       Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to import episodes directly from your library.
     </p>
     <p v-else class="card muted jf-hint">
-      Set up <RouterLink :to="{ name: 'settings', params: { section: 'jellyfin' } }">Jellyfin</RouterLink> to import episodes
+      Set up <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Jellyfin</RouterLink> to import episodes
       directly from your library.
     </p>
     <ImportForm :known-titles="titles" @imported="onImported" />

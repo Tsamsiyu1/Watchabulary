@@ -11,7 +11,7 @@ frontend/                Vue 3 + TypeScript + Vite
 backend/
   src/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
-    db/                  Drizzle-Schema und Verbindung (SQLite)
+    db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
     import/              Import von Untertiteln
     media/               Serien, Filme, Episoden
     server/              Fastify-API (und Auslieferung des Frontends)
@@ -20,7 +20,8 @@ backend/
     users/               Nutzereinstellungen (Lernmodus)
     vocabulary/          Vokabellisten pro Episode
   test/                  Vitest
-  drizzle/               SQL-Migrationen
+  drizzle/               SQL-Migrationen für SQLite
+  drizzle-postgres/      SQL-Migrationen für Postgres
 data/                    Lokale Daten (nicht im Git): Datenbank, JMdict
 ```
 
@@ -87,7 +88,9 @@ Bedeutungen und Lesungen kommen aus JMdict und JMnedict (Namen), aufbereitet von
 
 Beim Lernen einzelner Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
 
-Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt.
+Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint, und jede Zeile nur einmal (Tabelle `line_translations`).
+
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor, der Beispielsatz geht als Kontext mit. Auch diese Übersetzung wird gespeichert und kostet nur einmal.
 
 Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
@@ -99,17 +102,30 @@ JMnedict wird nur gefragt, wenn JMdict ein Nomen nicht kennt.
 
 Die neueste passende Datei im Ordner wird automatisch gefunden, ein Update braucht keine Konfiguration.
 
-Pfade lassen sich über Umgebungsvariablen anpassen:
+Pfade und Datenbank lassen sich über Umgebungsvariablen anpassen:
 
 | Variable | Standard |
 | --- | --- |
 | `DATA_DIR` | `data/` |
 | `DATABASE_PATH` | `$DATA_DIR/watchabulary.db` |
+| `DATABASE_URL` | leer. Mit `postgres://…` läuft alles über Postgres statt SQLite |
 | `JMDICT_JSON_PATH` | neueste `$DATA_DIR/jmdict/jmdict-all-*.json` |
 | `JMDICT_DB_PATH` | `$DATA_DIR/jmdict/db` |
 | `JMNEDICT_JSON_PATH` | neueste `$DATA_DIR/jmdict/jmnedict-*.json` |
 | `JMNEDICT_DB_PATH` | `$DATA_DIR/jmdict/jmnedict-db` |
 | `MEANING_LANGUAGES` | `eng,ger` |
+
+### SQLite oder Postgres
+
+Ohne weitere Angaben liegt alles in einer SQLite-Datei. Mit `DATABASE_URL=postgres://nutzer:passwort@host:5432/watchabulary` nimmt Watchabulary Postgres, die Tabellen legt es beim Start selbst an. Das Passwort kann auch in `PGPASSWORD` stehen, dann stören Sonderzeichen nicht. Wörterbuch und Anmeldegeheimnis bleiben in `DATA_DIR`.
+
+Vorhandene Daten ziehen so um (App vorher beenden, die Postgres-Datenbank muss leer sein, die SQLite-Datei bleibt stehen):
+
+```bash
+DATABASE_URL=postgres://… npm run db:copy-to-postgres
+```
+
+Im Code gibt es nur ein Schema (`backend/src/db/schema.ts`) und eine Fassung jeder Abfrage. Eigenes SQL muss in beiden Datenbanken laufen: Wahrheitswerte ohne `= 1` abfragen, mit `count(*) FILTER (WHERE …)` zählen, Namen mit Großbuchstaben in Anführungszeichen setzen. Eine Schemaänderung braucht zwei Migrationen: `npm run db:generate -w backend` für SQLite, von Hand in `backend/drizzle-postgres` samt Eintrag in `meta/_journal.json` für Postgres. `test/database.test.ts` prüft, ob beide zum Schema passen.
 
 ## Untertitel importieren
 
@@ -127,6 +143,40 @@ Optionen: `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episod
 Der Import läuft in einer Transaktion: Bricht er ab, bleibt die Datenbank unverändert.
 
 ## App starten
+
+### Mit Docker
+
+```bash
+docker compose up -d --build     # App unter http://localhost:3000
+docker compose logs -f           # Meldungen des Servers
+```
+
+Datenbank, Wörterbuch und Anmeldegeheimnis liegen im Volume `data` und überstehen ein Update. Einstellungen kommen aus `.env` (Vorlage: `.env.example`), dort gehen alle Umgebungsvariablen aus dieser Anleitung.
+
+Mit Postgres in einem zweiten Container: in `.env` ein `POSTGRES_PASSWORD` setzen, dann
+
+```bash
+docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
+```
+
+Für einen schon vorhandenen Postgres-Server reicht `compose.yaml` mit `DATABASE_URL` in `.env`.
+
+In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES` und `TRUSTED_ORIGINS`, alles andere stellt der Admin in der App ein.
+
+Daten aus dem Ordner `data` der Entwicklungsumgebung mitnehmen (App vorher beenden, vor dem ersten Start des Containers):
+
+```bash
+docker compose build
+docker compose run --rm -u root -v ./data:/import:ro watchabulary sh -c 'cp -r /import/. /data && chown -R node:node /data'
+```
+
+Danach von SQLite nach Postgres umziehen:
+
+```bash
+docker compose -f compose.yaml -f compose.postgres.yaml run --rm watchabulary npm run db:copy-to-postgres
+```
+
+### Ohne Docker
 
 Entwicklung (das Frontend leitet `/api` an das Backend weiter):
 
@@ -149,7 +199,7 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles und TMDB ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
@@ -173,7 +223,7 @@ Hat eine Folge oder ein Film keine japanischen Text-Untertitel, erscheint nach d
 - **OpenSubtitles**: OpenSubtitles.com, mit kostenlosem API-Key. Ein Konto ist optional und erhöht das Download-Limit pro Tag.
 - **Jimaku**: [jimaku.cc](https://jimaku.cc), japanische Untertitel vor allem für Anime, mit kostenlosem API-Key.
 
-Die Schlüssel stehen unter „Server settings“.
+Die Schlüssel stehen unter „Server settings“ → „Connections“ → „Subtitles“.
 
 Unter „Server settings“ → „Subtitles“ lassen sich importierte Untertitel austauschen (über dieselbe Suche oder eine Datei) oder löschen. Der Lernstand hängt an den Wörtern und bleibt dabei erhalten. Der gewählte Untertitel wird nur in Watchabulary importiert, in der Jellyfin-Mediathek ändert sich nichts.
 
@@ -195,6 +245,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `TRUSTED_ORIGINS` | leer | Weitere erlaubte Adressen für Anmeldeanfragen, kommagetrennt |
 | `TMDB_API_KEY` | leer | Optional: TMDB-API-Key (v3) oder Lese-Token (v4) für Poster und Folgenbilder |
 | `TMDB_LANGUAGE` | `en-US` | Sprache für TMDB-Suche und Bilder |
+| `DEEPL_API_KEY` | leer | Optional: API-Key von DeepL für übersetzte Beispielsätze |
 | `JIMAKU_API_KEY` | leer | Optional: API-Key von jimaku.cc für die Untertitelsuche |
 | `OPENSUBTITLES_API_KEY` | leer | Optional: API-Key von opensubtitles.com für die Untertitelsuche |
 | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | leer | Optional: Konto für ein höheres Download-Limit |
@@ -221,6 +272,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
 | `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
 | `POST` | `/api/media/:id/deck?season=` | Alle neuen Vokabeln der Serie oder einer Staffel in den Trainer |
 | `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
@@ -240,6 +292,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
+| `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
 | `GET`/`POST` | `/api/admin/users` | Benutzer auflisten / anlegen (nur Admins) |
@@ -251,6 +304,7 @@ Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung.
 ## Tests
 
 ```bash
-npm test               # Backend (Vitest)
+npm test               # Backend (Vitest), mit SQLite
+npm run test:postgres -w backend   # dasselbe mit Postgres, läuft ohne Server im Testprozess
 npm run typecheck      # Backend und Frontend
 ```

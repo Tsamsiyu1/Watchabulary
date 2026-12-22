@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { learningProgress, lemmas, subtitles, users, wordForms } from "../src/db/schema.js";
 import { ImportConflictError, importSubtitles, type ImportSubtitlesInput } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
@@ -59,9 +60,8 @@ beforeAll(async () => {
 });
 afterAll(() => tokenizer.close());
 
-beforeEach(() => {
-  db = createDb(":memory:");
-  runMigrations(db);
+beforeEach(async () => {
+  db = await createTestDb();
 });
 
 describe("importSubtitles", () => {
@@ -69,23 +69,23 @@ describe("importSubtitles", () => {
     const result = await importSubtitles(db, tokenizer, fakeDictionary, input);
 
     expect(result.subtitleCount).toBe(3); // Musikzeile wird übersprungen
-    expect(db.select().from(subtitles).all().map((s) => s.text)).toEqual([
+    expect((await db.select().from(subtitles).all()).map((s) => s.text)).toEqual([
       "昨日パンを食べました。",
       "目暮はパンを食べません。",
       "パンを食べました。",
     ]);
 
-    const taberu = db.select().from(lemmas).where(eq(lemmas.baseForm, "食べる")).get();
+    const taberu = await db.select().from(lemmas).where(eq(lemmas.baseForm, "食べる")).get();
     expect(taberu?.reading).toBe("たべる");
 
-    const forms = db.select().from(wordForms).where(eq(wordForms.lemmaId, taberu!.id)).all();
+    const forms = await db.select().from(wordForms).where(eq(wordForms.lemmaId, taberu!.id)).all();
     expect(forms.map((f) => [f.surface, f.grammar])).toEqual([
       ["食べました", ["polite", "past"]],
       ["食べません", ["polite", "negative"]],
     ]);
 
     // Lesung aus den Furigana, wenn das Wörterbuch nichts kennt
-    const megure = db.select().from(lemmas).where(eq(lemmas.baseForm, "目暮")).get();
+    const megure = await db.select().from(lemmas).where(eq(lemmas.baseForm, "目暮")).get();
     expect(megure?.reading).toBe("めぐれ");
   });
 
@@ -94,10 +94,10 @@ describe("importSubtitles", () => {
     await expect(importSubtitles(db, tokenizer, fakeDictionary, input)).rejects.toBeInstanceOf(
       ImportConflictError,
     );
-    expect(db.select().from(subtitles).all()).toHaveLength(3);
+    expect(await db.select().from(subtitles).all()).toHaveLength(3);
 
     await importSubtitles(db, tokenizer, fakeDictionary, { ...input, replace: true });
-    expect(db.select().from(subtitles).all()).toHaveLength(3);
+    expect(await db.select().from(subtitles).all()).toHaveLength(3);
   });
 
   it("importiert ASS und überspringt Zeilen ohne Japanisch", async () => {
@@ -109,7 +109,7 @@ describe("importSubtitles", () => {
     ].join("\n");
     const result = await importSubtitles(db, tokenizer, fakeDictionary, { ...input, content });
     expect(result.subtitleCount).toBe(1);
-    expect(db.select().from(subtitles).all().map((s) => s.text)).toEqual(["パンを食べました。"]);
+    expect((await db.select().from(subtitles).all()).map((s) => s.text)).toEqual(["パンを食べました。"]);
   });
 
   it("funktioniert ohne Wörterbuch", async () => {
@@ -122,7 +122,7 @@ describe("Lernmodus", () => {
   it("listet je nach Modus einzelne Formen oder Grundformen", async () => {
     const { mediaUnitId } = await importSubtitles(db, tokenizer, fakeDictionary, input);
 
-    const byForm = getEpisodeVocabulary(db, mediaUnitId, { mode: "form" });
+    const byForm = await getEpisodeVocabulary(db, mediaUnitId, { mode: "form" });
     const formItems = byForm.filter((i) => i.baseForm === "食べる");
     expect(formItems.map((i) => [i.text, i.grammar, i.occurrenceCount])).toEqual([
       ["食べました", "polite · past", 2],
@@ -132,7 +132,7 @@ describe("Lernmodus", () => {
     expect(formItems[0].baseMeanings).toEqual(["to eat"]);
     expect(formItems[0].firstStartTime).toBe(1000);
 
-    const byLemma = getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma" });
+    const byLemma = await getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma" });
     const lemmaItem = byLemma.find((i) => i.text === "食べる");
     expect(lemmaItem).toMatchObject({
       grammar: null,
@@ -148,25 +148,27 @@ describe("Lernmodus", () => {
 
   it("speichert den Modus pro Nutzer und zeigt den passenden Lernstand", async () => {
     const { mediaUnitId } = await importSubtitles(db, tokenizer, fakeDictionary, input);
-    const [user] = db.insert(users).values({ username: "marcel" }).returning().all();
+    const [user] = await db.insert(users).values({ username: "marcel" }).returning().all();
 
-    expect(getLearningMode(db, user.id)).toBe("form");
-    setLearningMode(db, user.id, "lemma");
-    expect(getLearningMode(db, user.id)).toBe("lemma");
+    expect(await getLearningMode(db, user.id)).toBe("form");
+    await setLearningMode(db, user.id, "lemma");
+    expect(await getLearningMode(db, user.id)).toBe("lemma");
 
-    const lemma = db.select().from(lemmas).where(eq(lemmas.baseForm, "食べる")).get()!;
-    db.insert(learningProgress).values({ userId: user.id, lemmaId: lemma.id, status: "known" }).run();
+    const lemma = (await db.select().from(lemmas).where(eq(lemmas.baseForm, "食べる")).get())!;
+    await db.insert(learningProgress).values({ userId: user.id, lemmaId: lemma.id, status: "known" }).run();
 
-    const items = getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma", userId: user.id });
+    const items = await getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma", userId: user.id });
     expect(items.find((i) => i.text === "食べる")?.status).toBe("known");
 
     // Im Formen-Modus zählt der Grundform-Lernstand nicht
-    const forms = getEpisodeVocabulary(db, mediaUnitId, { mode: "form", userId: user.id });
+    const forms = await getEpisodeVocabulary(db, mediaUnitId, { mode: "form", userId: user.id });
     expect(forms.find((i) => i.text === "食べました")?.status).toBe("new");
   });
 
-  it("verhindert Lernstand ohne oder mit doppeltem Ziel", () => {
-    const [user] = db.insert(users).values({ username: "a" }).returning().all();
-    expect(() => db.insert(learningProgress).values({ userId: user.id }).run()).toThrow(/CHECK/);
+  it("verhindert Lernstand ohne oder mit doppeltem Ziel", async () => {
+    const [user] = await db.insert(users).values({ username: "a" }).returning().all();
+    await expect(db.insert(learningProgress).values({ userId: user.id }).run()).rejects.toMatchObject({
+      cause: { message: expect.stringMatching(/check constraint/i) },
+    });
   });
 });

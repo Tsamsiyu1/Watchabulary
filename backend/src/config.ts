@@ -40,11 +40,21 @@ function loadAuthSecret(): string {
   return secret;
 }
 
+/** Ein Tippfehler soll auffallen und nicht still eine leere SQLite-Datenbank anlegen. */
+function loadDatabaseUrl(): string | undefined {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) return undefined;
+  if (!/^postgres(ql)?:\/\//.test(url)) throw new Error("DATABASE_URL must start with postgres://");
+  return url;
+}
+
 const list = (value: string | undefined) =>
   (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
 
 export const config = {
   dataDir,
+  /** Postgres statt SQLite, z. B. postgres://nutzer:passwort@host:5432/watchabulary */
+  databaseUrl: loadDatabaseUrl(),
   databasePath: resolve(process.env.DATABASE_PATH ?? resolve(dataDir, "watchabulary.db")),
   jmdict: {
     dbPath: resolve(process.env.JMDICT_DB_PATH ?? resolve(dictionaryDir, "db")),
@@ -66,7 +76,10 @@ export const config = {
   },
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */
   meaningLanguages: (process.env.MEANING_LANGUAGES ?? "eng,ger").split(",").map((l) => l.trim()),
-  migrationsFolder: resolve(repoRoot, "backend/drizzle"),
+  migrations: {
+    sqlite: resolve(repoRoot, "backend/drizzle"),
+    postgres: resolve(repoRoot, "backend/drizzle-postgres"),
+  },
   /**
    * Einstellungen, die sonst der Admin in der App setzt (server/settings.ts).
    * Eine gesetzte Umgebungsvariable hat Vorrang.
@@ -79,6 +92,7 @@ export const config = {
     openSubtitlesApiKey: process.env.OPENSUBTITLES_API_KEY?.trim() || undefined,
     openSubtitlesUsername: process.env.OPENSUBTITLES_USERNAME?.trim() || undefined,
     openSubtitlesPassword: process.env.OPENSUBTITLES_PASSWORD || undefined,
+    deeplApiKey: process.env.DEEPL_API_KEY?.trim() || undefined,
     allowRegistration: process.env.ALLOW_REGISTRATION?.trim() ? process.env.ALLOW_REGISTRATION.trim() !== "false" : undefined,
   },
   /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */

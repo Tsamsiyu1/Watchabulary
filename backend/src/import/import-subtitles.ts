@@ -80,16 +80,16 @@ export async function importSubtitles(
   dictionary: Dictionary | null,
   input: ImportSubtitlesInput,
 ): Promise<ImportSubtitlesResult> {
-  return writeSubtitles(db, tokenizer, dictionary, input, (tx) => {
-    const mediaId = upsertMedia(tx, input.media);
+  return await writeSubtitles(db, tokenizer, dictionary, input, async (tx) => {
+    const mediaId = await upsertMedia(tx, input.media);
 
-    const existingUnit = findMediaUnit(tx, mediaId, input.unit);
+    const existingUnit = await findMediaUnit(tx, mediaId, input.unit);
     if (existingUnit) {
       if (!input.replace) throw new ImportConflictError(existingUnit);
-      tx.delete(mediaUnits).where(eq(mediaUnits.id, existingUnit)).run();
+      await tx.delete(mediaUnits).where(eq(mediaUnits.id, existingUnit)).run();
     }
 
-    const [unitRow] = tx
+    const [unitRow] = await tx
       .insert(mediaUnits)
       .values({
         mediaId,
@@ -116,16 +116,16 @@ export async function replaceSubtitles(
   mediaUnitId: number,
   content: string,
 ): Promise<ImportSubtitlesResult | null> {
-  const find = (from: Db | Tx) =>
-    from.select({ mediaId: mediaUnits.mediaId }).from(mediaUnits).where(eq(mediaUnits.id, mediaUnitId)).get();
-  if (!find(db)) return null;
+  const find = async (from: Db) =>
+    await from.select({ mediaId: mediaUnits.mediaId }).from(mediaUnits).where(eq(mediaUnits.id, mediaUnitId)).get();
+  if (!(await find(db))) return null;
 
-  return writeSubtitles(db, tokenizer, dictionary, { content }, (tx, lineCount) => {
+  return await writeSubtitles(db, tokenizer, dictionary, { content }, async (tx, lineCount) => {
     // Eine unbrauchbare Datei darf die vorhandenen Untertitel nicht löschen
     if (lineCount === 0) throw new NoJapaneseTextError();
-    const unit = find(tx);
+    const unit = await find(tx);
     if (!unit) throw new Error("This episode was deleted in the meantime");
-    tx.delete(subtitles).where(eq(subtitles.mediaUnitId, mediaUnitId)).run();
+    await tx.delete(subtitles).where(eq(subtitles.mediaUnitId, mediaUnitId)).run();
     return { mediaId: unit.mediaId, unitId: mediaUnitId };
   });
 }
@@ -136,7 +136,7 @@ async function writeSubtitles(
   tokenizer: Tokenizer,
   dictionary: Dictionary | null,
   input: Pick<ImportSubtitlesInput, "content" | "format">,
-  target: (tx: Tx, lineCount: number) => { mediaId: number; unitId: number },
+  target: (tx: Db, lineCount: number) => Promise<{ mediaId: number; unitId: number }>,
 ): Promise<ImportSubtitlesResult> {
   // 1. Parsen, bereinigen, tokenisieren
   const furiganaReadings = new Map<string, string>();
@@ -179,13 +179,13 @@ async function writeSubtitles(
   }
 
   // 3. Alles in einer Transaktion schreiben
-  return db.transaction((tx) => {
-    const { mediaId, unitId } = target(tx, prepared.length);
+  return await db.transaction(async (tx) => {
+    const { mediaId, unitId } = await target(tx, prepared.length);
 
     // Untertitel
     const subtitleIds: number[] = [];
     for (const batch of chunks(prepared)) {
-      const rows = tx
+      const rows = await tx
         .insert(subtitles)
         .values(
           batch.map((s) => ({
@@ -204,7 +204,7 @@ async function writeSubtitles(
     // Grundformen inkl. Bedeutungen und Kanji
     for (const [key, { baseForm, pos, reading, dictionaryForm }] of missing) {
       const entry = lookups.get(key) ?? null;
-      const [row] = tx
+      const [row] = await tx
         .insert(lemmas)
         .values({
           baseForm,
@@ -221,7 +221,7 @@ async function writeSubtitles(
       if (!row) continue;
 
       if (entry?.meanings.length) {
-        tx.insert(lemmaMeanings)
+        await tx.insert(lemmaMeanings)
           .values(
             entry.meanings.map((m, position) => ({
               lemmaId: row.id,
@@ -234,11 +234,11 @@ async function writeSubtitles(
           .run();
       }
 
-      insertKanji(tx, row.id, baseForm);
+      await insertKanji(tx, row.id, baseForm);
     }
 
     const lemmaIds = new Map(
-      selectLemmasSync(tx, [...wanted.values()]).map((l) => [lemmaKey(l.baseForm, l.pos), l.id]),
+      (await selectLemmas(tx, [...wanted.values()])).map((l) => [lemmaKey(l.baseForm, l.pos), l.id]),
     );
 
     // Formen
@@ -255,12 +255,12 @@ async function writeSubtitles(
     }
 
     for (const batch of chunks([...formValues.values()])) {
-      tx.insert(wordForms).values(batch).onConflictDoNothing().run();
+      await tx.insert(wordForms).values(batch).onConflictDoNothing().run();
     }
 
     const formIds = new Map<string, number>();
     for (const batch of chunks([...formValues.values()])) {
-      const rows = tx
+      const rows = await tx
         .select({ id: wordForms.id, lemmaId: wordForms.lemmaId, surface: wordForms.surface })
         .from(wordForms)
         .where(
@@ -288,7 +288,7 @@ async function writeSubtitles(
     );
 
     for (const batch of chunks(occurrenceValues)) {
-      tx.insert(occurrences).values(batch).run();
+      await tx.insert(occurrences).values(batch).run();
     }
 
     return {
@@ -302,17 +302,15 @@ async function writeSubtitles(
   });
 }
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
-function upsertMedia(tx: Tx, input: ImportSubtitlesInput["media"]): number {
-  const found = tx
+async function upsertMedia(tx: Db, input: ImportSubtitlesInput["media"]): Promise<number> {
+  const found = await tx
     .select({ id: media.id })
     .from(media)
     .where(and(eq(media.title, input.title), eq(media.type, input.type)))
     .get();
   if (found) return found.id;
 
-  const [row] = tx
+  const [row] = await tx
     .insert(media)
     .values({ title: input.title, type: input.type, language: input.language ?? "ja" })
     .returning({ id: media.id })
@@ -320,11 +318,11 @@ function upsertMedia(tx: Tx, input: ImportSubtitlesInput["media"]): number {
   return row.id;
 }
 
-function findMediaUnit(tx: Tx, mediaId: number, unit: ImportSubtitlesInput["unit"]): number | null {
+async function findMediaUnit(tx: Db, mediaId: number, unit: ImportSubtitlesInput["unit"]): Promise<number | null> {
   const eqOrNull = (column: typeof mediaUnits.season | typeof mediaUnits.number, value: number | null | undefined): SQL =>
     value == null ? isNull(column) : eq(column, value);
 
-  const found = tx
+  const found = await tx
     .select({ id: mediaUnits.id })
     .from(mediaUnits)
     .where(
@@ -338,14 +336,14 @@ function findMediaUnit(tx: Tx, mediaId: number, unit: ImportSubtitlesInput["unit
   return found?.id ?? null;
 }
 
-function insertKanji(tx: Tx, lemmaId: number, baseForm: string) {
+async function insertKanji(tx: Db, lemmaId: number, baseForm: string) {
   const characters = [...baseForm];
   for (const [position, character] of characters.entries()) {
     if (!HAN.test(character)) continue;
 
-    tx.insert(kanji).values({ character }).onConflictDoNothing().run();
-    const row = tx.select({ id: kanji.id }).from(kanji).where(eq(kanji.character, character)).get()!;
-    tx.insert(lemmaKanji)
+    await tx.insert(kanji).values({ character }).onConflictDoNothing().run();
+    const row = (await tx.select({ id: kanji.id }).from(kanji).where(eq(kanji.character, character)).get())!;
+    await tx.insert(lemmaKanji)
       .values({ lemmaId, kanjiId: row.id, position })
       .onConflictDoNothing()
       .run();
@@ -360,18 +358,14 @@ function lemmaFilter(refs: LemmaRef[]) {
 }
 
 async function selectLemmas(db: Db, refs: LemmaRef[]) {
-  return selectLemmasSync(db, refs);
-}
-
-function selectLemmasSync(db: Db | Tx, refs: LemmaRef[]) {
   const result: { id: number; baseForm: string; pos: string }[] = [];
   for (const batch of chunks(refs)) {
     result.push(
-      ...db
+      ...(await db
         .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos })
         .from(lemmas)
         .where(lemmaFilter(batch))
-        .all(),
+        .all()),
     );
   }
   return result;

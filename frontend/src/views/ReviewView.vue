@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, formatTime, seasonLabel, unitLabel, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
+import { api, formatTime, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
@@ -107,6 +107,27 @@ function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
   };
 }
 
+/** DeepL ist eingerichtet */
+const canTranslate = ref(false);
+const translation = ref<LineTranslation | null>(null);
+const translationError = ref<string | null>(null);
+
+/** Schon beim Aufschlagen der Karte laden, damit die Übersetzung mit der Antwort da ist. */
+async function loadTranslation() {
+  translation.value = null;
+  translationError.value = null;
+  const current = card.value;
+  const example = current?.examples[0];
+  if (!example || !canTranslate.value) return;
+  try {
+    const result = await api.translateLine(example);
+    if (card.value === current) translation.value = result;
+  } catch (e) {
+    if (card.value === current) translationError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+watch([card, canTranslate], loadTranslation);
+
 function play(example: ReviewExample) {
   const scene = sceneOf(example);
   if (scene) playScene(scene);
@@ -162,7 +183,10 @@ const back = computed(() => {
   return { label: "Library", to: "/" };
 });
 
-onMounted(() => window.addEventListener("keydown", onKey));
+onMounted(async () => {
+  window.addEventListener("keydown", onKey);
+  canTranslate.value = (await api.features().catch(() => null))?.translation ?? false;
+});
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
   refreshDueCounts();
@@ -228,6 +252,7 @@ watch(
             <mark v-if="i === 1">{{ part }}</mark><template v-else>{{ part }}</template>
           </template>
         </p>
+        <p v-if="revealed && translation" class="flash-translation" lang="en">{{ translation.sentence }}</p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
@@ -247,6 +272,10 @@ watch(
           <span v-if="card.baseMeanings.length" class="muted" lang="en">&ensp;{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
         <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
+        <p v-if="translation" class="flash-in-sentence" lang="en">
+          <span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong>
+        </p>
+        <p v-else-if="translationError" class="muted hint">No translation of the sentence: {{ translationError }}</p>
         <ol v-if="card.meanings.length" class="flash-meanings">
           <li v-for="meaning in card.meanings.slice(0, 5)" :key="meaning">{{ meaning }}</li>
         </ol>

@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+.git
+.vscode
+.idea
+.env
+.env.*
+data
+backend/test
+**/*.log
+compose*.yaml
+Dockerfile
+README.md

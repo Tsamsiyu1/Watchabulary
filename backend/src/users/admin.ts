@@ -15,25 +15,25 @@ export class UserAdminError extends Error {
   }
 }
 
-export function listUsers(db: Db) {
-  const providers = db.select({ userId: accounts.userId, provider: accounts.providerId }).from(accounts).all();
+export async function listUsers(db: Db) {
+  const providers = await db.select({ userId: accounts.userId, provider: accounts.providerId }).from(accounts).all();
   const lastActive = new Map(
-    db
+    (await db
       .select({ userId: sessions.userId, at: max(sessions.updatedAt) })
       .from(sessions)
       .groupBy(sessions.userId)
-      .all()
+      .all())
       .map((row) => [row.userId, row.at]),
   );
   const words = new Map(
-    db
+    (await db
       .select({ userId: learningProgress.userId, count: count() })
       .from(learningProgress)
       .groupBy(learningProgress.userId)
-      .all()
+      .all())
       .map((row) => [row.userId, row.count]),
   );
-  return db
+  return (await db
     .select({
       id: users.id,
       username: users.username,
@@ -43,7 +43,7 @@ export function listUsers(db: Db) {
     })
     .from(users)
     .orderBy(users.id)
-    .all()
+    .all())
     .map(({ displayUsername, ...user }) => {
       const own = providers.filter((p) => p.userId === user.id).map((p) => p.provider);
       return {
@@ -58,8 +58,8 @@ export function listUsers(db: Db) {
     });
 }
 
-function requireUser(db: Db, userId: number) {
-  if (!db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) {
+async function requireUser(db: Db, userId: number) {
+  if (!(await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get())) {
     throw new UserAdminError(404, "User not found");
   }
 }
@@ -69,9 +69,9 @@ function requireUser(db: Db, userId: number) {
  * selbst betroffen. So bleibt immer ein Admin übrig, auch wenn sich zwei
  * gleichzeitig die Rechte entziehen (sonst wäre die Einrichtung wieder offen).
  */
-function requireOtherAdmin(db: Db, actorId: number, userId: number, action: string) {
+async function requireOtherAdmin(db: Db, actorId: number, userId: number, action: string) {
   if (actorId === userId) throw new UserAdminError(400, `You cannot ${action} your own account`);
-  const actor = db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, actorId)).get();
+  const actor = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, actorId)).get();
   if (!actor?.isAdmin) throw new UserAdminError(403, "Admins only");
 }
 
@@ -93,55 +93,60 @@ export async function createUser(db: Db, auth: Auth, input: { username: string; 
   }
   const password = await hashPassword(auth, input.password);
 
-  return db.transaction((tx) => {
-    if (tx.select({ id: users.id }).from(users).where(eq(users.username, username)).get()) {
+  return await db.transaction(async (tx) => {
+    if (await tx.select({ id: users.id }).from(users).where(eq(users.username, username)).get()) {
       throw new UserAdminError(409, "Username is already taken");
     }
-    const user = tx
+    const user = await tx
       .insert(users)
       .values({ username, displayUsername, name: displayUsername, email: placeholderEmail(username), isAdmin: input.isAdmin })
       .returning({ id: users.id })
       .get();
     const now = new Date();
-    tx.insert(accounts)
+    await tx.insert(accounts)
       .values({ accountId: String(user.id), providerId: "credential", userId: user.id, password, createdAt: now, updatedAt: now })
       .run();
     return user.id;
   });
 }
 
-export function setAdmin(db: Db, actorId: number, userId: number, isAdmin: boolean) {
-  requireUser(db, userId);
-  requireOtherAdmin(db, actorId, userId, "change the role of");
-  db.update(users).set({ isAdmin }).where(eq(users.id, userId)).run();
+export async function setAdmin(db: Db, actorId: number, userId: number, isAdmin: boolean) {
+  await db.transaction(async (tx) => {
+    await requireUser(tx, userId);
+    await requireOtherAdmin(tx, actorId, userId, "change the role of");
+    await tx.update(users).set({ isAdmin }).where(eq(users.id, userId)).run();
+  });
 }
 
 /** Setzt ein neues Passwort und meldet den Nutzer überall ab. */
 export async function resetPassword(db: Db, auth: Auth, actorId: number, userId: number, newPassword: string) {
-  requireUser(db, userId);
+  await requireUser(db, userId);
   const password = await hashPassword(auth, newPassword);
-  requireOtherAdmin(db, actorId, userId, "reset the password of");
-  requireUser(db, userId);
 
-  db.transaction((tx) => {
+  await db.transaction(async (tx) => {
+    await requireOtherAdmin(tx, actorId, userId, "reset the password of");
+    await requireUser(tx, userId);
     const now = new Date();
-    const updated = tx
+    const updated = await tx
       .update(accounts)
       .set({ password, updatedAt: now })
       .where(and(eq(accounts.userId, userId), eq(accounts.providerId, "credential")))
-      .run();
-    if (updated.changes === 0) {
-      tx.insert(accounts)
+      .returning({ id: accounts.id })
+      .get();
+    if (!updated) {
+      await tx.insert(accounts)
         .values({ accountId: String(userId), providerId: "credential", userId, password, createdAt: now, updatedAt: now })
         .run();
     }
-    tx.delete(sessions).where(eq(sessions.userId, userId)).run();
+    await tx.delete(sessions).where(eq(sessions.userId, userId)).run();
   });
 }
 
 /** Löscht das Konto samt Lernstand (ON DELETE CASCADE). Medien bleiben. */
-export function deleteUser(db: Db, actorId: number, userId: number) {
-  requireUser(db, userId);
-  requireOtherAdmin(db, actorId, userId, "delete");
-  db.delete(users).where(eq(users.id, userId)).run();
+export async function deleteUser(db: Db, actorId: number, userId: number) {
+  await db.transaction(async (tx) => {
+    await requireUser(tx, userId);
+    await requireOtherAdmin(tx, actorId, userId, "delete");
+    await tx.delete(users).where(eq(users.id, userId)).run();
+  });
 }

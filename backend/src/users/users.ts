@@ -7,7 +7,7 @@ export const progressStatuses = ["new", "learning", "known", "ignored"] as const
 export type ProgressStatus = (typeof progressStatuses)[number];
 
 /** Setzt den Lernstand einer Form oder Grundform. */
-export function setProgress(
+export async function setProgress(
   db: Db,
   userId: number,
   kind: LearningMode,
@@ -15,33 +15,35 @@ export function setProgress(
   status: ProgressStatus,
 ) {
   const column = kind === "form" ? learningProgress.formId : learningProgress.lemmaId;
-  const existing = db
-    .select({ id: learningProgress.id, addedAt: learningProgress.addedAt })
-    .from(learningProgress)
-    .where(and(eq(learningProgress.userId, userId), eq(column, id)))
-    .get();
+  await db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ id: learningProgress.id, addedAt: learningProgress.addedAt })
+      .from(learningProgress)
+      .where(and(eq(learningProgress.userId, userId), eq(column, id)))
+      .get();
 
-  if (existing) {
-    db.update(learningProgress)
-      .set({
+    if (existing) {
+      await tx.update(learningProgress)
+        .set({
+          status,
+          lastSeenAt: new Date(),
+          // Erstes Mal "lernen": ab jetzt im Vokabeltrainer
+          ...(status === "learning" && !existing.addedAt ? { addedAt: new Date() } : {}),
+        })
+        .where(eq(learningProgress.id, existing.id))
+        .run();
+      return;
+    }
+
+    await tx.insert(learningProgress)
+      .values({
+        userId,
+        formId: kind === "form" ? id : null,
+        lemmaId: kind === "lemma" ? id : null,
         status,
         lastSeenAt: new Date(),
-        // Erstes Mal "lernen": ab jetzt im Vokabeltrainer
-        ...(status === "learning" && !existing.addedAt ? { addedAt: new Date() } : {}),
+        addedAt: status === "learning" ? new Date() : null,
       })
-      .where(eq(learningProgress.id, existing.id))
       .run();
-    return;
-  }
-
-  db.insert(learningProgress)
-    .values({
-      userId,
-      formId: kind === "form" ? id : null,
-      lemmaId: kind === "lemma" ? id : null,
-      status,
-      lastSeenAt: new Date(),
-      addedAt: status === "learning" ? new Date() : null,
-    })
-    .run();
+  });
 }

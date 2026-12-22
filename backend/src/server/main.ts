@@ -10,7 +10,7 @@ const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
 
 const db = getDb();
-runMigrations(db);
+await runMigrations(db);
 
 const tokenizer = await Tokenizer.create();
 const dictionary = createDictionaryService({
@@ -22,7 +22,7 @@ const dictionary = createDictionaryService({
 });
 await dictionary.start();
 
-const settings = createServerSettings(db, { env: config.settingsFromEnv });
+const settings = await createServerSettings(db, { env: config.settingsFromEnv });
 
 const app = await buildApp({
   db,
@@ -43,6 +43,9 @@ const app = await buildApp({
   },
   get subtitleProviders() {
     return settings.subtitleProviders;
+  },
+  get deepl() {
+    return settings.deepl;
   },
   auth: createAuth({
     db,
@@ -65,6 +68,7 @@ const shutdown = async () => {
   await app.close();
   tokenizer.close();
   await dictionary.close();
+  await db.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

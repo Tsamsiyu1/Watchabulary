@@ -29,7 +29,7 @@ export interface DictionaryService {
   readonly current: Dictionary | null;
   /** Wird gerade geladen oder aufbereitet? */
   readonly busy: boolean;
-  status(): DictionaryStatus;
+  status(): Promise<DictionaryStatus>;
   /** Öffnet ein vorhandenes Wörterbuch und trägt fehlende Bedeutungen nach. */
   start(): Promise<void>;
   /** Lädt das neueste Wörterbuch. false, wenn schon etwas läuft. */
@@ -144,13 +144,13 @@ export function createDictionaryService(options: {
       return running !== null;
     },
 
-    status() {
+    async status() {
       const functionWords = sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `);
-      const words = db.get<{ total: number; withoutMeaning: number }>(sql`
+      const [words] = await db.rows<{ total: number; withoutMeaning: number }>(sql`
         SELECT count(*) AS total,
-          coalesce(sum(NOT EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = l.id)), 0) AS withoutMeaning
+          count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = l.id)) AS "withoutMeaning"
         FROM lemmas l
-        WHERE l.removed = 0 AND l.pos NOT IN (${functionWords})
+        WHERE NOT l.removed AND l.pos NOT IN (${functionWords})
           AND EXISTS (SELECT 1 FROM word_forms wf JOIN occurrences o ON o.form_id = wf.id WHERE wf.lemma_id = l.id)
       `);
       return { installed: current !== null, running, error, words };

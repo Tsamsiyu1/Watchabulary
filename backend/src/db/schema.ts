@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -62,6 +63,21 @@ export const serverSettings = sqliteTable("server_settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).$type<unknown>().notNull(),
 });
+
+/** Übersetzungen von Untertitelzeilen und Wörtern darin (DeepL), damit jede nur einmal angefragt wird. */
+export const lineTranslations = sqliteTable(
+  "line_translations",
+  {
+    subtitleId: integer("subtitle_id")
+      .notNull()
+      .references(() => subtitles.id, { onDelete: "cascade" }),
+    /** Wort, wie es in der Zeile steht. Leer = die ganze Zeile */
+    surface: text("surface").notNull(),
+    language: text("language").notNull(),
+    translation: text("translation").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subtitleId, table.surface, table.language] })],
+);
 
 /** Angemeldete Sitzungen (Better Auth). */
 export const sessions = sqliteTable(

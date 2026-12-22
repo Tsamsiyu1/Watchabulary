@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { jlptWords, type LearningMode } from "../db/schema.js";
+import { cardStateOf } from "./learnable.js";
 
 export const JLPT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../resources/jlpt.csv");
 export const JLPT_LEVELS = [5, 4, 3, 2, 1] as const;
@@ -13,18 +14,18 @@ export const JLPT_LEVELS = [5, 4, 3, 2, 1] as const;
  * Lädt resources/jlpt.csv in die Tabelle jlpt_words, wenn sie leer ist oder
  * die Datei inzwischen mehr/weniger Einträge hat (z. B. nach einem Update).
  */
-export function syncJlptWords(db: Db, file = JLPT_FILE) {
+export async function syncJlptWords(db: Db, file = JLPT_FILE) {
   const lines = readFileSync(file, "utf8").trim().split(/\r?\n/).slice(1);
-  const current = db.get<{ count: number }>(sql`SELECT count(*) AS count FROM jlpt_words`)?.count ?? 0;
+  const current = (await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM jlpt_words`))[0]?.count ?? 0;
   if (current === lines.length) return;
 
   const rows = lines.map((line) => {
     const [jmdictId, level, kanji, kana] = line.split(",");
     return { jmdictId, level: Number(level), kanji: kanji ?? "", kana: kana ?? "" };
   });
-  db.transaction((tx) => {
-    tx.delete(jlptWords).run();
-    for (let i = 0; i < rows.length; i += 500) tx.insert(jlptWords).values(rows.slice(i, i + 500)).run();
+  await db.transaction(async (tx) => {
+    await tx.delete(jlptWords).run();
+    for (let i = 0; i < rows.length; i += 500) await tx.insert(jlptWords).values(rows.slice(i, i + 500)).run();
   });
 }
 
@@ -46,34 +47,35 @@ export interface JlptLevelStats {
  * gelernt sind. JLPT-Stufen gelten für Grundformen; im Formen-Modus zählt
  * eine Grundform als gelernt, sobald eine ihrer Formen gelernt ist.
  */
-export function getJlptStats(db: Db, userId: number, mode: LearningMode): JlptLevelStats[] {
+export async function getJlptStats(db: Db, userId: number, mode: LearningMode): Promise<JlptLevelStats[]> {
+  const state = cardStateOf(sql`lp.card`);
   const progressJoin =
     mode === "lemma"
       ? sql`LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.lemma_id = lj.lemma_id`
       : sql`LEFT JOIN word_forms wf2 ON wf2.lemma_id = lj.lemma_id
             LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.form_id = wf2.id`;
 
-  const rows = db.all<{ level: number; inMedia: number; learned: number; learning: number }>(sql`
+  const rows = await db.rows<{ level: number; inMedia: number; learned: number; learning: number }>(sql`
     WITH used AS (
       SELECT DISTINCT wf.lemma_id FROM occurrences o JOIN word_forms wf ON wf.id = o.form_id
-      JOIN lemmas l ON l.id = wf.lemma_id AND l.removed = 0
+      JOIN lemmas l ON l.id = wf.lemma_id AND NOT l.removed
     ),
     per_lemma AS (
       SELECT lj.level, lj.lemma_id,
-        max(lp.status = 'known' OR (lp.status = 'learning' AND json_extract(lp.card, '$.state') = 2)) AS learned,
-        max(lp.status = 'learning' AND coalesce(json_extract(lp.card, '$.state'), 0) <> 2) AS learning
+        max(CASE WHEN lp.status = 'known' OR (lp.status = 'learning' AND ${state} = 2) THEN 1 ELSE 0 END) AS learned,
+        max(CASE WHEN lp.status = 'learning' AND coalesce(${state}, 0) <> 2 THEN 1 ELSE 0 END) AS learning
       FROM lemma_jlpt lj
       JOIN used ON used.lemma_id = lj.lemma_id
       ${progressJoin}
       WHERE lj.level IS NOT NULL
-      GROUP BY lj.lemma_id
+      GROUP BY lj.lemma_id, lj.level
     )
-    SELECT level, count(*) AS inMedia,
-      coalesce(sum(learned = 1), 0) AS learned,
-      coalesce(sum(learned IS NOT 1 AND learning = 1), 0) AS learning
+    SELECT level, count(*) AS "inMedia",
+      count(*) FILTER (WHERE learned = 1) AS learned,
+      count(*) FILTER (WHERE learned = 0 AND learning = 1) AS learning
     FROM per_lemma GROUP BY level
   `);
-  const totals = db.all<{ level: number; total: number }>(
+  const totals = await db.rows<{ level: number; total: number }>(
     sql`SELECT level, count(*) AS total FROM jlpt_words GROUP BY level`,
   );
 
@@ -90,10 +92,10 @@ export function getJlptStats(db: Db, userId: number, mode: LearningMode): JlptLe
 }
 
 /** JLPT-Stufen für eine Menge von Grundformen (lemma_id → Stufe). */
-export function jlptLevelsFor(db: Db, lemmaIds: number[]): Map<number, number> {
+export async function jlptLevelsFor(db: Db, lemmaIds: number[]): Promise<Map<number, number>> {
   if (lemmaIds.length === 0) return new Map();
-  const rows = db.all<{ lemmaId: number; level: number }>(sql`
-    SELECT lemma_id AS lemmaId, level FROM lemma_jlpt
+  const rows = await db.rows<{ lemmaId: number; level: number }>(sql`
+    SELECT lemma_id AS "lemmaId", level FROM lemma_jlpt
     WHERE level IS NOT NULL AND lemma_id IN (${sql.join(lemmaIds.map((id) => sql`${id}`), sql`, `)})
   `);
   return new Map(rows.map((row) => [row.lemmaId, row.level]));

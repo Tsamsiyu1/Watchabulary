@@ -62,16 +62,16 @@ export async function refreshTmdbArtwork(
   mediaId: number,
   override?: { tmdbId: number; type: "tv" | "movie" },
 ): Promise<boolean> {
-  const entry = db.select().from(media).where(eq(media.id, mediaId)).get();
+  const entry = await db.select().from(media).where(eq(media.id, mediaId)).get();
   if (!entry) return false;
-  const units = db.select().from(mediaUnits).where(eq(mediaUnits.mediaId, mediaId)).all();
+  const units = await db.select().from(mediaUnits).where(eq(mediaUnits.mediaId, mediaId)).all();
   const type = override?.type ?? (units.every((u) => u.number === null) ? "movie" : "tv");
 
   const id = override?.tmdbId ?? (entry.tmdbType === type ? entry.tmdbId : null);
   const found = id ? await tmdb.details(type, id) : await tmdb.search(type, entry.title);
   if (!found) return false;
 
-  db.update(media)
+  await db.update(media)
     .set({ tmdbType: type, tmdbId: found.id, tmdbPosterPath: found.posterPath })
     .where(eq(media.id, mediaId))
     .run();
@@ -83,7 +83,7 @@ export async function refreshTmdbArtwork(
       if (!season) continue;
       for (const unit of units.filter((u) => (u.season ?? 1) === seasonNumber)) {
         const still = season.episodes.find((e) => e.number === unit.number)?.stillPath ?? null;
-        db.update(mediaUnits)
+        await db.update(mediaUnits)
           .set({ tmdbSeasonPosterPath: season.posterPath, tmdbStillPath: still })
           .where(and(eq(mediaUnits.id, unit.id), eq(mediaUnits.mediaId, mediaId)))
           .run();

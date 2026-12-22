@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import type { Db } from "../src/db/index.js";
+import { createTestDb } from "./helpers/db.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { createJimakuClient } from "../src/subtitle-providers/jimaku.js";
@@ -210,8 +211,7 @@ describe("Suche beim Import", () => {
     app.inject({ method, url, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}) }, ...(payload ? { payload } : {}) });
 
   async function setup(respond?: Parameters<typeof fakeApi>[0]) {
-    db = createDb(":memory:");
-    runMigrations(db);
+    db = await createTestDb();
     const { client: jellyfin } = createFakeJellyfin();
     api = fakeApi(respond);
     const subtitleProviders = [createOpenSubtitlesClient({ apiKey: "key", fetch: api.fetch })];
@@ -225,7 +225,7 @@ describe("Suche beim Import", () => {
     tokenizer = await Tokenizer.create();
   });
   afterAll(() => tokenizer.close());
-  beforeEach(() => setup());
+  beforeEach(async () => await setup());
 
   const search = (source: string) => send("GET", `/api/jellyfin/items/${EPISODE_ID}/subtitle-search?source=${source}`);
 

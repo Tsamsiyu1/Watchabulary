@@ -49,13 +49,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   const { db, tokenizer, requireAdmin } = deps;
 
   /** Jellyfin-Zugang des angemeldeten Nutzers oder eine passende Fehlermeldung. */
-  function session(request: FastifyRequest, reply: FastifyReply): { client: JellyfinClient; session: JellyfinSession } | null {
+  async function session(request: FastifyRequest, reply: FastifyReply): Promise<{ client: JellyfinClient; session: JellyfinSession } | null> {
     const { jellyfin } = deps;
     if (!jellyfin) {
       reply.code(404).send({ error: "No Jellyfin server configured" });
       return null;
     }
-    const jfSession = getJellyfinSession(db, request.userId);
+    const jfSession = await getJellyfinSession(db, request.userId);
     if (!jfSession) {
       reply.code(403).send({ error: "Link your account to Jellyfin first (under “Account”)" });
       return null;
@@ -76,21 +76,21 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   });
 
   app.get<{ Querystring: { search?: string } }>("/api/jellyfin/library", async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf) return reply;
     return jf.client.searchLibrary(jf.session, request.query.search ?? "");
   });
 
   app.get<{ Params: { id: string } }>("/api/jellyfin/series/:id/episodes", async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     const episodes = await jf.client.episodes(jf.session, request.params.id);
-    const imported = unitsByJellyfinItem(db, episodes.map((e) => e.id));
+    const imported = await unitsByJellyfinItem(db, episodes.map((e) => e.id));
     return episodes.map((episode) => ({ ...episode, mediaUnitId: imported.get(episode.id) ?? null }));
   });
 
   app.get<{ Params: { id: string } }>("/api/jellyfin/items/:id/sources", async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     return jf.client.mediaSources(jf.session, request.params.id);
   });
@@ -100,7 +100,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     "/api/jellyfin/items/:id/subtitle-search",
     { onRequest: requireAdmin },
     async (request, reply) => {
-      const jf = session(request, reply);
+      const jf = await session(request, reply);
       if (!jf || !validId(request.params.id, reply)) return reply;
       const itemId = request.params.id;
       const source = request.query.source ?? "jellyfin";
@@ -142,7 +142,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
 
   /** Bild einer Serie, Staffel oder Folge: Primary (Poster/Standbild) oder Backdrop (Hintergrund). */
   app.get<{ Params: { id: string }; Querystring: { type?: string } }>("/api/jellyfin/items/:id/image", async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
     const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";
@@ -163,12 +163,12 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
  /** Untertitel dieser Episode austauschen statt neu importieren */
  mediaUnitId?: number; type?: string; replace?: boolean };
   }>("/api/jellyfin/import", { onRequest: requireAdmin }, async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf) return reply;
     const { itemId = "", subtitleIndex, remoteSubtitleId, mediaUnitId, type = "anime", replace = false } = request.body ?? {};
     if (!validId(itemId, reply)) return reply;
     // Andere Untertitel für eine schon importierte Episode
-    const unit = mediaUnitId === undefined ? null : getMediaUnit(db, Number(mediaUnitId));
+    const unit = mediaUnitId === undefined ? null : (await getMediaUnit(db, Number(mediaUnitId)));
     if (mediaUnitId !== undefined && unit?.jellyfinItemId !== itemId) {
       return reply.code(400).send({ error: "This episode is not linked to that Jellyfin video" });
     }
@@ -218,8 +218,8 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
         },
         replace,
       });
-      linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
-      setJellyfinArtwork(db, result.mediaUnitId, {
+      await linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
+      await setJellyfinArtwork(db, result.mediaUnitId, {
         mediaItemId: isMovie ? item.id : item.seriesId,
         seasonId: isMovie ? null : item.seasonId,
       });
@@ -238,13 +238,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     { onRequest: requireAdmin },
     async (request, reply) => {
       const unitId = Number(request.params.id);
-      if (!Number.isInteger(unitId) || !getMediaUnit(db, unitId)) {
+      if (!Number.isInteger(unitId) || !(await getMediaUnit(db, unitId))) {
         return reply.code(404).send({ error: "Episode not found" });
       }
       const itemId = request.body?.itemId ?? null;
       if (itemId !== null && !validId(itemId, reply)) return reply;
-      linkMediaUnitToJellyfin(db, unitId, itemId, itemId ? (request.body?.mediaSourceId ?? null) : null);
-      return getMediaUnit(db, unitId);
+      await linkMediaUnitToJellyfin(db, unitId, itemId, itemId ? (request.body?.mediaSourceId ?? null) : null);
+      return await getMediaUnit(db, unitId);
     },
   );
 
@@ -255,7 +255,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   app.get<{ Params: { itemId: string; "*": string }; Querystring: Record<string, string> }>(
     "/api/jellyfin/videos/:itemId/*",
     async (request, reply) => {
-      const jf = session(request, reply);
+      const jf = await session(request, reply);
       if (!jf || !validId(request.params.itemId, reply)) return reply;
       const rest = request.params["*"];
       if (!VIDEO_PATH.test(rest)) return reply.code(400).send({ error: "Invalid path" });
@@ -295,7 +295,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
 
   /** Wiedergabe beendet: Jellyfin hört auf umzuwandeln. Sonst liefe das beim Lernen für mehrere Folgen gleichzeitig. */
   app.delete<{ Params: { id: string } }>("/api/jellyfin/playback/:id", async (request, reply) => {
-    const jf = session(request, reply);
+    const jf = await session(request, reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     const query = new URLSearchParams({ deviceId: `watchabulary-${request.userId}`, playSessionId: request.params.id });
     const response = await jf.client.fetchRaw(jf.session, `/Videos/ActiveEncodings?${query}`, { method: "DELETE" });

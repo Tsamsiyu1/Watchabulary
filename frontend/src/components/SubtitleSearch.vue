@@ -145,7 +145,7 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
       <p v-if="current.loading" class="muted">Searching {{ currentLabel }} …</p>
       <p v-else-if="current.result && !current.result.configured" class="muted">
         {{ currentLabel }} is not set up yet. Add an API key under
-        <RouterLink :to="{ name: 'settings', params: { section: selected } }">{{ currentLabel }}</RouterLink>.
+        <RouterLink :to="{ name: 'connections', params: { tab: 'subtitles' } }">Connections</RouterLink>.
       </p>
       <p v-else-if="current.result?.results.length === 0" class="muted">{{ emptyMessage }}</p>
       <ul v-else-if="current.result">

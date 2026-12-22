@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import { reactive, ref, watch } from "vue";
+
+import { api, type ServerSettings } from "../api/client";
+import { connectionTabs, type ConnectionTab } from "../connections";
+
+/** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Tabs verteilt. */
+type Patch = Parameters<typeof api.saveServerSettings>[0];
+const props = defineProps<{
+  tab: ConnectionTab;
+  settings: ServerSettings;
+  busy: boolean;
+  save: (patch: Patch, success: string) => Promise<boolean>;
+}>();
+
+const jellyfinUrl = ref(props.settings.jellyfinUrl ?? "");
+const tmdbApiKey = ref("");
+const tmdbLanguage = ref(props.settings.tmdbLanguage);
+const jimakuApiKey = ref("");
+const deeplApiKey = ref("");
+const deeplUsage = ref<{ used: number; limit: number } | null>(null);
+const openSubtitles = reactive({ apiKey: "", username: props.settings.openSubtitlesUsername ?? "", password: "" });
+
+const isLocked = (key: string) => props.settings.locked.includes(key);
+
+/** Speichert und setzt nur die Felder dieses Dienstes zurück, Eingaben bei den anderen bleiben stehen. */
+async function store(patch: Patch, success: string) {
+  if (!(await props.save(patch, success))) return;
+  const { settings } = props;
+  if ("jellyfinUrl" in patch) jellyfinUrl.value = settings.jellyfinUrl ?? "";
+  if ("tmdbApiKey" in patch) tmdbApiKey.value = "";
+  if ("tmdbLanguage" in patch) tmdbLanguage.value = settings.tmdbLanguage;
+  if ("jimakuApiKey" in patch) jimakuApiKey.value = "";
+  if ("deeplApiKey" in patch) deeplApiKey.value = "";
+  if (Object.keys(patch).some((key) => key.startsWith("openSubtitles"))) {
+    Object.assign(openSubtitles, { apiKey: "", username: settings.openSubtitlesUsername ?? "", password: "" });
+  }
+}
+
+watch(
+  () => props.tab === "translation" && props.settings.deeplConfigured,
+  async (show) => {
+    deeplUsage.value = show ? await api.deeplUsage().catch(() => null) : null;
+  },
+  { immediate: true },
+);
+
+const saveTmdb = () =>
+  store(
+    {
+      ...(isLocked("tmdbLanguage") ? {} : { tmdbLanguage: tmdbLanguage.value }),
+      ...(tmdbApiKey.value.trim() ? { tmdbApiKey: tmdbApiKey.value } : {}),
+    },
+    "TMDB settings saved.",
+  );
+
+function saveOpenSubtitles() {
+  const { apiKey, password } = openSubtitles;
+  const username = openSubtitles.username.trim();
+  return store(
+    {
+      ...(apiKey.trim() ? { openSubtitlesApiKey: apiKey } : {}),
+      ...(isLocked("openSubtitlesUsername") ? {} : { openSubtitlesUsername: username || null }),
+      // Ohne Benutzername braucht es auch kein Passwort mehr
+      ...(isLocked("openSubtitlesPassword") ? {} : !username ? { openSubtitlesPassword: null } : password ? { openSubtitlesPassword: password } : {}),
+    },
+    "OpenSubtitles settings saved.",
+  );
+}
+
+const removeOpenSubtitles = () =>
+  store({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null }, "OpenSubtitles removed.");
+</script>
+
+<template>
+  <nav class="tabs" aria-label="Connections">
+    <RouterLink v-for="entry in connectionTabs" :key="entry.id" :to="{ name: 'connections', params: { tab: entry.id } }" :class="{ active: tab === entry.id }">
+      {{ entry.label }}
+    </RouterLink>
+  </nav>
+
+  <template v-if="tab === 'media'">
+    <section class="card">
+      <h2>Jellyfin</h2>
+      <p class="muted">Sign in with Jellyfin, import episodes and watch scenes. Leave empty to turn it off.</p>
+      <form class="stack" @submit.prevent="store({ jellyfinUrl }, 'Jellyfin settings saved.')">
+        <label>
+          Server URL
+          <input v-model="jellyfinUrl" type="url" placeholder="https://jellyfin.example.org" :disabled="isLocked('jellyfinUrl')" />
+        </label>
+        <p v-if="isLocked('jellyfinUrl')" class="muted hint">Set by the environment variable JELLYFIN_URL.</p>
+        <button v-else type="submit" :disabled="busy">Save</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>TMDB</h2>
+      <p class="muted">
+        Posters and episode images for uploaded subtitles.
+        {{ settings.tmdbConfigured ? "An API key is set." : "No API key set." }}
+      </p>
+      <form class="stack" @submit.prevent="saveTmdb">
+        <label>
+          API key or read access token
+          <input
+            v-model="tmdbApiKey"
+            type="password"
+            autocomplete="off"
+            :placeholder="settings.tmdbConfigured ? 'Leave empty to keep the current key' : ''"
+            :disabled="isLocked('tmdbApiKey')"
+          />
+        </label>
+        <p v-if="isLocked('tmdbApiKey')" class="muted hint">Set by the environment variable TMDB_API_KEY.</p>
+        <label>
+          Language
+          <input v-model="tmdbLanguage" placeholder="en-US" required :disabled="isLocked('tmdbLanguage')" />
+        </label>
+        <p v-if="isLocked('tmdbLanguage')" class="muted hint">Set by the environment variable TMDB_LANGUAGE.</p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy || (isLocked('tmdbApiKey') && isLocked('tmdbLanguage'))">Save</button>
+          <button
+            v-if="settings.tmdbConfigured && !isLocked('tmdbApiKey')"
+            type="button"
+            :disabled="busy"
+            @click="store({ tmdbApiKey: null }, 'TMDB key removed.')"
+          >
+            Remove key
+          </button>
+        </div>
+      </form>
+    </section>
+  </template>
+
+  <template v-else-if="tab === 'subtitles'">
+    <section class="card">
+      <h2>Jimaku</h2>
+      <p class="muted">
+        Finds Japanese subtitles, mainly for anime.
+        {{ settings.jimakuConfigured ? "An API key is set." : "No API key set." }}
+        You can create a free key on your account page on
+        <a href="https://jimaku.cc/account" target="_blank" rel="noopener noreferrer">jimaku.cc</a>.
+      </p>
+      <form class="stack" @submit.prevent="store({ jimakuApiKey }, 'Jimaku settings saved.')">
+        <label>
+          API key
+          <input
+            v-model="jimakuApiKey"
+            type="password"
+            autocomplete="off"
+            required
+            :placeholder="settings.jimakuConfigured ? 'Enter a new key to replace the current one' : ''"
+            :disabled="isLocked('jimakuApiKey')"
+          />
+        </label>
+        <p v-if="isLocked('jimakuApiKey')" class="muted hint">Set by the environment variable JIMAKU_API_KEY.</p>
+        <div v-else class="user-actions">
+          <button type="submit" :disabled="busy">Save</button>
+          <button v-if="settings.jimakuConfigured" type="button" :disabled="busy" @click="store({ jimakuApiKey: null }, 'Jimaku removed.')">
+            Remove
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>OpenSubtitles</h2>
+      <p class="muted">
+        Finds Japanese subtitles for episodes and movies that have none.
+        {{ settings.openSubtitlesConfigured ? "An API key is set." : "No API key set." }}
+        You can create a free key on
+        <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">opensubtitles.com</a>.
+      </p>
+      <form class="stack" @submit.prevent="saveOpenSubtitles">
+        <label>
+          API key
+          <input
+            v-model="openSubtitles.apiKey"
+            type="password"
+            autocomplete="off"
+            :required="!settings.openSubtitlesConfigured"
+            :placeholder="settings.openSubtitlesConfigured ? 'Leave empty to keep the current key' : ''"
+            :disabled="isLocked('openSubtitlesApiKey')"
+          />
+        </label>
+        <p class="muted hint">The account is optional. It raises the daily download limit.</p>
+        <label>
+          Username
+          <input v-model="openSubtitles.username" autocomplete="off" :disabled="isLocked('openSubtitlesUsername')" />
+        </label>
+        <label>
+          Password
+          <input
+            v-model="openSubtitles.password"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="settings.openSubtitlesPasswordSet ? 'Leave empty to keep the current password' : ''"
+            :disabled="isLocked('openSubtitlesPassword')"
+          />
+        </label>
+        <p v-if="settings.locked.some((key) => key.startsWith('openSubtitles'))" class="muted hint">
+          Disabled fields are set by environment variables (OPENSUBTITLES_…).
+        </p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy">Save</button>
+          <button
+            v-if="settings.openSubtitlesConfigured && !settings.locked.some((key) => key.startsWith('openSubtitles'))"
+            type="button"
+            :disabled="busy"
+            @click="removeOpenSubtitles"
+          >
+            Remove
+          </button>
+        </div>
+      </form>
+    </section>
+  </template>
+
+  <template v-else>
+    <section class="card">
+      <h2>DeepL</h2>
+      <p class="muted">
+        Translates the example sentence on each flashcard and shows what the word means in it. Each line is translated once
+        and then saved. To do this, subtitle lines are sent to DeepL.
+      </p>
+      <p class="muted">
+        {{ settings.deeplConfigured ? "An API key is set." : "No API key set." }}
+        <template v-if="deeplUsage">
+          Used in this billing period: {{ deeplUsage.used.toLocaleString("en-US") }}<template v-if="deeplUsage.limit < 1e12"> of {{ deeplUsage.limit.toLocaleString("en-US") }}</template> characters.
+        </template>
+        You can create a free key on
+        <a href="https://www.deepl.com/en/pro#api" target="_blank" rel="noopener noreferrer">deepl.com</a>.
+      </p>
+      <form class="stack" @submit.prevent="store({ deeplApiKey }, 'DeepL settings saved.')">
+        <label>
+          API key
+          <input
+            v-model="deeplApiKey"
+            type="password"
+            autocomplete="off"
+            required
+            :placeholder="settings.deeplConfigured ? 'Enter a new key to replace the current one' : ''"
+            :disabled="isLocked('deeplApiKey')"
+          />
+        </label>
+        <p v-if="isLocked('deeplApiKey')" class="muted hint">Set by the environment variable DEEPL_API_KEY.</p>
+        <div v-else class="user-actions">
+          <button type="submit" :disabled="busy">Save</button>
+          <button v-if="settings.deeplConfigured" type="button" :disabled="busy" @click="store({ deeplApiKey: null }, 'DeepL removed.')">
+            Remove
+          </button>
+        </div>
+      </form>
+    </section>
+  </template>
+</template>

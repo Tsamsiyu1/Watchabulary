@@ -37,9 +37,9 @@ export interface WordPage {
 }
 
 const conditions: Record<WordFilter, SQL> = {
-  attention: sql`l.removed = 0 AND NOT ${lemmaHasMeaning(sql`l.id`)}`,
-  all: sql`l.removed = 0`,
-  removed: sql`l.removed = 1`,
+  attention: sql`NOT l.removed AND NOT ${lemmaHasMeaning(sql`l.id`)}`,
+  all: sql`NOT l.removed`,
+  removed: sql`l.removed`,
 };
 
 const used = sql`used AS (
@@ -52,28 +52,29 @@ const learnablePos = sql`l.pos NOT IN (${sql.join(
   sql`, `,
 )})`;
 
-export function listWords(db: Db, options: { filter: WordFilter; search?: string; offset?: number }): WordPage {
+export async function listWords(db: Db, options: { filter: WordFilter; search?: string; offset?: number }): Promise<WordPage> {
   const search = options.search?.trim();
-  const pattern = `%${search?.replace(/[\\%_]/g, "\\$&")}%`;
+  // Groß- und Kleinschreibung ist bei LIKE nur in SQLite egal
+  const pattern = `%${search?.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
   const matches = search
-    ? sql`AND (l.base_form LIKE ${pattern} ESCAPE '\\' OR l.reading LIKE ${pattern} ESCAPE '\\'
-        OR EXISTS (SELECT 1 FROM word_forms f WHERE f.lemma_id = l.id AND f.surface LIKE ${pattern} ESCAPE '\\')
-        OR EXISTS (SELECT 1 FROM lemma_meanings m WHERE m.lemma_id = l.id AND m.meaning LIKE ${pattern} ESCAPE '\\'))`
+    ? sql`AND (lower(l.base_form) LIKE ${pattern} ESCAPE '\\' OR lower(l.reading) LIKE ${pattern} ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM word_forms f WHERE f.lemma_id = l.id AND lower(f.surface) LIKE ${pattern} ESCAPE '\\')
+        OR EXISTS (SELECT 1 FROM lemma_meanings m WHERE m.lemma_id = l.id AND lower(m.meaning) LIKE ${pattern} ESCAPE '\\'))`
     : sql``;
   const from = sql`FROM lemmas l JOIN used ON used.id = l.id WHERE ${learnablePos}`;
 
-  const counts = db.get<Record<WordFilter, number>>(sql`
+  const [counts] = await db.rows<Record<WordFilter, number>>(sql`
     WITH ${used} SELECT
-      coalesce(sum(${conditions.attention}), 0) AS attention,
-      coalesce(sum(${conditions.all}), 0) AS "all",
-      coalesce(sum(${conditions.removed}), 0) AS removed
+      count(*) FILTER (WHERE ${conditions.attention}) AS attention,
+      count(*) FILTER (WHERE ${conditions.all}) AS "all",
+      count(*) FILTER (WHERE ${conditions.removed}) AS removed
     ${from}
-  `)!;
-  const total = db.get<{ total: number }>(
+  `);
+  const [{ total }] = await db.rows<{ total: number }>(
     sql`WITH ${used} SELECT count(*) AS total ${from} AND ${conditions[options.filter]} ${matches}`,
-  )!.total;
+  );
 
-  const rows = db.all<{
+  const rows = await db.rows<{
     id: number;
     baseForm: string;
     reading: string | null;
@@ -89,15 +90,15 @@ export function listWords(db: Db, options: { filter: WordFilter; search?: string
       ${from} AND ${conditions[options.filter]} ${matches}
       ORDER BY used.n DESC, l.id LIMIT ${WORDS_PER_PAGE} OFFSET ${options.offset ?? 0}
     )
-    SELECT page.id, page.base_form AS baseForm, page.reading, page.pos, page.removed, page.n AS occurrenceCount,
-      s.text, o.position_start AS positionStart, o.position_end AS positionEnd
+    SELECT page.id, page.base_form AS "baseForm", page.reading, page.pos, page.removed, page.n AS "occurrenceCount",
+      s.text, o.position_start AS "positionStart", o.position_end AS "positionEnd"
     FROM page JOIN occurrences o ON o.id = page.example JOIN subtitles s ON s.id = o.subtitle_id
     ORDER BY page.n DESC, page.id
   `);
 
   const meanings = new Map<number, { language: string; meaning: string }[]>();
   if (rows.length) {
-    for (const row of db
+    for (const row of await db
       .select()
       .from(lemmaMeanings)
       .where(inArray(lemmaMeanings.lemmaId, rows.map((r) => r.id)))
@@ -124,20 +125,25 @@ const shownMeanings = (all: { language: string; meaning: string }[]) =>
   all.filter((m) => m.language === "eng").map((m) => m.meaning);
 
 /** Gibt false zurück, wenn es das Wort nicht gibt. */
-export function updateWord(db: Db, id: number, change: { reading: string | null; meanings: string[] }): boolean {
+export async function updateWord(db: Db, id: number, change: { reading: string | null; meanings: string[] }): Promise<boolean> {
   const meanings = [...new Set(change.meanings.map((m) => m.trim()).filter(Boolean))];
-  return db.transaction((tx) => {
-    const { changes } = tx.update(lemmas).set({ reading: change.reading?.trim() || null }).where(eq(lemmas.id, id)).run();
-    if (changes === 0) return false;
+  return await db.transaction(async (tx) => {
+    const found = await tx
+      .update(lemmas)
+      .set({ reading: change.reading?.trim() || null })
+      .where(eq(lemmas.id, id))
+      .returning({ id: lemmas.id })
+      .get();
+    if (!found) return false;
 
-    const stored = tx.select().from(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).orderBy(lemmaMeanings.position).all();
+    const stored = await tx.select().from(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).orderBy(lemmaMeanings.position).all();
     // Unverändert: Bedeutungen in anderen Sprachen behalten
     if (JSON.stringify(shownMeanings(stored)) === JSON.stringify(meanings)) return true;
 
     // Die Eingabe ersetzt alles, sonst stünde daneben noch die alte Übersetzung
-    tx.delete(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).run();
+    await tx.delete(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).run();
     if (meanings.length) {
-      tx.insert(lemmaMeanings)
+      await tx.insert(lemmaMeanings)
         .values(meanings.map((meaning, position) => ({ lemmaId: id, language: "eng", meaning, position })))
         .run();
     }
@@ -146,6 +152,6 @@ export function updateWord(db: Db, id: number, change: { reading: string | null;
 }
 
 /** Entfernt Wörter überall aus der App oder holt sie zurück. Der Lernstand bleibt gespeichert. */
-export function setWordsRemoved(db: Db, ids: number[], removed: boolean): number {
-  return db.update(lemmas).set({ removed }).where(inArray(lemmas.id, ids)).run().changes;
+export async function setWordsRemoved(db: Db, ids: number[], removed: boolean): Promise<number> {
+  return (await db.update(lemmas).set({ removed }).where(inArray(lemmas.id, ids)).returning({ id: lemmas.id }).all()).length;
 }

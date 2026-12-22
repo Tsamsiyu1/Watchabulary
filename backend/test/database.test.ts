@@ -1,0 +1,140 @@
+import { eq, getTableName, is, sql } from "drizzle-orm";
+import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { copiedTables, copyDatabase } from "../src/db/copy.js";
+import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import * as schema from "../src/db/schema.js";
+import { learningProgress, lemmas, reviewLogs, serverSettings, users, wordForms } from "../src/db/schema.js";
+import { createTestDb } from "./helpers/db.js";
+
+const tables = Object.values(schema).filter((value) => is(value, SQLiteTable)) as SQLiteTable[];
+
+let db: Db;
+beforeEach(async () => {
+  db = await createTestDb();
+});
+
+/** Spalten und Indizes, wie sie die Migrationen angelegt haben. */
+async function structure(table: string) {
+  if (db.kind === "sqlite") {
+    const columns = await db.rows<{ name: string; type: string; notnull: number; pk: number }>(
+      sql`SELECT name, type, "notnull", pk FROM pragma_table_info(${table})`,
+    );
+    const indexes = await db.rows<{ name: string; unique: number }>(
+      sql`SELECT name, "unique" FROM pragma_index_list(${table}) WHERE name NOT LIKE 'sqlite_%'`,
+    );
+    return { columns: columns.map((c) => ({ name: c.name, required: Boolean(c.notnull || c.pk) })), indexes };
+  }
+  const columns = await db.rows<{ name: string; required: number }>(sql`
+    SELECT column_name AS name, is_nullable = 'NO' AS required FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = ${table}`);
+  const indexes = await db.rows<{ name: string; unique: number }>(sql`
+    SELECT c.relname AS name, i.indisunique AS "unique" FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
+    WHERE t.relname = ${table} AND NOT i.indisprimary`);
+  return { columns: columns.map((c) => ({ name: c.name, required: Boolean(c.required) })), indexes };
+}
+
+const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => (a.name < b.name ? -1 : 1));
+
+describe("Migrationen", () => {
+  // Es gibt zwei Ordner mit Migrationen, drizzle/ und drizzle-postgres/. Wer in einem etwas vergisst, merkt es hier.
+  it.each(tables.map((table) => [getTableName(table), table] as const))("%s entspricht schema.ts", async (name, table) => {
+    const wanted = getTableConfig(table);
+    const found = await structure(name);
+    const keys = wanted.primaryKeys.flatMap((key) => key.columns.map((column) => column.name));
+    expect(byName(found.columns)).toEqual(
+      byName(wanted.columns.map((c) => ({ name: c.name, required: c.notNull || c.primary || keys.includes(c.name) }))),
+    );
+    expect(byName(found.indexes.map((i) => ({ name: i.name, unique: Boolean(i.unique) })))).toEqual(
+      byName([
+        ...wanted.indexes.map((i) => ({ name: i.config.name, unique: Boolean(i.config.unique) })),
+        ...wanted.columns.filter((c) => c.isUnique).map((c) => ({ name: c.uniqueName!, unique: true })),
+      ]),
+    );
+  });
+
+  it("lassen sich zweimal ausführen", async () => {
+    await runMigrations(db);
+  });
+});
+
+describe("Transaktionen", () => {
+  const add = (to: Db, username: string) => to.insert(users).values({ username }).run();
+  const names = async () => (await db.select().from(users).orderBy(users.id).all()).map((u) => u.username);
+
+  it("nehmen bei einem Fehler alles zurück", async () => {
+    await expect(
+      db.transaction(async (tx) => {
+        await add(tx, "a");
+        throw new Error("Abbruch");
+      }),
+    ).rejects.toThrow("Abbruch");
+    await add(db, "b");
+    expect(await names()).toEqual(["b"]);
+  });
+
+  it("ziehen gleichzeitige Abfragen von außen nicht mit hinein", async () => {
+    let entered = () => {};
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    const failing = db.transaction(async (tx) => {
+      await add(tx, "innen");
+      entered();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw new Error("Abbruch");
+    });
+    await inside;
+    const outside = add(db, "außen");
+    await expect(failing).rejects.toThrow("Abbruch");
+    await outside;
+    expect(await names()).toEqual(["außen"]);
+  });
+
+  it("laufen nacheinander", async () => {
+    const addIfEmpty = (username: string) =>
+      db.transaction(async (tx) => {
+        if (await tx.select().from(users).limit(1).get()) return;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await add(tx, username);
+      });
+    await Promise.all(["a", "b", "c"].map(addIfEmpty));
+    expect(await names()).toHaveLength(1);
+  });
+
+  it("gehen ineinander auf", async () => {
+    await db.transaction(async (tx) => {
+      await add(tx, "a");
+      await tx.transaction((inner) => add(inner, "b"));
+    });
+    expect(await names()).toEqual(["a", "b"]);
+  });
+});
+
+describe("Umzug in eine andere Datenbank", () => {
+  it("kopiert alle Tabellen außer der JLPT-Liste", () => {
+    expect(copiedTables.map(getTableName).sort()).toEqual(tables.map(getTableName).filter((name) => name !== "jlpt_words").sort());
+  });
+
+  it("behält IDs und Werte und zählt danach weiter", async () => {
+    const from = createDb(":memory:");
+    await runMigrations(from);
+    const addedAt = new Date(1_797_000_000_123);
+    await from.insert(users).values({ id: 7, username: "marcel", isAdmin: true }).run();
+    await from.insert(serverSettings).values({ key: "allowRegistration", value: false }).run();
+    await from.insert(lemmas).values({ id: 3, baseForm: "食べる", pos: "VERB" }).run();
+    await from.insert(wordForms).values({ id: 9, lemmaId: 3, surface: "食べました", grammar: ["polite", "past"] }).run();
+    await from.insert(learningProgress).values({ id: 5, userId: 7, formId: 9, status: "learning", addedAt, card: { state: 2 } }).run();
+    await from.insert(reviewLogs).values({ userId: 7, progressId: 5, rating: 3, state: 0, reviewedAt: new Date(0), log: { a: 1 } }).run();
+
+    await copyDatabase(from, db);
+    for (const table of copiedTables) {
+      expect(await db.select().from(table).all()).toEqual(await from.select().from(table).all());
+    }
+    const { id } = await db.insert(users).values({ username: "neu" }).returning({ id: users.id }).get();
+    expect(id).toBe(8);
+    await expect(copyDatabase(from, db)).rejects.toThrow(/not empty/);
+    expect(await db.select().from(users).where(eq(users.id, 7)).get()).toMatchObject({ username: "marcel", isAdmin: true });
+    await from.close();
+  });
+});

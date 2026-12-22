@@ -7,6 +7,8 @@ import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
 import { listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
+import { DeeplError, type DeeplClient } from "../translation/deepl.js";
+import type { LineTranslator } from "../translation/line-translator.js";
 import { SettingsError, type ServerSettings } from "./settings.js";
 
 const idSchema = z.coerce.number().int().positive();
@@ -30,6 +32,9 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     db: Db;
     auth: Auth;
     settings: ServerSettings | null;
+    translator: LineTranslator;
+    /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
+    readonly deepl: DeeplClient | null;
     dictionaryService?: DictionaryService;
     /** Bei jeder Anfrage gelesen, kann im laufenden Betrieb dazukommen */
     readonly dictionary: Dictionary | null;
@@ -42,6 +47,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     } catch (error) {
       if (error instanceof UserAdminError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof SettingsError) return reply.code(400).send({ error: error.message });
+      if (error instanceof DeeplError) return reply.code(502).send({ error: error.message });
       if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request" });
       throw error;
     }
@@ -55,14 +61,23 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
         return settings.describe();
       }),
     );
+    /** Verbrauchte Zeichen bei DeepL in diesem Monat */
+    app.get("/api/admin/deepl/usage", (_request, reply) =>
+      run(reply, async () => {
+        if (!settings.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
+        return settings.deepl.usage().catch((error: unknown) => {
+          throw error instanceof DeeplError ? new SettingsError(error.message) : error;
+        });
+      }),
+    );
   }
 
   if (dictionaryService) {
-    app.get("/api/admin/dictionary", async () => dictionaryService.status());
+    app.get("/api/admin/dictionary", () => dictionaryService.status());
     /** Lädt das neueste Wörterbuch im Hintergrund, der Stand kommt über GET. */
     app.post("/api/admin/dictionary/install", async (_request, reply) => {
       if (!dictionaryService.install()) return reply.code(409).send({ error: "The dictionary is already being updated" });
-      return reply.code(202).send(dictionaryService.status());
+      return reply.code(202).send(await dictionaryService.status());
     });
   }
 
@@ -70,15 +85,15 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
 
   /** Entfernt mehrere Wörter auf einmal oder holt sie zurück. */
   app.patch("/api/admin/words", (request, reply) =>
-    run(reply, () => {
+    run(reply, async () => {
       const { ids, removed } = removeWordsSchema.parse(request.body);
-      return { changed: setWordsRemoved(db, ids, removed) };
+      return { changed: await setWordsRemoved(db, ids, removed) };
     }),
   );
 
   app.put<{ Params: { id: string } }>("/api/admin/words/:id", (request, reply) =>
-    run(reply, () => {
-      const found = updateWord(db, idSchema.parse(request.params.id), wordSchema.parse(request.body));
+    run(reply, async () => {
+      const found = await updateWord(db, idSchema.parse(request.params.id), wordSchema.parse(request.body));
       return found ? reply.code(204).send() : reply.code(404).send({ error: "Word not found" });
     }),
   );
@@ -95,7 +110,16 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  app.get("/api/admin/users", async () => listUsers(db));
+  /** Vorschlag von DeepL für ein Wort ohne Wörterbucheintrag. Gespeichert wird die Bedeutung erst über PUT. */
+  app.post<{ Params: { id: string } }>("/api/admin/words/:id/translation", (request, reply) =>
+    run(reply, async () => {
+      if (!deps.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
+      const meaning = await deps.translator.word(deps.deepl, idSchema.parse(request.params.id));
+      return meaning === null ? reply.code(404).send({ error: "Word not found" }) : { meaning };
+    }),
+  );
+
+  app.get("/api/admin/users", () => listUsers(db));
 
   app.post("/api/admin/users", (request, reply) =>
     run(reply, async () => {
@@ -105,9 +129,9 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   );
 
   app.patch<{ Params: { id: string } }>("/api/admin/users/:id", (request, reply) =>
-    run(reply, () => {
+    run(reply, async () => {
       const { isAdmin } = z.object({ isAdmin: z.boolean() }).parse(request.body);
-      setAdmin(db, request.userId, idSchema.parse(request.params.id), isAdmin);
+      await setAdmin(db, request.userId, idSchema.parse(request.params.id), isAdmin);
       return reply.code(204).send();
     }),
   );
@@ -121,8 +145,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   );
 
   app.delete<{ Params: { id: string } }>("/api/admin/users/:id", (request, reply) =>
-    run(reply, () => {
-      deleteUser(db, request.userId, idSchema.parse(request.params.id));
+    run(reply, async () => {
+      await deleteUser(db, request.userId, idSchema.parse(request.params.id));
       return reply.code(204).send();
     }),
   );

@@ -19,6 +19,8 @@ import type { JellyfinClient } from "../jellyfin/client.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { SubtitleProvider } from "../subtitle-providers/provider.js";
+import { DeeplError, type DeeplClient } from "../translation/deepl.js";
+import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
@@ -53,6 +55,8 @@ export interface AppDependencies {
   tmdb?: TmdbClient | null;
   /** Optional: Untertitelsuche im Netz (Jimaku, OpenSubtitles) */
   subtitleProviders?: SubtitleProvider[];
+  /** Optional: Übersetzung der Sätze auf den Lernkarten */
+  deepl?: DeeplClient | null;
   /** Vom Admin änderbare Einstellungen */
   settings?: ServerSettings;
   logger?: boolean;
@@ -153,12 +157,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Einstellungen ---------------------------------------------------
 
-  const settingsOf = (userId: number) => ({
-    learningMode: getLearningMode(db, userId),
-    newCardsPerDay: getNewCardsPerDay(db, userId),
+  const settingsOf = async (userId: number) => ({
+    learningMode: await getLearningMode(db, userId),
+    newCardsPerDay: await getNewCardsPerDay(db, userId),
   });
 
-  app.get("/api/settings", async (request) => settingsOf(request.userId));
+  app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
   app.put<{ Body: { learningMode?: string; newCardsPerDay?: number } }>("/api/settings", async (request, reply) => {
     const { learningMode: mode, newCardsPerDay } = request.body ?? {};
@@ -171,9 +175,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     ) {
       return reply.code(400).send({ error: `newCardsPerDay must be between 0 and ${MAX_NEW_CARDS_PER_DAY}` });
     }
-    if (mode !== undefined) setLearningMode(db, request.userId, mode);
-    if (newCardsPerDay !== undefined) setNewCardsPerDay(db, request.userId, newCardsPerDay);
-    return settingsOf(request.userId);
+    if (mode !== undefined) await setLearningMode(db, request.userId, mode);
+    if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
+    return await settingsOf(request.userId);
   });
 
   // --- Vokabeltrainer --------------------------------------------------
@@ -181,12 +185,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; dayStart?: string; lang?: string } };
 
   /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie oder Staffel, Tagesbeginn beim Nutzer. */
-  const reviewScope = (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
+  const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
     const dayStart = new Date(request.query.dayStart ?? "");
     const fallback = new Date();
     fallback.setHours(0, 0, 0, 0);
     return {
-      mode: getLearningMode(db, request.userId),
+      mode: await getLearningMode(db, request.userId),
       mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
       mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
       season: toSeason(request.query.season),
@@ -196,16 +200,36 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   };
 
   app.get<ReviewQuery>("/api/review/counts", async (request) =>
-    getReviewCounts(db, request.userId, reviewScope(request)),
+    await getReviewCounts(db, request.userId, await reviewScope(request)),
   );
 
   app.get<ReviewQuery>("/api/review/next", async (request) => {
-    const scope = reviewScope(request);
+    const scope = await reviewScope(request);
     return {
-      card: getNextCard(db, request.userId, scope),
-      counts: getReviewCounts(db, request.userId, scope),
+      card: await getNextCard(db, request.userId, scope),
+      counts: await getReviewCounts(db, request.userId, scope),
     };
   });
+
+  const translator = createLineTranslator(db);
+
+  /** Satz und Wort auf der Lernkarte übersetzt. Eigene Anfrage, damit die Karte nicht auf DeepL wartet. */
+  app.get<{ Params: { id: string }; Querystring: { start?: string; end?: string } }>(
+    "/api/subtitles/:id/translation",
+    async (request, reply) => {
+      if (!deps.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
+      const id = toId(request.params.id);
+      const start = optionalNumber(request.query.start);
+      const end = optionalNumber(request.query.end);
+      if (!id || start === null || end === null) return reply.code(400).send({ error: "Invalid request" });
+      try {
+        return (await translator.line(deps.deepl, id, { start, end })) ?? reply.code(404).send({ error: "Word not found" });
+      } catch (error) {
+        if (error instanceof DeeplError) return reply.code(502).send({ error: error.message });
+        throw error;
+      }
+    },
+  );
 
   app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(
     "/api/review/:progressId",
@@ -216,7 +240,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         return reply.code(400).send({ error: `rating must be one of ${Object.keys(ratings).join(", ")}` });
       }
       try {
-        return answerCard(db, request.userId, progressId, ratings[rating as keyof typeof ratings]);
+        return await answerCard(db, request.userId, progressId, ratings[rating as keyof typeof ratings]);
       } catch (error) {
         if (error instanceof ReviewError) return reply.code(404).send({ error: error.message });
         throw error;
@@ -226,31 +250,31 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.post<{ Params: { id: string } }>("/api/media-units/:id/deck", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
-    const added = addToDeck(db, request.userId, { mediaUnitId: id }, getLearningMode(db, request.userId));
+    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+    const added = await addToDeck(db, request.userId, { mediaUnitId: id }, await getLearningMode(db, request.userId));
     return { added };
   });
 
   /** Ganze Serie in den Trainer, mit `season` nur eine Staffel ("none" = Folgen ohne Staffel). */
   app.post<{ Params: { id: string }; Querystring: { season?: string } }>("/api/media/:id/deck", async (request, reply) => {
     const id = toId(request.params.id);
-    const entry = id && getMedia(db, id);
+    const entry = id && (await getMedia(db, id));
     if (!entry) return reply.code(404).send({ error: "Not found" });
     const season = toSeason(request.query.season);
     if (season !== undefined && !entry.units.some((unit) => unit.season === season)) {
       return reply.code(404).send({ error: "Season not found" });
     }
-    return { added: addToDeck(db, request.userId, { mediaId: entry.id, season }, getLearningMode(db, request.userId)) };
+    return { added: await addToDeck(db, request.userId, { mediaId: entry.id, season }, await getLearningMode(db, request.userId)) };
   });
 
   // --- Medien ----------------------------------------------------------
 
   /** Bibliothek mit Lernfortschritt pro Serie/Film und pro Episode (im Lernmodus des Nutzers). */
   app.get("/api/media", async (request) => {
-    const mode = getLearningMode(db, request.userId);
-    const byUnit = getProgress(db, request.userId, mode, "unit");
-    const byMedia = getProgress(db, request.userId, mode, "media");
-    return listMedia(db).map((entry) => ({
+    const mode = await getLearningMode(db, request.userId);
+    const byUnit = await getProgress(db, request.userId, mode, "unit");
+    const byMedia = await getProgress(db, request.userId, mode, "media");
+    return (await listMedia(db)).map((entry) => ({
       ...entry,
       progress: byMedia.get(entry.id) ?? emptyProgress(),
       units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
@@ -260,16 +284,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   /** Eine Serie bzw. ein Film mit Folgen, Bildern und Fortschritt. */
   app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {
     const id = toId(request.params.id);
-    const entry = id && getMedia(db, id);
+    const entry = id && (await getMedia(db, id));
     if (!entry) return reply.code(404).send({ error: "Not found" });
-    const mode = getLearningMode(db, request.userId);
-    const byUnit = getProgress(db, request.userId, mode, "unit");
+    const mode = await getLearningMode(db, request.userId);
+    const byUnit = await getProgress(db, request.userId, mode, "unit");
     return {
       ...entry,
-      progress: getProgress(db, request.userId, mode, "media", entry.id).get(entry.id) ?? emptyProgress(),
+      progress: (await getProgress(db, request.userId, mode, "media", entry.id)).get(entry.id) ?? emptyProgress(),
       units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
       // Je Staffel zählt jedes Wort einmal, die Summe der Folgen wäre zu hoch
-      seasons: [...getProgress(db, request.userId, mode, "season", entry.id)].map(([season, progress]) => ({
+      seasons: [...(await getProgress(db, request.userId, mode, "season", entry.id))].map(([season, progress]) => ({
         season: season === NO_SEASON ? null : season,
         progress,
       })),
@@ -280,6 +304,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     tmdb: Boolean(deps.tmdb),
     jellyfin: Boolean(deps.jellyfin),
     dictionary: deps.dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
+    translation: Boolean(deps.deepl),
   }));
 
   /** Bilder von TMDB (neu) laden, optional mit fester TMDB-ID, falls die Suche danebenlag. */
@@ -290,7 +315,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const { tmdb } = deps;
       if (!tmdb) return reply.code(404).send({ error: "No TMDB API key configured (TMDB_API_KEY)" });
       const id = toId(request.params.id);
-      if (!id || !getMedia(db, id)) return reply.code(404).send({ error: "Not found" });
+      if (!id || !(await getMedia(db, id))) return reply.code(404).send({ error: "Not found" });
       const { tmdbId, type } = request.body ?? {};
       const override =
         Number.isInteger(tmdbId) && (type === "tv" || type === "movie") ? { tmdbId: tmdbId as number, type } : undefined;
@@ -301,28 +326,28 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         if (error instanceof TmdbError) return reply.code(502).send({ error: error.message });
         throw error;
       }
-      return getMedia(db, id);
+      return await getMedia(db, id);
     },
   );
 
-  app.get("/api/jlpt", async (request) => getJlptStats(db, request.userId, getLearningMode(db, request.userId)));
+  app.get("/api/jlpt", async (request) => await getJlptStats(db, request.userId, await getLearningMode(db, request.userId)));
 
   app.get("/api/progress", async (request) => {
-    const mode = getLearningMode(db, request.userId);
-    return { mode, ...getOverallProgress(db, request.userId, mode) };
+    const mode = await getLearningMode(db, request.userId);
+    return { mode, ...(await getOverallProgress(db, request.userId, mode)) };
   });
 
   app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
     const id = toId(request.params.id);
-    const unit = id && getMediaUnit(db, id);
+    const unit = id && (await getMediaUnit(db, id));
     if (!unit) return reply.code(404).send({ error: "Episode not found" });
-    const progress = getProgress(db, request.userId, getLearningMode(db, request.userId), "unit", unit.id).get(unit.id);
+    const progress = (await getProgress(db, request.userId, await getLearningMode(db, request.userId), "unit", unit.id)).get(unit.id);
     return { ...unit, progress: progress ?? emptyProgress() };
   });
 
   app.delete<{ Params: { id: string } }>("/api/media-units/:id", { onRequest: requireAdmin }, async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !deleteMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
+    if (!id || !(await deleteMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
     return reply.code(204).send();
   });
 
@@ -347,10 +372,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     Querystring: { mode?: string; lang?: string; functionWords?: string };
   }>("/api/media-units/:id/vocabulary", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
+    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
 
-    const mode = isMode(request.query.mode) ? request.query.mode : getLearningMode(db, request.userId);
-    const items = getEpisodeVocabulary(db, id, {
+    const mode = isMode(request.query.mode) ? request.query.mode : (await getLearningMode(db, request.userId));
+    const items = await getEpisodeVocabulary(db, id, {
       mode,
       userId: request.userId,
       language: request.query.lang ?? "eng",
@@ -366,7 +391,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const itemId = toId(request.params.itemId);
       const { kind } = request.params;
       if (!id || !itemId || !isMode(kind)) return reply.code(400).send({ error: "Invalid request" });
-      return getOccurrences(db, id, kind, itemId);
+      return await getOccurrences(db, id, kind, itemId);
     },
   );
 
@@ -376,7 +401,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const id = toId(request.params.id);
       const before = Math.min(Number(request.query.before ?? 5), 60) * 1000;
       const after = Math.min(Number(request.query.after ?? 5), 60) * 1000;
-      const context = id && getSubtitleContext(db, id, before, after);
+      const context = id && (await getSubtitleContext(db, id, before, after));
       if (!context) return reply.code(404).send({ error: "Subtitle not found" });
       return context;
     },
@@ -391,10 +416,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (!itemId || !isMode(kind) || !isStatus(status)) {
         return reply.code(400).send({ error: `status must be one of ${progressStatuses.join(", ")}` });
       }
-      if (status === "learning" && !isLearnable(db, kind, itemId)) {
+      if (status === "learning" && !(await isLearnable(db, kind, itemId))) {
         return reply.code(422).send({ error: "This word has no meaning or was removed, so it cannot be learned" });
       }
-      setProgress(db, request.userId, kind, itemId, status);
+      await setProgress(db, request.userId, kind, itemId, status);
       return { kind, id: itemId, status };
     },
   );
@@ -431,7 +456,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         replace: field("replace") === "true",
       });
       // Poster im Hintergrund von TMDB holen, falls noch keins da ist
-      const entry = getMedia(db, result.mediaId);
+      const entry = await getMedia(db, result.mediaId);
       if (tmdb && entry && !entry.artwork.posterUrl) {
         refreshTmdbArtwork(db, tmdb, entry.id).catch((error) => request.log.warn({ error }, "Loading TMDB images failed"));
       }
@@ -466,6 +491,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   registerAdminRoutes(app, {
     db,
     auth,
+    translator,
+    get deepl() {
+      return deps.deepl ?? null;
+    },
     settings: deps.settings ?? null,
     dictionaryService: deps.dictionaryService,
     get dictionary() {
