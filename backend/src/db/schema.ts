@@ -472,3 +472,27 @@ export const studies = sqliteTable(
   },
   (table) => [index("studies_user_idx").on(table.userId), index("studies_media_idx").on(table.mediaId)],
 );
+
+/** Geräte (Browser), auf denen ein Nutzer täglich an fällige Karten erinnert wird, siehe reminders/. */
+export const pushDevices = sqliteTable(
+  "push_devices",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Adresse beim Push-Dienst des Browsers, eindeutig je Gerät */
+    endpoint: text("endpoint").notNull().unique(),
+    /** Schlüssel des Browsers, mit denen die Nachricht verschlüsselt wird */
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Uhrzeit der Erinnerung beim Nutzer, z. B. "18:00" */
+    remindAt: text("remind_at").notNull(),
+    /** z. B. "Europe/Berlin" */
+    timeZone: text("time_zone").notNull(),
+    /** Tag beim Nutzer (2027-01-04), für den die Erinnerung erledigt ist */
+    remindedOn: text("reminded_on"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("push_devices_user_idx").on(table.userId)],
+);

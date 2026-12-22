@@ -14,6 +14,7 @@ import {
   unlinkOidc,
   type User,
 } from "../auth";
+import PhoneSettings from "../components/PhoneSettings.vue";
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(oidcError(useRoute().query.error));
@@ -128,6 +129,8 @@ async function linkOidc() {
         <button type="submit">Save</button>
       </form>
     </section>
+
+    <PhoneSettings />
 
     <section v-if="authConfig.oidc" class="card">
       <h2>{{ authConfig.oidc.name }}</h2>
