@@ -2322,7 +2322,7 @@ button.play {
 }
 
 .chart-column.active {
-  background: rgb(0 0 0 / 5%);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .chart-stack {
