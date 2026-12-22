@@ -3,6 +3,8 @@ import { getDb, runMigrations } from "../db/index.js";
 import { createDictionaryService } from "../dictionary/service.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
 import { createAuth } from "../auth/auth.js";
+import { createPushSender } from "../reminders/push.js";
+import { startReminders } from "../reminders/reminders.js";
 import { buildApp } from "./app.js";
 import { createServerSettings } from "./settings.js";
 
@@ -23,6 +25,7 @@ const dictionary = createDictionaryService({
 await dictionary.start();
 
 const settings = await createServerSettings(db, { env: config.settingsFromEnv });
+const push = createPushSender(db);
 
 const app = await buildApp({
   db,
@@ -34,6 +37,7 @@ const app = await buildApp({
   dictionaryService: dictionary,
   staticDir: config.staticDir,
   settings,
+  push,
   // Getter: Der Admin kann das alles im laufenden Betrieb ändern
   get jellyfin() {
     return settings.jellyfin;
@@ -74,7 +78,10 @@ const app = await buildApp({
   logger: true,
 });
 
+const stopReminders = startReminders(db, push, (error) => app.log.warn({ err: error }, "Reminder failed"));
+
 const shutdown = async () => {
+  await stopReminders();
   await app.close();
   tokenizer.close();
   await dictionary.close();

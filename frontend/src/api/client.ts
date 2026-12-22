@@ -385,6 +385,14 @@ const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare, list }: Stud
   return params.toString();
 };
 
+/** Tägliche Erinnerung an fällige Karten auf einem Gerät */
+export interface Reminder {
+  /** "18:00" */
+  time: string;
+  /** z. B. "Europe/Berlin" */
+  timeZone: string;
+}
+
 export interface DictionaryStatus {
   installed: boolean;
   running: { step: string; percent: number } | null;
@@ -532,6 +540,14 @@ export const api = {
   /** Jellyfin soll aufhören, das Video umzuwandeln */
   stopJellyfinPlayback: (id: string) => request<void>(`/api/jellyfin/playback/${id}`, { method: "DELETE", keepalive: true }),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
+
+  pushKey: () => request<{ publicKey: string }>("/api/push"),
+  /** Erinnerung auf dem Gerät mit dieser Push-Adresse, null = aus */
+  getReminder: (endpoint: string) => request<{ reminder: Reminder | null }>("/api/push/device", json("POST", { endpoint })),
+  saveReminder: (subscription: PushSubscription, reminder: Reminder) =>
+    request<{ reminder: Reminder }>("/api/push/device", json("PUT", { ...subscription.toJSON(), ...reminder })),
+  deleteReminder: (endpoint: string) => request<void>("/api/push/device", json("DELETE", { endpoint })),
+  testReminder: (endpoint: string) => request<void>("/api/push/test", json("POST", { endpoint })),
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
