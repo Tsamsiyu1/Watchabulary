@@ -1,6 +1,7 @@
-import { ref } from "vue";
+import { ref, watch } from "vue";
 
 import { api, type Theme, type ThemeColors } from "./api/client";
+import { isPhone } from "./layout";
 
 /** Gewählte Darstellung des Nutzers, app-weit geteilt. */
 export const theme = ref<Theme>("system");
@@ -85,7 +86,8 @@ function customVariables({ background, accent }: ThemeColors, scheme: Scheme, ba
 
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
 const root = document.documentElement;
-let applied: string[] = [...root.style].filter((name) => name.startsWith("--"));
+// --zoom gehört layout.ts
+let applied: string[] = [...root.style].filter((name) => name.startsWith("--") && name !== "--zoom");
 
 function setVariables(variables: Record<string, string>) {
   for (const name of applied) root.style.removeProperty(name);
@@ -95,10 +97,12 @@ function setVariables(variables: Record<string, string>) {
 
 /** Die Leiste des Handys über der App bekommt die Farbe, die darunter anschließt: Kopfzeile oder, auf dem Handy, Hintergrund */
 function colorStatusBar() {
-  const phone = window.matchMedia("(max-width: 720px)").matches;
+  const phone = isPhone.value;
   const color = getComputedStyle(root).getPropertyValue(phone ? "--bg" : "--surface").trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
 }
+
+watch(isPhone, colorStatusBar);
 
 function apply() {
   const { background } = themeColors.value;

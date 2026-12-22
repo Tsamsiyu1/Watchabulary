@@ -9,6 +9,7 @@ import SceneClip from "../components/SceneClip.vue";
 import SentenceText from "../components/SentenceText.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
+import { isPhone } from "../layout";
 import { playback } from "../playback";
 import { currentScene, playScene, sceneOf } from "../scene";
 import { largePlayer, learningMode, refreshDueCounts } from "../settings";
@@ -73,7 +74,7 @@ async function loadNext() {
     card.value = next.card;
     counts.value = next.counts;
     revealed.value = false;
-    if (onPhone()) window.scrollTo(0, 0);
+    if (isPhone.value) window.scrollTo(0, 0);
     sceneFailed.value = false;
     gapShown.value = false;
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
@@ -219,14 +220,12 @@ async function otherScene() {
   }
 }
 
-/** Auf dem Handy passt die Karte nicht immer ganz ins Bild: zur Bedeutung scrollen, bei der nächsten Karte wieder nach oben */
-const onPhone = () => window.matchMedia("(max-width: 720px)").matches;
-
+// Auf dem Handy passt die Karte nicht immer ganz ins Bild: zur Bedeutung scrollen, bei der nächsten Karte wieder nach oben
 function reveal() {
   const heard = concealed.value;
   revealed.value = true;
   if (heard && playback.value.autoplay && playback.value.video) clip.value?.playRevealed();
-  if (onPhone()) nextTick(() => document.querySelector(".flash-meanings")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  if (isPhone.value) nextTick(() => document.querySelector(".flash-meanings")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 
 function onKey(event: KeyboardEvent) {

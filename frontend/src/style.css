@@ -606,7 +606,7 @@ button.link {
 .panel {
   position: sticky;
   top: 5rem;
-  max-height: calc(100vh - 6rem);
+  max-height: calc(100vh / var(--zoom, 1) - 6rem);
   overflow: auto;
 }
 
@@ -690,7 +690,7 @@ mark {
   padding: 0 1px;
 }
 
-@media (max-width: 900px) {
+:where(html.narrow) {
   .home,
   .episode-body.with-panel {
     grid-template-columns: 1fr;
@@ -721,7 +721,7 @@ mark {
 .auth {
   display: grid;
   place-items: center;
-  min-height: 70vh;
+  min-height: calc(70vh / var(--zoom, 1));
 }
 
 .auth-card {
@@ -811,7 +811,7 @@ mark {
 }
 
 /* Server-Einstellungen */
-@media (max-width: 720px) {
+:where(html.narrow) {
   .topbar,
   .topbar-setting {
     flex-wrap: wrap;
@@ -878,7 +878,7 @@ mark {
   max-width: 760px;
 }
 
-@media (max-width: 720px) {
+:where(html.phone) {
   .server-settings {
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
@@ -1449,7 +1449,7 @@ kbd {
 
 .import-section .jf-results,
 .import-section .jf-episodes {
-  max-height: 60vh;
+  max-height: calc(60vh / var(--zoom, 1));
 }
 
 .import-section .success a,
@@ -1618,7 +1618,7 @@ button.play {
 .clip-large .clip-screen {
   width: 100%;
   /* Das Wort darunter soll ohne Scrollen zu sehen sein */
-  max-height: max(240px, 100vh - 26rem);
+  max-height: max(240px, 100vh / var(--zoom, 1) - 26rem);
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
@@ -1869,7 +1869,7 @@ button.play {
   white-space: nowrap;
 }
 
-@media (max-width: 720px) {
+:where(html.phone) {
   .unit-list a.unit-row {
     grid-template-columns: 1fr auto;
   }
@@ -2285,7 +2285,7 @@ button.play {
   font-size: 0.8rem;
 }
 
-@media (max-width: 720px) {
+:where(html.phone) {
   .series-hero {
     grid-template-columns: 110px 1fr;
     padding: 1rem;
@@ -2506,7 +2506,7 @@ label.button:focus-within {
   white-space: pre-line;
 }
 
-@media (max-width: 720px) {
+:where(html.phone) {
   .add-word {
     grid-template-columns: 1fr;
   }
@@ -2657,7 +2657,7 @@ label.button:focus-within {
   white-space: nowrap;
 }
 
-@media (max-width: 720px) {
+:where(html.phone) {
   .chart-date.minor {
     display: none;
   }
@@ -2785,14 +2785,43 @@ label.button:focus-within {
   display: none;
 }
 
+.install-offer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.install-offer img {
+  border-radius: 10px;
+}
+
+.install-offer p {
+  margin: 0.25rem 0 0;
+}
+
+.install-offer div > button {
+  display: block;
+  margin-top: 0.5rem;
+}
+
+.install-offer > .link {
+  grid-column: 2;
+  justify-self: start;
+  padding: 0.4rem 0;
+}
+
 /*
  * Eigenes Layout für das Handy: Navigation unten statt Kopfzeile, alles größer, Knöpfe mindestens so hoch wie ein
- * Finger. Der Block steht am Ende, weil er Regeln von oben überschreibt.
+ * Finger. Die Klasse `phone` setzt layout.ts. Der Block steht am Ende, weil er Regeln von oben überschreibt.
  */
-@media (max-width: 720px) {
-  :root {
+:where(html.phone) {
+  & {
     /* Alle Größen in rem wachsen mit */
     font-size: 112.5%;
+    /* Nur bei „Desktopwebsite“ gesetzt. Vergrößert auch vh, das wird unten wieder herausgerechnet. */
+    zoom: var(--zoom, 1);
   }
 
   .phone-only {
@@ -2939,8 +2968,8 @@ label.button:focus-within {
     position: fixed;
     inset: auto 0 0;
     z-index: 30;
-    max-height: 80vh;
-    max-height: 80dvh;
+    max-height: calc(80vh / var(--zoom, 1));
+    max-height: calc(80dvh / var(--zoom, 1));
     border-radius: var(--radius) var(--radius) 0 0;
     box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.5);
     overscroll-behavior: contain;
@@ -2954,8 +2983,8 @@ label.button:focus-within {
   .review {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
-    min-height: 100dvh;
+    min-height: calc(100vh / var(--zoom, 1));
+    min-height: calc(100dvh / var(--zoom, 1));
   }
 
   .review > * {
@@ -3005,7 +3034,7 @@ label.button:focus-within {
 
   .clip:not(.clip-audio) .clip-screen {
     width: 100%;
-    max-height: 40vh;
+    max-height: calc(40vh / var(--zoom, 1));
     border-radius: 0;
   }
 

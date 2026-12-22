@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { install, installPrompt, isApple, isInstalled } from "../install";
+import { isInstalled } from "../install";
 import { loadReminder, reminder, reminderProblem, saveReminder, testReminder, turnOffReminder } from "../reminder";
+import InstallSteps from "./InstallSteps.vue";
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
@@ -45,9 +46,7 @@ run(loadReminder);
 
     <template v-if="!isInstalled">
       <p class="muted">Put Watchabulary on your home screen to open it like an app.</p>
-      <button v-if="installPrompt" type="button" @click="install">Install app</button>
-      <p v-else-if="isApple">Tap the Share button in Safari, then “Add to Home Screen”.</p>
-      <p v-else>Open the menu of your browser and choose “Install app” or “Add to Home screen”.</p>
+      <InstallSteps />
     </template>
 
     <h3>Daily reminder</h3>
