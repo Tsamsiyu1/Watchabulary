@@ -989,6 +989,11 @@ a.button.disabled {
   font-size: 0.4em;
 }
 
+.flash-listen {
+  font-size: 1.3rem;
+  margin: 0.5rem 0 1rem;
+}
+
 .flash-sentence {
   font-size: 1.3rem;
   color: var(--muted);

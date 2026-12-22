@@ -11,6 +11,7 @@ const sceneSwitches: { key: keyof PlaybackSettings; label: string; hint: string 
   { key: "autoplay", label: "Autoplay", hint: "Play the scene as soon as a card appears" },
   { key: "video", label: "Video", hint: "Show the scene on the card" },
   { key: "audioOnly", label: "Audio only", hint: "Play just the sound of the scene" },
+  { key: "listening", label: "Listening", hint: "Hear the scene first and see the text only with the answer" },
 ];
 
 const switches = computed(() => [
