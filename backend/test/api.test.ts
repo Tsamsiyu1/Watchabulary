@@ -103,6 +103,17 @@ describe("API", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("nennt das Verständnis einer Folge und fragt die nützlichsten Wörter ab", async () => {
+    const response = await app.inject(`/api/media-units/${unitId}/comprehension`);
+    // パン und 食べる je zweimal, 昨日 hat keine Bedeutung
+    expect(response.json()).toMatchObject({ total: 4, understood: 0, percent: 0, percentWithWords: 100, words: [{ occurrenceCount: 2 }, { occurrenceCount: 2 }] });
+    expect((await app.inject("/api/media-units/9999/comprehension")).statusCode).toBe(404);
+    expect((await app.inject(`/api/review/counts?mediaUnitId=${unitId}`)).json()).toMatchObject({ new: 0 });
+    expect((await app.inject(`/api/review/counts?mediaUnitId=${unitId}&prepare=true`)).json()).toMatchObject({ new: 2 });
+    const { card } = (await app.inject(`/api/review/next?mediaUnitId=${unitId}&prepare=true`)).json();
+    expect(card.text).toBe(response.json().words[0].text);
+  });
+
   it("listet Serien mit Episoden", async () => {
     const media = (await app.inject("/api/media")).json();
     expect(media).toMatchObject([

@@ -74,6 +74,22 @@ export interface VocabularyItem {
   jlpt: number | null;
 }
 
+/** Wort, das vor dem Schauen einer Folge viel bringt */
+export type PreparationWord = Pick<
+  VocabularyItem,
+  "kind" | "id" | "text" | "baseForm" | "reading" | "meanings" | "occurrenceCount" | "stage" | "jlpt"
+>;
+
+/** Wie viel vom Gesprochenen einer Folge man versteht, jede Wiederholung eines Worts zählt */
+export interface Comprehension {
+  total: number;
+  understood: number;
+  percent: number;
+  /** Anteil, wenn man `words` auch noch kann */
+  percentWithWords: number;
+  words: PreparationWord[];
+}
+
 /** Wort in der Liste einer JLPT-Stufe, über alle Medien gezählt */
 export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime" | "firstSubtitleId"> {
   lemmaId: number;
@@ -269,16 +285,19 @@ export interface StudyScope {
   season?: number | null;
   /** Wörter dieser JLPT-Stufe aus allen Serien, auch noch nicht aufgenommene */
   jlpt?: number | "all" | null;
+  /** Mit mediaUnitId: nur die Wörter, die für diese Folge am meisten bringen */
+  prepare?: boolean;
 }
 
 const aheadQuery = (ahead?: string | null) => (ahead ? `&ahead=${encodeURIComponent(ahead)}` : "");
 
-const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt }: StudyScope = {}) => {
+const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare }: StudyScope = {}) => {
   const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
   if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
   if (mediaId) params.set("mediaId", String(mediaId));
   if (mediaId && season !== undefined) params.set("season", String(season ?? "none"));
   if (jlpt) params.set("jlpt", String(jlpt));
+  if (prepare) params.set("prepare", "true");
   return params.toString();
 };
 
@@ -506,6 +525,8 @@ export const api = {
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 
+  /** Wie viel man von einer Folge versteht und welche Wörter vorher am meisten bringen */
+  getComprehension: (id: number) => request<Comprehension>(`/api/media-units/${id}/comprehension`),
   getVocabulary: (id: number, mode?: LearningMode) =>
     request<{ mode: LearningMode; items: VocabularyItem[] }>(
       `/api/media-units/${id}/vocabulary${mode ? `?mode=${mode}` : ""}`,

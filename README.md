@@ -55,6 +55,15 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
+### Auf eine Folge vorbereiten
+
+Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
+
+- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort mit „Known“ oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
+- Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
+- Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
+- „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
+
 ### JLPT
 
 Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen. Ein Klick auf N5 bis N1 öffnet die Wortliste der Stufe mit allen Wörtern, die in den eigenen Medien vorkommen. „▶ Scene“ spielt dort bei jedem Klick eine andere Stelle mit dem Wort ab, sofern Jellyfin verbunden ist.
@@ -299,11 +308,12 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `DELETE` | `/api/media-units/:id` | Episode löschen (nur Admins), mit der letzten auch die Serie |
 | `PUT` | `/api/media-units/:id/subtitles` | Untertitel einer Episode durch eine Datei ersetzen (multipart: `file`, nur Admins) |
 | `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
+| `GET` | `/api/media-units/:id/comprehension` | Verstandener Anteil der gesprochenen Wörter und die 20 nützlichsten Wörter |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&prepare=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`). `prepare=true` mit `mediaUnitId`: nur die nützlichsten Wörter der Folge |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |

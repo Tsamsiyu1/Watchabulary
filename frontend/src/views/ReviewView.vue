@@ -20,9 +20,11 @@ const props = defineProps<{
   season?: number | null;
   /** Nur Wörter dieser JLPT-Stufe, aus allen Serien */
   jlpt?: number | "all" | null;
+  /** Vorbereitung auf die Folge: nur die Wörter, die dort am meisten bringen */
+  prepare?: boolean;
 }>();
 
-const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt }));
+const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare }));
 const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
 
 const card = ref<ReviewCard | null>(null);
@@ -209,7 +211,7 @@ async function loadScopeTitle() {
   scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your series` : null;
   if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
-    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
+    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
   } else if (props.series) {
     const media = await api.getMedia(props.series).catch(() => null);
     if (media) scopeTitle.value = props.season === undefined ? media.title : `${media.title} · ${seasonLabel(props.season)}`;
@@ -232,7 +234,7 @@ onBeforeUnmount(() => {
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, props.series, props.season, props.jlpt, learningMode.value],
+  () => [props.episode, props.series, props.season, props.jlpt, props.prepare, learningMode.value],
   () => {
     loading.value = true;
     ahead.value = null;
@@ -272,6 +274,7 @@ watch(
       <p v-else-if="jlpt && !extraChoices.length" class="muted">
         No more {{ jlptName }} words in your series. Import more episodes to find new ones.
       </p>
+      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy watching!</p>
       <p v-else-if="!extraChoices.length" class="muted">
         Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
       </p>
