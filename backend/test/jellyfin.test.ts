@@ -5,7 +5,8 @@ import { createDb, runMigrations, type Db } from "../src/db/index.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
-import { createFakeJellyfin, EPISODE_ID, SERIES_ID } from "./helpers/fake-jellyfin.js";
+import { createJellyfinClient } from "../src/jellyfin/client.js";
+import { createFakeJellyfin, EPISODE_ID, REMOTE_SUBTITLE, REMOTE_SUBTITLE_ENGLISH, SERIES_ID } from "./helpers/fake-jellyfin.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
@@ -78,6 +79,100 @@ describe("Jellyfin-Bibliothek", () => {
   });
 });
 
+describe("Untertitelsuche", () => {
+  it("findet Untertitel im Netz und importiert den gewählten", async () => {
+    await link();
+    const found = (await get(`/api/jellyfin/items/${EPISODE_ID}/subtitle-search`)).json();
+    expect(found).toMatchObject({ results: [{ id: REMOTE_SUBTITLE, provider: "Open Subtitles" }], providers: null, configured: true });
+
+    const none = (await get(`/api/jellyfin/items/${"d".repeat(32)}/subtitle-search`)).json();
+    expect(none).toEqual({ results: [], providers: ["Open Subtitles"], configured: true });
+
+    const imported = await post("/api/jellyfin/import", { itemId: EPISODE_ID, remoteSubtitleId: REMOTE_SUBTITLE });
+    expect(imported.statusCode).toBe(201);
+    const unit = await get(`/api/media-units/${imported.json().mediaUnitId}`);
+    expect(unit.json()).toMatchObject({ season: 1, number: 3, jellyfinItemId: EPISODE_ID });
+  });
+
+  it("lehnt Untertitel ohne Japanisch und ungültige IDs ab", async () => {
+    await link();
+    const wrong = await post("/api/jellyfin/import", { itemId: EPISODE_ID, remoteSubtitleId: REMOTE_SUBTITLE_ENGLISH });
+    expect(wrong.statusCode).toBe(422);
+    for (const remoteSubtitleId of ["", "..", "../System/Info", null]) {
+      expect((await post("/api/jellyfin/import", { itemId: EPISODE_ID, remoteSubtitleId })).statusCode).toBe(400);
+    }
+    expect((await get("/api/media")).json()).toEqual([]);
+  });
+
+  const session = { userId: "u", accessToken: "t" };
+  const clientWith = (respond: (path: string) => Response) =>
+    createJellyfinClient("https://jellyfin.test", {
+      fetch: (async (url: string) => respond(new URL(url).pathname)) as unknown as typeof fetch,
+    });
+
+  it("fragt Jellyfin nach japanischen Untertiteln und sortiert Unbrauchbares ans Ende", async () => {
+    let path = "";
+    const client = clientWith((p) => {
+      path = p;
+      return Response.json([
+        { Id: "x_1", Name: "KI", AiTranslated: true },
+        { Id: "x_2", Name: "Teile", Forced: true },
+        { Id: "x_3", Name: "Gut", ProviderName: "Open Subtitles", DownloadCount: 5, IsHashMatch: true },
+      ]);
+    });
+    const found = await client.searchSubtitles(session, EPISODE_ID);
+    expect(path).toBe(`/Items/${EPISODE_ID}/RemoteSearch/Subtitles/jpn`);
+    expect(found.map((s) => s.name)).toEqual(["Gut", "KI", "Teile"]);
+    expect(found[0]).toMatchObject({ hashMatch: true, downloads: 5, machineTranslated: false });
+  });
+
+  it("erkennt japanische Spuren auch als ja-JP, am Titel oder ohne Sprachangabe", async () => {
+    const stream = (Index: number, rest: object) => ({ Index, Type: "Subtitle", Codec: "subrip", IsExternal: true, ...rest });
+    const client = clientWith(() =>
+      Response.json({
+        MediaSources: [
+          {
+            Id: "v",
+            MediaStreams: [
+              stream(1, { Language: "ger" }),
+              stream(2, { DisplayTitle: "Undefined - SUBRIP - External" }),
+              stream(3, { Language: "ja-JP" }),
+              stream(4, { Language: "jpn" }),
+              stream(5, { Language: "und", Title: "Japanese" }),
+              stream(6, { Language: "jav" }),
+            ],
+          },
+        ],
+      }),
+    );
+    const [source] = await client.mediaSources(session, EPISODE_ID);
+    const byIndex = Object.fromEntries(source.subtitles.map((t) => [t.index, t.japanese]));
+    expect(byIndex).toEqual({ 1: false, 2: null, 3: true, 4: true, 5: true, 6: false });
+    expect(source.subtitles.slice(0, 3).every((t) => t.japanese)).toBe(true);
+  });
+
+  it("nennt die Untertitel-Plugins, falls das Konto sie sehen darf", async () => {
+    const ok = clientWith(() => Response.json({ SubtitleFetchers: [{ Name: "Open Subtitles" }] }));
+    expect(await ok.subtitleProviders(session)).toEqual(["Open Subtitles"]);
+    expect(await clientWith(() => new Response("", { status: 403 })).subtitleProviders(session)).toBeNull();
+  });
+
+  it("liest auch Shift_JIS und UTF-16", async () => {
+    const shiftJis = Uint8Array.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea]);
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("日本語", "utf16le")]);
+    for (const bytes of [shiftJis, new Uint8Array(utf16), new TextEncoder().encode("日本語")]) {
+      expect(await clientWith(() => new Response(bytes)).remoteSubtitle(session, REMOTE_SUBTITLE)).toBe("日本語");
+    }
+  });
+
+  it("erklärt fehlende Rechte und Fehler beim Laden", async () => {
+    const forbidden = clientWith(() => new Response("", { status: 403 }));
+    await expect(forbidden.searchSubtitles(session, EPISODE_ID)).rejects.toThrow(/subtitle management/);
+    const failed = clientWith(() => new Response("", { status: 500 }));
+    await expect(failed.remoteSubtitle(session, REMOTE_SUBTITLE)).rejects.toThrow(/daily limit/);
+  });
+});
+
 describe("Video-Proxy", () => {
   it("reicht HLS durch und hält das Token auf dem Server", async () => {
     await link();
@@ -97,6 +192,27 @@ describe("Video-Proxy", () => {
     expect((await get(`/api/jellyfin/videos/${EPISODE_ID}/hls1/main/0.ts?x=1`)).body).toBe("segment");
     expect((await get(`/api/jellyfin/videos/${EPISODE_ID}/..%2F..%2FSystem%2FInfo`)).statusCode).toBe(400);
     expect((await get(`/api/jellyfin/videos/${EPISODE_ID}/stream.mkv`)).statusCode).toBe(400);
+  });
+
+  it("beendet die Umwandlung in Jellyfin nach der Wiedergabe", async () => {
+    await link();
+    const id = "0123456789abcdef0123456789abcdef";
+    await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8?playSessionId=${id}`);
+    const started = new URLSearchParams(fake.rawCalls.at(-1)!.path.split("?")[1]);
+    expect(started.get("PlaySessionId")).toBe(id);
+
+    const stop = (value: string) => app.inject({ method: "DELETE", url: `/api/jellyfin/playback/${value}`, headers: { cookie, origin: ORIGIN } });
+    expect((await stop(id)).statusCode).toBe(204);
+    const call = fake.rawCalls.at(-1)!;
+    expect(call).toMatchObject({ method: "DELETE", token: "token-anna" });
+    const stopped = new URLSearchParams(call.path.split("?")[1]);
+    expect(call.path).toMatch(/^\/Videos\/ActiveEncodings\?/);
+    expect([stopped.get("playSessionId"), stopped.get("deviceId")]).toEqual([id, started.get("DeviceId")]);
+
+    // Fremdes landet nicht in der Anfrage an Jellyfin
+    expect((await stop("x")).statusCode).toBe(400);
+    await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8?playSessionId=x`);
+    expect(fake.rawCalls.at(-1)!.path).not.toContain("PlaySessionId=x");
   });
 
   it("braucht eine Anmeldung", async () => {

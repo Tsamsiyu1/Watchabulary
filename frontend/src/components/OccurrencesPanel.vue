@@ -11,6 +11,7 @@ import {
   type ProgressStatus,
   type VocabularyItem,
 } from "../api/client";
+import { currentUser } from "../auth";
 import { playScene } from "../scene";
 import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
@@ -82,7 +83,10 @@ const actions: { status: ProgressStatus; label: string }[] = [
     <ul v-if="item.meanings.length" class="meanings">
       <li v-for="meaning in item.meanings" :key="meaning">{{ meaning }}</li>
     </ul>
-    <p v-else class="muted">No meaning in the dictionary.</p>
+    <p v-if="item.baseMeanings.length" class="muted">
+      <span lang="ja">{{ item.baseForm }}</span>: {{ item.baseMeanings.slice(0, 5).join(", ") }}
+    </p>
+    <p v-if="!item.meanings.length" class="muted">No meaning in the dictionary, so this word cannot be learned.</p>
 
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
       Forms in this episode: {{ item.forms.join("、") }}
@@ -94,11 +98,20 @@ const actions: { status: ProgressStatus; label: string }[] = [
         :key="action.status"
         type="button"
         :class="{ active: item.status === action.status }"
+        :disabled="action.status === 'learning' && !item.meanings.length"
         @click="$emit('status', action.status)"
       >
         {{ action.label }}
       </button>
     </div>
+
+    <RouterLink
+      v-if="currentUser?.isAdmin"
+      class="muted edit-word"
+      :to="{ name: 'settings', params: { section: 'words' }, query: { search: item.baseForm } }"
+    >
+      Edit or remove this word
+    </RouterLink>
 
     <h3>Occurrences ({{ occurrences.length }})</h3>
     <ul class="occurrences">

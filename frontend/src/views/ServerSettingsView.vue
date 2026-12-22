@@ -3,13 +3,23 @@ import { onMounted, reactive, ref, watch } from "vue";
 
 import { api, type AdminUser, type ServerSettings } from "../api/client";
 import { currentUser, loadConfig } from "../auth";
+import DictionarySection from "../components/DictionarySection.vue";
+import ImportSection from "../components/ImportSection.vue";
+import SubtitleManager from "../components/SubtitleManager.vue";
+import WordManager from "../components/WordManager.vue";
 
-type Section = "users" | "registration" | "jellyfin" | "tmdb";
+type Section = "import" | "subtitles" | "words" | "dictionary" | "users" | "registration" | "jellyfin" | "jimaku" | "opensubtitles" | "tmdb";
 const props = defineProps<{ section: Section }>();
 const sections: { id: Section; label: string }[] = [
+  { id: "import", label: "Import" },
+  { id: "subtitles", label: "Subtitles" },
+  { id: "words", label: "Words" },
+  { id: "dictionary", label: "Dictionary" },
   { id: "users", label: "Users" },
   { id: "registration", label: "Registration" },
   { id: "jellyfin", label: "Jellyfin" },
+  { id: "jimaku", label: "Jimaku" },
+  { id: "opensubtitles", label: "OpenSubtitles" },
   { id: "tmdb", label: "TMDB" },
 ];
 
@@ -18,10 +28,14 @@ const users = ref<AdminUser[]>([]);
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
 const busy = ref(false);
+/** Wörter ohne Bedeutung, als Hinweis in der Navigation */
+const openWords = ref(0);
 
 const jellyfinUrl = ref("");
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref("");
+const jimakuApiKey = ref("");
+const openSubtitles = reactive({ apiKey: "", username: "", password: "" });
 const newUser = reactive({ username: "", password: "", isAdmin: false });
 /** Nutzer, für den gerade ein neues Passwort eingegeben wird */
 const resetFor = ref<number | null>(null);
@@ -36,6 +50,8 @@ function show(next: ServerSettings) {
   jellyfinUrl.value = next.jellyfinUrl ?? "";
   tmdbLanguage.value = next.tmdbLanguage;
   tmdbApiKey.value = "";
+  jimakuApiKey.value = "";
+  Object.assign(openSubtitles, { apiKey: "", username: next.openSubtitlesUsername ?? "", password: "" });
 }
 
 /** Führt eine Aktion aus und zeigt Erfolg oder Fehler oben auf der Seite. */
@@ -77,6 +93,23 @@ const saveTmdb = () =>
     },
     "TMDB settings saved.",
   );
+
+function saveOpenSubtitles() {
+  const { apiKey, password } = openSubtitles;
+  const username = openSubtitles.username.trim();
+  return save(
+    {
+      ...(apiKey.trim() ? { openSubtitlesApiKey: apiKey } : {}),
+      ...(isLocked("openSubtitlesUsername") ? {} : { openSubtitlesUsername: username || null }),
+      // Ohne Benutzername braucht es auch kein Passwort mehr
+      ...(isLocked("openSubtitlesPassword") ? {} : !username ? { openSubtitlesPassword: null } : password ? { openSubtitlesPassword: password } : {}),
+    },
+    "OpenSubtitles settings saved.",
+  );
+}
+
+const removeOpenSubtitles = () =>
+  save({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null }, "OpenSubtitles removed.");
 
 const loadUsers = async () => {
   users.value = await api.listUsers();
@@ -129,9 +162,17 @@ watch(
     error.value = null;
     resetFor.value = null;
     if (settings.value) show(settings.value);
+    // Import und Wörterbuch ändern die Zahl, die Wörterseite meldet sie selbst
+    if (props.section !== "words") loadOpenWords();
   },
 );
 
+const loadOpenWords = async () => {
+  const page = await api.listWords("attention").catch(() => null);
+  if (page) openWords.value = page.counts.attention;
+};
+
+onMounted(loadOpenWords);
 onMounted(() =>
   run(async () => {
     const [nextSettings] = await Promise.all([api.serverSettings(), loadUsers()]);
@@ -148,6 +189,7 @@ onMounted(() =>
       <nav aria-label="Server settings">
         <RouterLink v-for="entry in sections" :key="entry.id" :to="{ name: 'settings', params: { section: entry.id } }">
           {{ entry.label }}
+          <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="`${openWords} words need attention`">{{ openWords }}</span>
         </RouterLink>
       </nav>
     </aside>
@@ -156,7 +198,11 @@ onMounted(() =>
       <p v-if="message" class="success" role="status">{{ message }}</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-      <template v-if="settings">
+      <ImportSection v-if="section === 'import'" />
+      <SubtitleManager v-else-if="section === 'subtitles'" />
+      <WordManager v-else-if="section === 'words'" @open="openWords = $event" />
+      <DictionarySection v-else-if="section === 'dictionary'" />
+      <template v-else-if="settings">
         <section v-if="section === 'users'" class="card">
           <h2>Users</h2>
           <ul class="user-list">
@@ -234,6 +280,88 @@ onMounted(() =>
             </label>
             <p v-if="isLocked('jellyfinUrl')" class="muted hint">Set by the environment variable JELLYFIN_URL.</p>
             <button v-else type="submit" :disabled="busy">Save</button>
+          </form>
+        </section>
+
+        <section v-else-if="section === 'jimaku'" class="card">
+          <h2>Jimaku</h2>
+          <p class="muted">
+            Finds Japanese subtitles, mainly for anime.
+            {{ settings.jimakuConfigured ? "An API key is set." : "No API key set." }}
+            You can create a free key on your account page on
+            <a href="https://jimaku.cc/account" target="_blank" rel="noopener noreferrer">jimaku.cc</a>.
+          </p>
+          <form class="stack" @submit.prevent="save({ jimakuApiKey }, 'Jimaku settings saved.')">
+            <label>
+              API key
+              <input
+                v-model="jimakuApiKey"
+                type="password"
+                autocomplete="off"
+                required
+                :placeholder="settings.jimakuConfigured ? 'Enter a new key to replace the current one' : ''"
+                :disabled="isLocked('jimakuApiKey')"
+              />
+            </label>
+            <p v-if="isLocked('jimakuApiKey')" class="muted hint">Set by the environment variable JIMAKU_API_KEY.</p>
+            <div v-else class="user-actions">
+              <button type="submit" :disabled="busy">Save</button>
+              <button v-if="settings.jimakuConfigured" type="button" :disabled="busy" @click="save({ jimakuApiKey: null }, 'Jimaku removed.')">
+                Remove
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section v-else-if="section === 'opensubtitles'" class="card">
+          <h2>OpenSubtitles</h2>
+          <p class="muted">
+            Finds Japanese subtitles for episodes and movies that have none.
+            {{ settings.openSubtitlesConfigured ? "An API key is set." : "No API key set." }}
+            You can create a free key on
+            <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">opensubtitles.com</a>.
+          </p>
+          <form class="stack" @submit.prevent="saveOpenSubtitles">
+            <label>
+              API key
+              <input
+                v-model="openSubtitles.apiKey"
+                type="password"
+                autocomplete="off"
+                :required="!settings.openSubtitlesConfigured"
+                :placeholder="settings.openSubtitlesConfigured ? 'Leave empty to keep the current key' : ''"
+                :disabled="isLocked('openSubtitlesApiKey')"
+              />
+            </label>
+            <p class="muted hint">The account is optional. It raises the daily download limit.</p>
+            <label>
+              Username
+              <input v-model="openSubtitles.username" autocomplete="off" :disabled="isLocked('openSubtitlesUsername')" />
+            </label>
+            <label>
+              Password
+              <input
+                v-model="openSubtitles.password"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="settings.openSubtitlesPasswordSet ? 'Leave empty to keep the current password' : ''"
+                :disabled="isLocked('openSubtitlesPassword')"
+              />
+            </label>
+            <p v-if="settings.locked.some((key) => key.startsWith('openSubtitles'))" class="muted hint">
+              Disabled fields are set by environment variables (OPENSUBTITLES_…).
+            </p>
+            <div class="user-actions">
+              <button type="submit" :disabled="busy">Save</button>
+              <button
+                v-if="settings.openSubtitlesConfigured && !settings.locked.some((key) => key.startsWith('openSubtitles'))"
+                type="button"
+                :disabled="busy"
+                @click="removeOpenSubtitles"
+              >
+                Remove
+              </button>
+            </div>
           </form>
         </section>
 

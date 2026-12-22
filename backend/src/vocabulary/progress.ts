@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
+import { lemmaIsLearnable } from "./learnable.js";
 
 /**
  * Lernfortschritt einer Episode, eines Films oder einer ganzen Serie.
@@ -11,7 +12,7 @@ import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
  * Wer 食べる einmal lernt, hat es in jeder Folge gelernt, in der es vorkommt.
  */
 export interface VocabularyProgress {
-  /** Verschiedene Vokabeln (ohne Funktionswörter) */
+  /** Verschiedene lernbare Vokabeln (ohne Funktionswörter und Wörter ohne Bedeutung) */
   total: number;
   /** Als "kenne ich" markiert */
   known: number;
@@ -54,21 +55,27 @@ const toProgress = (row: Omit<Row, "key">): VocabularyProgress => {
 
 export const emptyProgress = (): VocabularyProgress => toProgress({ total: 0, known: 0, mastered: 0, learning: 0, ignored: 0 });
 
+/** Schlüssel für Folgen ohne Staffel bei der Gruppierung nach Staffel */
+export const NO_SEASON = -1;
+
 /**
- * Fortschritt gruppiert nach Episode ("unit") oder nach Serie/Film ("media").
+ * Fortschritt gruppiert nach Episode ("unit"), nach Serie/Film ("media") oder
+ * nach den Staffeln einer Serie ("season", `only` ist dann die Serie).
  * Bei "media" zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt.
  */
 export function getProgress(
   db: Db,
   userId: number,
   mode: LearningMode,
-  groupBy: "unit" | "media",
+  groupBy: "unit" | "media" | "season",
   /** Nur diese Episode bzw. Serie berechnen */
   only?: number,
 ): Map<number, VocabularyProgress> {
   const target = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const progressColumn = mode === "form" ? sql`lp.form_id` : sql`lp.lemma_id`;
-  const key = groupBy === "unit" ? sql`s.media_unit_id` : sql`mu.media_id`;
+  const keys = { unit: sql`s.media_unit_id`, media: sql`mu.media_id`, season: sql`coalesce(mu.season, ${NO_SEASON})` };
+  const key = keys[groupBy];
+  const restricted = groupBy === "season" ? keys.media : key;
   const functionWords = sql.join(
     FUNCTION_WORD_POS.map((pos) => sql`${pos}`),
     sql`, `,
@@ -82,8 +89,8 @@ export function getProgress(
       JOIN media_units mu ON mu.id = s.media_unit_id
       JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id
-      WHERE l.pos NOT IN (${functionWords})
-        ${only === undefined ? sql`` : sql`AND ${key} = ${only}`}
+      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)}
+        ${only === undefined ? sql`` : sql`AND ${restricted} = ${only}`}
     )
     SELECT
       items.key AS key,
@@ -114,7 +121,7 @@ export function getOverallProgress(db: Db, userId: number, mode: LearningMode): 
       FROM occurrences o
       JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id
-      WHERE l.pos NOT IN (${functionWords})
+      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)}
     )
     SELECT
       count(*) AS total,

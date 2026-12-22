@@ -3,6 +3,8 @@ import type { JellyfinClient, JellyfinItem, JellyfinMediaSource } from "../../sr
 export const SERIES_ID = "a".repeat(32);
 export const EPISODE_ID = "b".repeat(32);
 export const MOVIE_ID = "c".repeat(32);
+export const REMOTE_SUBTITLE = `${"f".repeat(32)}_srt-jpn-1`;
+export const REMOTE_SUBTITLE_ENGLISH = `${"f".repeat(32)}_srt-jpn-2`;
 
 const episode: JellyfinItem = {
   id: EPISODE_ID,
@@ -15,6 +17,10 @@ const episode: JellyfinItem = {
   hasImage: true,
   seriesId: SERIES_ID,
   seasonId: "e".repeat(32),
+  imdbId: null,
+  tmdbId: null,
+  anilistId: null,
+  originalTitle: null,
 };
 
 const sources: JellyfinMediaSource[] = [
@@ -23,8 +29,8 @@ const sources: JellyfinMediaSource[] = [
     name: "Conan S01E03.mkv",
     japaneseAudioIndex: 1,
     subtitles: [
-      { index: 3, language: "jpn", title: "Japanisch (ASS)", codec: "ass", external: false, isDefault: true, textBased: true },
-      { index: 4, language: "jpn", title: "Japanisch (PGS)", codec: "pgssub", external: false, isDefault: false, textBased: false },
+      { index: 3, language: "jpn", title: "Japanisch (ASS)", codec: "ass", external: false, isDefault: true, textBased: true, japanese: true },
+      { index: 4, language: "jpn", title: "Japanisch (PGS)", codec: "pgssub", external: false, isDefault: false, textBased: false, japanese: true },
     ],
   },
 ];
@@ -42,7 +48,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,パンを食べました。
  * Folge und merkt sich alle rohen Anfragen (für den Video-Proxy).
  */
 export function createFakeJellyfin() {
-  const rawCalls: { path: string; token: string }[] = [];
+  const rawCalls: { path: string; token: string; method: string }[] = [];
   const client: JellyfinClient = {
     url: "https://jellyfin.test",
     async authenticate(username, password) {
@@ -58,6 +64,7 @@ export function createFakeJellyfin() {
       return seriesId === SERIES_ID ? [episode] : [];
     },
     async item(_session, itemId) {
+      if (itemId === SERIES_ID) return { ...episode, id: SERIES_ID, type: "Series", imdbId: "tt0131179", tmdbId: "30983", originalTitle: "名探偵コナン" };
       return itemId === EPISODE_ID ? episode : null;
     },
     async mediaSources(_session, itemId) {
@@ -67,8 +74,19 @@ export function createFakeJellyfin() {
       if (!track.textBased) throw new Error("Bild-Untertitel");
       return ass;
     },
-    async fetchRaw(session, path) {
-      rawCalls.push({ path, token: session.accessToken });
+    async searchSubtitles(_session, itemId) {
+      const base = { title: null, provider: "Open Subtitles", downloads: 12, hashMatch: false, hearingImpaired: false, forced: false, machineTranslated: false };
+      return itemId === EPISODE_ID ? [{ ...base, id: REMOTE_SUBTITLE, name: "Conan.S01E03" }] : [];
+    },
+    async subtitleProviders() {
+      return ["Open Subtitles"];
+    },
+    async remoteSubtitle(_session, subtitleId) {
+      const text = subtitleId === REMOTE_SUBTITLE ? "犬が走りました。" : "The dog ran.";
+      return `1\n00:00:01,000 --> 00:00:03,000\n${text}\n`;
+    },
+    async fetchRaw(session, path, init) {
+      rawCalls.push({ path, token: session.accessToken, method: init?.method ?? "GET" });
       if (path.includes("master.m3u8")) {
         return new Response("#EXTM3U\nmain.m3u8?DeviceId=x\n", { headers: { "content-type": "application/x-mpegURL" } });
       }

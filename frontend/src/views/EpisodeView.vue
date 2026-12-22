@@ -45,7 +45,7 @@ const filtered = computed(() => {
       item.text.includes(q) ||
       item.baseForm.includes(q) ||
       (item.reading ?? "").includes(q) ||
-      item.meanings.some((m) => m.toLowerCase().includes(q))
+      [...item.meanings, ...item.baseMeanings].some((m) => m.toLowerCase().includes(q))
     );
   });
 });
@@ -55,10 +55,10 @@ const deckMessage = ref<string | null>(null);
 const reviewDue = computed(() =>
   reviewCounts.value ? reviewCounts.value.new + reviewCounts.value.learning + reviewCounts.value.review : 0,
 );
-const openCount = computed(() => items.value.filter((i) => i.status === "new").length);
+const openCount = computed(() => items.value.filter((i) => i.status === "new" && i.meanings.length > 0).length);
 
 async function loadReviewCounts() {
-  reviewCounts.value = await api.reviewCounts(props.id);
+  reviewCounts.value = await api.reviewCounts({ mediaUnitId: props.id });
 }
 
 async function load() {
@@ -88,7 +88,7 @@ async function refreshUnit() {
 /** Alle neuen Vokabeln der Episode in den Trainer aufnehmen. */
 async function addAllToDeck() {
   const { added } = await api.addEpisodeToDeck(props.id);
-  for (const item of items.value) if (item.status === "new") item.status = "learning";
+  for (const item of items.value) if (item.status === "new" && item.meanings.length > 0) item.status = "learning";
   deckMessage.value = `${added} ${added === 1 ? "word" : "words"} added to the trainer.`;
   await Promise.all([loadReviewCounts(), refreshDueCounts(), refreshUnit()]);
 }
@@ -180,7 +180,8 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             <JlptBadge :level="item.jlpt" />
             <span title="Occurrences">{{ item.occurrenceCount }}×</span>
             <span title="First occurrence">{{ formatTime(item.firstStartTime) }}</span>
-            <span :class="['badge', `badge-${item.status}`]">{{ statusLabels[item.status] }}</span>
+            <span v-if="!item.meanings.length && ['new', 'learning'].includes(item.status)" class="badge">not learnable</span>
+            <span v-else :class="['badge', `badge-${item.status}`]">{{ statusLabels[item.status] }}</span>
           </div>
         </li>
       </ol>

@@ -17,11 +17,22 @@ let admin: string;
 let user: string;
 
 /** Attrappe: Jellyfin unter jellyfin.test, TMDB akzeptiert nur "good-key". */
-const fakeFetch = (async (input: string | URL | Request) => {
+const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input));
   if (url.host === "jellyfin.test" && url.pathname === "/System/Info/Public") return Response.json({ Id: "server" });
   if (url.host === "api.themoviedb.org") {
     return url.searchParams.get("api_key") === "good-key" ? Response.json({ results: [] }) : new Response("", { status: 401 });
+  }
+  if (url.host === "jimaku.cc") {
+    return new Headers(init?.headers).get("authorization") === "jm-key" ? Response.json([]) : new Response("", { status: 401 });
+  }
+  if (url.host === "api.opensubtitles.com") {
+    if (new Headers(init?.headers).get("api-key") !== "os-key") return new Response("", { status: 403 });
+    if (url.pathname.endsWith("/login")) {
+      const { password } = JSON.parse(String(init?.body)) as { password: string };
+      return password === "os-pass" ? Response.json({ token: "jwt", base_url: url.host }) : new Response("", { status: 401 });
+    }
+    return Response.json({ data: [] });
   }
   throw new Error("unreachable");
 }) as typeof fetch;
@@ -76,8 +87,10 @@ describe("Rechte", () => {
   const adminRoutes: [Method, string][] = [
     ["POST", "/api/import"],
     ["POST", "/api/jellyfin/import"],
+    ["GET", `/api/jellyfin/items/${"b".repeat(32)}/subtitle-search`],
     ["PUT", "/api/media-units/1/jellyfin"],
     ["DELETE", "/api/media-units/1"],
+    ["PUT", "/api/media-units/1/subtitles"],
     ["POST", "/api/media/1/artwork"],
     ["GET", "/api/admin/settings"],
     ["PUT", "/api/admin/settings"],
@@ -189,6 +202,10 @@ describe("Server-Einstellungen", () => {
       jellyfinUrl: "https://jellyfin.test",
       tmdbLanguage: "en-US",
       tmdbConfigured: true,
+      jimakuConfigured: false,
+      openSubtitlesConfigured: false,
+      openSubtitlesUsername: null,
+      openSubtitlesPasswordSet: false,
       locked: [],
     });
     expect((await call("GET", "/api/admin/settings", admin)).body).not.toContain("good-key");
@@ -196,12 +213,12 @@ describe("Server-Einstellungen", () => {
       registration: false,
       jellyfin: { url: "https://jellyfin.test" },
     });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true, dictionary: "missing" });
     // Bleibt gespeichert
     expect(createServerSettings(db).values).toMatchObject({ allowRegistration: false, tmdbApiKey: "good-key" });
 
     await put({ jellyfinUrl: "", tmdbApiKey: null });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing" });
   });
 
   it("lehnt falsche Werte ab und speichert dann nichts", async () => {
@@ -216,6 +233,30 @@ describe("Server-Einstellungen", () => {
     ];
     for (const payload of bad) expect((await put(payload)).statusCode).toBe(400);
     expect(db.select().from(serverSettings).all()).toEqual([]);
+  });
+
+  it("prüft den Schlüssel für Jimaku und gibt ihn nicht heraus", async () => {
+    expect((await put({ jimakuApiKey: "falsch" })).json().error).toBe("Jimaku rejected the API key");
+    const saved = await put({ jimakuApiKey: "jm-key" });
+    expect(saved.json()).toMatchObject({ jimakuConfigured: true });
+    expect(saved.body).not.toContain("jm-key");
+    expect((await put({ jimakuApiKey: null })).json()).toMatchObject({ jimakuConfigured: false });
+  });
+
+  it("prüft die Zugangsdaten für OpenSubtitles und gibt sie nicht heraus", async () => {
+    const account = { openSubtitlesUsername: "marcel", openSubtitlesPassword: "os-pass" };
+    expect((await put({ openSubtitlesApiKey: "falsch" })).json().error).toMatch(/API key/);
+    expect((await put(account)).json().error).toMatch(/needs an API key/);
+    expect((await put({ openSubtitlesApiKey: "os-key", openSubtitlesUsername: "marcel" })).json().error).toMatch(/both/);
+    expect((await put({ openSubtitlesApiKey: "os-key", ...account, openSubtitlesPassword: "falsch" })).json().error).toMatch(/username or password/);
+    expect(db.select().from(serverSettings).all()).toEqual([]);
+
+    const saved = await put({ openSubtitlesApiKey: "os-key", ...account });
+    expect(saved.json()).toMatchObject({ openSubtitlesConfigured: true, openSubtitlesUsername: "marcel", openSubtitlesPasswordSet: true });
+    expect(saved.body).not.toMatch(/os-key|os-pass/);
+
+    const removed = await put({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null });
+    expect(removed.json()).toMatchObject({ openSubtitlesConfigured: false, openSubtitlesPasswordSet: false });
   });
 
   it("gibt Umgebungsvariablen den Vorrang", async () => {

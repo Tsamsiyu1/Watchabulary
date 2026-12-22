@@ -18,9 +18,9 @@ const srt = `1
 
 const dictionary: Dictionary = {
   async lookup(baseForm) {
-    return baseForm === "食べる"
-      ? { jmdictId: "1", reading: "たべる", meanings: [{ language: "eng", text: "essen" }] }
-      : null;
+    if (baseForm === "食べる") return { jmdictId: "1", reading: "たべる", meanings: [{ language: "eng", text: "essen" }] };
+    if (baseForm === "パン") return { jmdictId: "2", reading: null, meanings: [{ language: "eng", text: "Brot" }] };
+    return null;
   },
 };
 
@@ -164,6 +164,15 @@ describe("API", () => {
     expect(after.items.find((i: { text: string }) => i.text === "食べる").status).toBe("learning");
   });
 
+  it("lässt Wörter ohne Bedeutung nicht lernen", async () => {
+    const { items } = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
+    const unknown = items.find((i: { meanings: string[] }) => i.meanings.length === 0);
+    const set = (status: string) => app.inject({ method: "PUT", url: `/api/progress/lemma/${unknown.id}`, payload: { status } });
+    expect((await set("learning")).statusCode).toBe(422);
+    expect((await set("known")).statusCode).toBe(200);
+    await set("new");
+  });
+
   it("lernt eine Episode im Vokabeltrainer", async () => {
     await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "lemma", newCardsPerDay: 5 } });
     const deck = await app.inject({ method: "POST", url: `/api/media-units/${unitId}/deck` });
@@ -184,8 +193,46 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardsPerDay: -1 } })).statusCode).toBe(400);
   });
 
-  it("löscht eine Episode", async () => {
+  it("nimmt eine ganze Staffel in den Trainer auf", async () => {
+    const { mediaId } = (await app.inject(`/api/media-units/${unitId}`)).json();
+    const seasons = (await app.inject(`/api/media/${mediaId}`)).json().seasons;
+    expect(seasons).toEqual([{ season: 1, progress: expect.objectContaining({ new: 0 }) }]);
+
+    const add = (url: string) => app.inject({ method: "POST", url });
+    expect((await add(`/api/media/${mediaId}/deck?season=1`)).json()).toEqual({ added: 0 });
+    for (const url of [`/api/media/${mediaId}/deck?season=7`, `/api/media/${mediaId}/deck?season=x`, "/api/media/999/deck"]) {
+      expect((await add(url)).statusCode).toBe(404);
+    }
+    const counts = async (query: string) => (await app.inject(`/api/review/counts?mediaId=${mediaId}${query}`)).json();
+    expect((await counts("&season=1")).new).toBeGreaterThan(0);
+    expect((await counts("&season=none")).new).toBe(0);
+  });
+
+  it("tauscht Untertitel aus und behält Episode und Lernstand", async () => {
+    const replace = (content: string, id = unitId) =>
+      app.inject({ method: "PUT", url: `/api/media-units/${id}/subtitles`, ...multipartBody({}, { name: "b.srt", content }) });
+    const line = (text: string) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`;
+    const unit = async () => (await app.inject(`/api/media-units/${unitId}`)).json();
+    const before = await unit();
+
+    // Eine Datei ohne Japanisch lässt die alten Untertitel stehen
+    expect((await replace(line("Hello"))).statusCode).toBe(422);
+    expect((await unit()).subtitleCount).toBe(before.subtitleCount);
+    expect((await replace(line("猫"), 999)).statusCode).toBe(404);
+
+    const response = await replace(line("パンを食べました。"));
+    expect(response.json()).toMatchObject({ mediaUnitId: unitId, subtitleCount: 1 });
+    expect(await unit()).toMatchObject({ subtitleCount: 1, number: before.number, mediaId: before.mediaId });
+    const { items } = (await app.inject(`/api/media-units/${unitId}/vocabulary?mode=lemma`)).json();
+    expect(items.find((i: { text: string }) => i.text === "食べる").status).not.toBe("new");
+  });
+
+  it("löscht eine Episode und mit der letzten auch die Serie", async () => {
+    expect((await app.inject("/api/media")).json()).toHaveLength(1);
     expect((await app.inject({ method: "DELETE", url: `/api/media-units/${unitId}` })).statusCode).toBe(204);
     expect((await app.inject(`/api/media-units/${unitId}`)).statusCode).toBe(404);
+    expect((await app.inject("/api/media")).json()).toEqual([]);
+    // Karten bleiben erhalten, auch wenn ihr Wort gerade nirgends vorkommt
+    expect((await app.inject("/api/review/next")).statusCode).toBe(200);
   });
 });

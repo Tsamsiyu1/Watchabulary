@@ -1,0 +1,77 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from "vue";
+
+import type { SceneRequest } from "../api/client";
+import { useScenePlayback } from "../playback";
+import { currentScene, playScene } from "../scene";
+
+/** Szene direkt in der Lernkarte, mit Bild oder nur mit Ton. Bleibt über die Karten hinweg bestehen. */
+const props = defineProps<{ scene: SceneRequest | null; audioOnly: boolean; autoplay: boolean }>();
+
+const video = ref<HTMLVideoElement | null>(null);
+const playing = ref(false);
+/** Szene dieser Karte wurde schon gestartet (sonst wäre noch das Bild der letzten zu sehen) */
+const started = ref(false);
+const { error, loading, blocked, show, stop, onTimeUpdate, onPlaying } = useScenePlayback(video);
+
+function play() {
+  if (!props.scene) return;
+  started.value = true;
+  void show(props.scene);
+}
+
+function reset() {
+  stop();
+  started.value = false;
+  error.value = null;
+  if (props.autoplay && !currentScene.value) play();
+}
+
+function enlarge() {
+  if (props.scene) playScene(props.scene);
+}
+
+onMounted(reset);
+watch(() => props.scene, reset);
+watch(
+  () => props.autoplay,
+  (on) => {
+    if (on && !started.value) play();
+  },
+);
+// Im großen Player läuft der Ton sonst doppelt
+watch(currentScene, (open) => {
+  if (open) stop();
+});
+
+defineExpose({ play });
+</script>
+
+<template>
+  <div v-show="scene" :class="['clip', { 'clip-audio': audioOnly }]">
+    <div class="clip-screen">
+      <video
+        ref="video"
+        playsinline
+        :controls="!audioOnly && started && !blocked"
+        @timeupdate="onTimeUpdate"
+        @playing="onPlaying"
+        @play="playing = true"
+        @pause="playing = false"
+      />
+      <button v-if="!audioOnly && (!started || blocked)" type="button" class="clip-cover" @click="play">
+        <span>▶ Play scene <kbd>S</kbd></span>
+      </button>
+      <p v-else-if="!audioOnly && loading && !error" class="scene-status">Preparing video …</p>
+    </div>
+    <p v-if="error" class="error">{{ error }}</p>
+    <div class="clip-actions">
+      <button v-if="audioOnly || (started && !blocked)" type="button" class="play" @click="play">
+        <template v-if="audioOnly && loading">Preparing audio …</template>
+        <template v-else-if="audioOnly && playing">♪ Playing …</template>
+        <template v-else>{{ started && !blocked ? "↺ Replay" : "▶ Play audio" }} <kbd>S</kbd></template>
+      </button>
+      <button type="button" class="play" @click="enlarge">{{ audioOnly ? "Watch scene" : "Enlarge" }}</button>
+    </div>
+  </div>
+</template>

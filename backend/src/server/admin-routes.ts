@@ -3,18 +3,38 @@ import { z } from "zod";
 
 import type { Auth } from "../auth/auth.js";
 import type { Db } from "../db/index.js";
+import type { DictionaryService } from "../dictionary/service.js";
+import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
+import { listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { SettingsError, type ServerSettings } from "./settings.js";
 
 const idSchema = z.coerce.number().int().positive();
+const wordListSchema = z.object({
+  filter: z.enum(wordFilters).default("attention"),
+  search: z.string().max(100).optional(),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+const wordSchema = z.object({
+  reading: z.string().max(100).nullable(),
+  meanings: z.array(z.string().max(500)).max(100),
+});
+const removeWordsSchema = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), removed: z.boolean() });
 const newUserSchema = z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().default(false) });
 
 /**
  * Server-Einstellungen und Benutzerverwaltung. Alles unter /api/admin/
  * ist nur für Administratoren, das prüft der Auth-Hook in app.ts.
  */
-export function registerAdminRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; settings: ServerSettings | null }) {
-  const { db, auth, settings } = deps;
+export function registerAdminRoutes(app: FastifyInstance, deps: {
+    db: Db;
+    auth: Auth;
+    settings: ServerSettings | null;
+    dictionaryService?: DictionaryService;
+    /** Bei jeder Anfrage gelesen, kann im laufenden Betrieb dazukommen */
+    readonly dictionary: Dictionary | null;
+  }) {
+  const { db, auth, settings, dictionaryService } = deps;
 
   const run = async (reply: FastifyReply, action: () => unknown) => {
     try {
@@ -36,6 +56,44 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { db: Db; auth: 
       }),
     );
   }
+
+  if (dictionaryService) {
+    app.get("/api/admin/dictionary", async () => dictionaryService.status());
+    /** Lädt das neueste Wörterbuch im Hintergrund, der Stand kommt über GET. */
+    app.post("/api/admin/dictionary/install", async (_request, reply) => {
+      if (!dictionaryService.install()) return reply.code(409).send({ error: "The dictionary is already being updated" });
+      return reply.code(202).send(dictionaryService.status());
+    });
+  }
+
+  app.get("/api/admin/words", (request, reply) => run(reply, () => listWords(db, wordListSchema.parse(request.query))));
+
+  /** Entfernt mehrere Wörter auf einmal oder holt sie zurück. */
+  app.patch("/api/admin/words", (request, reply) =>
+    run(reply, () => {
+      const { ids, removed } = removeWordsSchema.parse(request.body);
+      return { changed: setWordsRemoved(db, ids, removed) };
+    }),
+  );
+
+  app.put<{ Params: { id: string } }>("/api/admin/words/:id", (request, reply) =>
+    run(reply, () => {
+      const found = updateWord(db, idSchema.parse(request.params.id), wordSchema.parse(request.body));
+      return found ? reply.code(204).send() : reply.code(404).send({ error: "Word not found" });
+    }),
+  );
+
+  /** Vorschlag aus dem Wörterbuch, auch für eine andere Schreibweise (z. B. 待つ für 待てる). */
+  app.get("/api/admin/words/lookup", (request, reply) =>
+    run(reply, async () => {
+      const { word, pos } = z.object({ word: z.string().trim().min(1).max(100), pos: z.string() }).parse(request.query);
+      if (!deps.dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
+      const entry = await deps.dictionary.lookup(word, pos);
+      const meanings = entry?.meanings.filter((m) => m.language === "eng").map((m) => m.text) ?? [];
+      if (!meanings.length) return reply.code(404).send({ error: `"${word}" is not in the dictionary` });
+      return { reading: entry!.reading, meanings };
+    }),
+  );
 
   app.get("/api/admin/users", async () => listUsers(db));
 

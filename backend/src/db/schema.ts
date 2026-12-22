@@ -216,7 +216,17 @@ export const lemmas = sqliteTable(
     baseForm: text("base_form").notNull(),
     pos: text("pos").notNull(),
     reading: text("reading"),
+    /**
+     * Übliche Schreibung laut Textanalyse, z. B. 居る zu いる. Damit findet das
+     * Wörterbuch unter gleich klingenden Wörtern das richtige.
+     */
+    dictionaryForm: text("dictionary_form"),
     jmdictId: text("jmdict_id"),
+    /**
+     * Vom Admin entfernt (z. B. Lachen oder Musikzeichen). Die Zeile bleibt
+     * stehen, sonst käme das Wort mit dem nächsten Import wieder.
+     */
+    removed: integer("removed", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, unitLabel, type Media, type MediaUnit } from "../api/client";
+import { api, seasonLabel, unitLabel, type MediaDetails, type MediaUnit, type VocabularyProgress } from "../api/client";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
+import StudyBar from "../components/StudyBar.vue";
 import { currentUser } from "../auth";
 import { learningMode } from "../settings";
 
 const props = defineProps<{ id: number }>();
 
-const media = ref<Media | null>(null);
+const media = ref<MediaDetails | null>(null);
 const error = ref<string | null>(null);
 const tmdbAvailable = ref(false);
 const tmdbId = ref("");
@@ -23,6 +24,7 @@ interface Season {
   label: string;
   posterUrl: string | null;
   units: MediaUnit[];
+  progress: VocabularyProgress | undefined;
 }
 
 const seasons = computed<Season[]>(() => {
@@ -37,7 +39,8 @@ const seasons = computed<Season[]>(() => {
     .sort(([a], [b]) => (a ?? 9999) - (b ?? 9999))
     .map(([key, units]) => ({
       key,
-      label: key === null ? "No season" : key === 0 ? "Specials" : `Season ${key}`,
+      label: seasonLabel(key),
+      progress: media.value!.seasons.find((s) => s.season === key)?.progress,
       posterUrl: units.find((u) => u.artwork.seasonPosterUrl)?.artwork.seasonPosterUrl ?? media.value!.artwork.posterUrl,
       units: [...units].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
     }));
@@ -118,6 +121,15 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       </div>
     </header>
 
+    <StudyBar
+      :label="seasons.length > 1 ? 'Whole series' : 'Vocabulary trainer'"
+      :name="media.title"
+      kind="series"
+      :media-id="media.id"
+      :progress="media.progress"
+      @added="load"
+    />
+
     <section v-if="seasons.length > 1">
       <h2 class="section-title">Seasons</h2>
       <div class="poster-grid season-grid">
@@ -139,6 +151,16 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
 
     <section v-if="currentSeason">
       <h2 class="section-title">{{ currentSeason.label }}</h2>
+      <StudyBar
+        v-if="seasons.length > 1 && currentSeason.progress"
+        :label="currentSeason.label"
+        :name="`${media.title}, ${currentSeason.label}`"
+        kind="season"
+        :media-id="media.id"
+        :season="currentSeason.key"
+        :progress="currentSeason.progress"
+        @added="load"
+      />
       <div class="poster-grid thumbs">
         <RouterLink
           v-for="unit in currentSeason.units"

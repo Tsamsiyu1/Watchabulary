@@ -11,6 +11,7 @@ import {
   type LearningMode,
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
+import { formMeanings } from "./form-meaning.js";
 import { jlptLevelsFor } from "./jlpt.js";
 
 /** Wortarten, die man meist nicht als eigene Vokabel lernen will. */
@@ -27,7 +28,10 @@ export interface EpisodeVocabularyItem {
   pos: string;
   /** Nur im Formen-Modus: Grammatik als Text, z. B. "höflich · Vergangenheit" */
   grammar: string | null;
+  /** Bedeutungen des gelernten Textes, bei Formen passend gebeugt (won't do statt to do) */
   meanings: string[];
+  /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
+  baseMeanings: string[];
   /** Im Grundform-Modus: alle Formen, die in der Episode vorkommen */
   forms: string[];
   occurrenceCount: number;
@@ -78,13 +82,14 @@ export function getEpisodeVocabulary(
     .where(
       and(
         eq(subtitles.mediaUnitId, mediaUnitId),
+        eq(lemmas.removed, false),
         includeFunctionWords ? undefined : notInArray(lemmas.pos, FUNCTION_WORD_POS),
       ),
     )
     .orderBy(asc(subtitles.startTime), asc(occurrences.positionStart))
     .all();
 
-  const items = new Map<number, EpisodeVocabularyItem & { lemmaId: number }>();
+  const items = new Map<number, EpisodeVocabularyItem & { lemmaId: number; tags: string[] }>();
 
   for (const row of rows) {
     const id = mode === "form" ? row.formId : row.lemmaId;
@@ -105,7 +110,9 @@ export function getEpisodeVocabulary(
       reading: row.reading,
       pos: row.pos,
       grammar: mode === "form" && row.grammar.length ? formatGrammar(row.grammar) : null,
+      tags: row.grammar,
       meanings: [],
+      baseMeanings: [],
       forms: [row.surface],
       occurrenceCount: 1,
       firstStartTime: row.startTime,
@@ -137,6 +144,11 @@ export function getEpisodeVocabulary(
     item.meanings = (preferred.length ? preferred : all.filter((m) => m.language === "eng")).map(
       (m) => m.meaning,
     );
+    if (mode === "form" && preferred.every((m) => m.language === "eng")) {
+      const base = item.meanings;
+      item.meanings = formMeanings({ surface: item.text, baseForm: item.baseForm, pos: item.pos, grammar: item.tags }, base);
+      if (item.meanings.join() !== base.join()) item.baseMeanings = base;
+    }
   }
 
   const jlpt = jlptLevelsFor(db, lemmaIds);
@@ -156,7 +168,7 @@ export function getEpisodeVocabulary(
     }
   }
 
-  return [...items.values()].map(({ lemmaId: _lemmaId, ...item }) => item);
+  return [...items.values()].map(({ lemmaId: _lemmaId, tags: _tags, ...item }) => item);
 }
 
 /** Anzahl der Vokabeln einer Episode im jeweiligen Modus. */
@@ -168,7 +180,7 @@ export function countEpisodeVocabulary(db: Db, mediaUnitId: number, mode: Learni
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
     .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
-    .where(and(eq(subtitles.mediaUnitId, mediaUnitId), notInArray(lemmas.pos, FUNCTION_WORD_POS)))
+    .where(and(eq(subtitles.mediaUnitId, mediaUnitId), eq(lemmas.removed, false), notInArray(lemmas.pos, FUNCTION_WORD_POS)))
     .get();
   return row?.count ?? 0;
 }

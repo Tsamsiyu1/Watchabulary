@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, runMigrations, type Db } from "../src/db/index.js";
 import { lemmas, media, users, wordForms } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
+import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { answerCard, getNextCard, ratings } from "../src/review/review.js";
 import { setProgress } from "../src/users/users.js";
@@ -11,6 +12,12 @@ import { getOverallProgress, getProgress } from "../src/vocabulary/progress.js";
 
 const srt = (lines: string[]) =>
   lines.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},900\n${text}\n`).join("\n");
+
+/** Kennt jedes Wort außer 謎 */
+const dictionary: Dictionary = {
+  lookup: async (baseForm) =>
+    baseForm === "謎" ? null : { jmdictId: baseForm, reading: null, meanings: [{ language: "eng", text: baseForm }] },
+};
 
 let tokenizer: Tokenizer;
 let db: Db;
@@ -30,7 +37,7 @@ beforeEach(async () => {
   [{ id: userId }] = db.insert(users).values({ username: "marcel" }).returning({ id: users.id }).all();
   const add = async (lines: string[], title: string, number: number | null) =>
     (
-      await importSubtitles(db, tokenizer, null, {
+      await importSubtitles(db, tokenizer, dictionary, {
         content: srt(lines),
         media: { title, type: number === null ? "movie" : "anime" },
         unit: { type: number === null ? "movie" : "episode", season: number === null ? null : 1, number },
@@ -51,6 +58,17 @@ describe("Lernfortschritt", () => {
     expect(byUnit.get(ep1)).toMatchObject({ total: 4, known: 1, learned: 1, new: 3, percent: 25 });
     expect(byUnit.get(ep2)).toMatchObject({ total: 2, known: 1, percent: 50 });
     expect(byUnit.get(movie)).toMatchObject({ total: 2, known: 1, percent: 50 });
+  });
+
+  it("zählt Wörter ohne Bedeutung nicht mit", async () => {
+    const before = getOverallProgress(db, userId, "lemma").total;
+    const { mediaUnitId } = await importSubtitles(db, tokenizer, dictionary, {
+      content: srt(["謎と犬。"]),
+      media: { title: "Rätsel", type: "movie" },
+      unit: { type: "movie" },
+    });
+    expect(getProgress(db, userId, "lemma", "unit", mediaUnitId).get(mediaUnitId)).toMatchObject({ total: 1, new: 1 });
+    expect(getOverallProgress(db, userId, "lemma").total).toBe(before);
   });
 
   it("zählt im Trainer bestandene Karten als gelernt, offene als in Arbeit", () => {

@@ -1,0 +1,49 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+
+import type { Db } from "../db/index.js";
+import { lemmaMeanings, lemmas } from "../db/schema.js";
+import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
+
+const BATCH = 200;
+
+/**
+ * Trägt Bedeutungen und Lesungen für Wörter nach, die ohne Wörterbuch
+ * importiert wurden. Gibt zurück, wie viele Wörter eine Bedeutung bekamen.
+ */
+export async function fillMeanings(
+  db: Db,
+  dictionary: Dictionary,
+  onProgress: (percent: number) => void = () => {},
+): Promise<number> {
+  const missing = db
+    .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos, dictionaryForm: lemmas.dictionaryForm, reading: lemmas.reading })
+    .from(lemmas)
+    .where(sql`NOT EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = ${lemmas.id})`)
+    .all();
+
+  let filled = 0;
+  for (let i = 0; i < missing.length; i += BATCH) {
+    const found: { id: number; entry: DictionaryEntry }[] = [];
+    for (const { id, baseForm, pos, ...hint } of missing.slice(i, i + BATCH)) {
+      const entry = await dictionary.lookup(baseForm, pos, hint);
+      if (entry?.meanings.length) found.push({ id, entry });
+    }
+    db.transaction((tx) => {
+      for (const { id, entry } of found) {
+        const { changes } = tx.update(lemmas).set({ jmdictId: entry.jmdictId }).where(eq(lemmas.id, id)).run();
+        // Inzwischen gelöscht
+        if (changes === 0) continue;
+        if (entry.reading) {
+          tx.update(lemmas).set({ reading: entry.reading }).where(and(eq(lemmas.id, id), isNull(lemmas.reading))).run();
+        }
+        tx.insert(lemmaMeanings)
+          .values(entry.meanings.map((m, position) => ({ lemmaId: id, language: m.language, meaning: m.text, position })))
+          .onConflictDoNothing()
+          .run();
+        filled++;
+      }
+    });
+    onProgress(Math.floor(((i + BATCH) / missing.length) * 100));
+  }
+  return filled;
+}

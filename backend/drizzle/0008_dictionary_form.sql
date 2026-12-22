@@ -1,0 +1,1 @@
+ALTER TABLE `lemmas` ADD `dictionary_form` text;

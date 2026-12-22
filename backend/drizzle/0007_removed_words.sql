@@ -1,0 +1,1 @@
+ALTER TABLE `lemmas` ADD `removed` integer DEFAULT false NOT NULL;

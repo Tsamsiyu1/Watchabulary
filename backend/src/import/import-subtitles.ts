@@ -37,6 +37,13 @@ export interface ImportSubtitlesResult {
   formCount: number;
 }
 
+/** Die Datei enthält keine Zeile mit japanischer Schrift. */
+export class NoJapaneseTextError extends Error {
+  constructor() {
+    super("These subtitles contain no Japanese text");
+  }
+}
+
 export class ImportConflictError extends Error {
   constructor(readonly mediaUnitId: number) {
     super(
@@ -73,48 +80,7 @@ export async function importSubtitles(
   dictionary: Dictionary | null,
   input: ImportSubtitlesInput,
 ): Promise<ImportSubtitlesResult> {
-  // 1. Parsen, bereinigen, tokenisieren
-  const furiganaReadings = new Map<string, string>();
-  const prepared: PreparedSubtitle[] = [];
-
-  for (const cue of parseSubtitles(input.content, input.format)) {
-    const cleaned = cleanSubtitleText(cue.text);
-    // Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) überspringen
-    if (!JAPANESE.test(cleaned.text)) continue;
-
-    for (const { base, reading } of cleaned.furigana) {
-      if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);
-    }
-
-    const { text, units } = tokenizer.tokenize(cleaned.text);
-    prepared.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text, units });
-  }
-
-  // 2. Neue Grundformen im Wörterbuch nachschlagen
-  const wanted = new Map<string, { baseForm: string; pos: string; reading: string | null }>();
-  for (const subtitle of prepared) {
-    for (const unit of subtitle.units) {
-      const key = lemmaKey(unit.baseForm, unit.pos);
-      if (!wanted.has(key)) {
-        wanted.set(key, { baseForm: unit.baseForm, pos: unit.pos, reading: unit.reading });
-      }
-    }
-  }
-
-  const existing = new Set(
-    (await selectLemmas(db, [...wanted.values()])).map((l) => lemmaKey(l.baseForm, l.pos)),
-  );
-  const missing = [...wanted.entries()].filter(([key]) => !existing.has(key));
-
-  const lookups = new Map<string, DictionaryEntry | null>();
-  if (dictionary) {
-    for (const [key, { baseForm, pos }] of missing) {
-      lookups.set(key, await dictionary.lookup(baseForm, pos));
-    }
-  }
-
-  // 3. Alles in einer Transaktion schreiben
-  return db.transaction((tx) => {
+  return writeSubtitles(db, tokenizer, dictionary, input, (tx) => {
     const mediaId = upsertMedia(tx, input.media);
 
     const existingUnit = findMediaUnit(tx, mediaId, input.unit);
@@ -134,6 +100,87 @@ export async function importSubtitles(
       })
       .returning({ id: mediaUnits.id })
       .all();
+    return { mediaId, unitId: unitRow.id };
+  });
+}
+
+/**
+ * Tauscht die Untertitel einer Episode aus. Die Episode selbst bleibt mit ID,
+ * Bildern und Jellyfin-Verknüpfung bestehen, der Lernstand hängt an den Wörtern.
+ * Gibt null zurück, wenn es die Episode nicht gibt.
+ */
+export async function replaceSubtitles(
+  db: Db,
+  tokenizer: Tokenizer,
+  dictionary: Dictionary | null,
+  mediaUnitId: number,
+  content: string,
+): Promise<ImportSubtitlesResult | null> {
+  const find = (from: Db | Tx) =>
+    from.select({ mediaId: mediaUnits.mediaId }).from(mediaUnits).where(eq(mediaUnits.id, mediaUnitId)).get();
+  if (!find(db)) return null;
+
+  return writeSubtitles(db, tokenizer, dictionary, { content }, (tx, lineCount) => {
+    // Eine unbrauchbare Datei darf die vorhandenen Untertitel nicht löschen
+    if (lineCount === 0) throw new NoJapaneseTextError();
+    const unit = find(tx);
+    if (!unit) throw new Error("This episode was deleted in the meantime");
+    tx.delete(subtitles).where(eq(subtitles.mediaUnitId, mediaUnitId)).run();
+    return { mediaId: unit.mediaId, unitId: mediaUnitId };
+  });
+}
+
+/** Analysiert die Datei und schreibt sie in die Episode, die `target` liefert. */
+async function writeSubtitles(
+  db: Db,
+  tokenizer: Tokenizer,
+  dictionary: Dictionary | null,
+  input: Pick<ImportSubtitlesInput, "content" | "format">,
+  target: (tx: Tx, lineCount: number) => { mediaId: number; unitId: number },
+): Promise<ImportSubtitlesResult> {
+  // 1. Parsen, bereinigen, tokenisieren
+  const furiganaReadings = new Map<string, string>();
+  const prepared: PreparedSubtitle[] = [];
+
+  for (const cue of parseSubtitles(input.content, input.format)) {
+    const cleaned = cleanSubtitleText(cue.text);
+    // Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) überspringen
+    if (!JAPANESE.test(cleaned.text)) continue;
+
+    for (const { base, reading } of cleaned.furigana) {
+      if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);
+    }
+
+    const { text, units } = tokenizer.tokenize(cleaned.text);
+    prepared.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text, units });
+  }
+
+  // 2. Neue Grundformen im Wörterbuch nachschlagen
+  const wanted = new Map<string, { baseForm: string; pos: string; reading: string | null; dictionaryForm: string | null }>();
+  for (const subtitle of prepared) {
+    for (const unit of subtitle.units) {
+      const key = lemmaKey(unit.baseForm, unit.pos);
+      if (!wanted.has(key)) {
+        wanted.set(key, { baseForm: unit.baseForm, pos: unit.pos, reading: unit.reading, dictionaryForm: unit.dictionaryForm });
+      }
+    }
+  }
+
+  const existing = new Set(
+    (await selectLemmas(db, [...wanted.values()])).map((l) => lemmaKey(l.baseForm, l.pos)),
+  );
+  const missing = [...wanted.entries()].filter(([key]) => !existing.has(key));
+
+  const lookups = new Map<string, DictionaryEntry | null>();
+  if (dictionary) {
+    for (const [key, { baseForm, pos, ...hint }] of missing) {
+      lookups.set(key, await dictionary.lookup(baseForm, pos, hint));
+    }
+  }
+
+  // 3. Alles in einer Transaktion schreiben
+  return db.transaction((tx) => {
+    const { mediaId, unitId } = target(tx, prepared.length);
 
     // Untertitel
     const subtitleIds: number[] = [];
@@ -142,7 +189,7 @@ export async function importSubtitles(
         .insert(subtitles)
         .values(
           batch.map((s) => ({
-            mediaUnitId: unitRow.id,
+            mediaUnitId: unitId,
             number: s.number,
             startTime: s.startTime,
             endTime: s.endTime,
@@ -155,7 +202,7 @@ export async function importSubtitles(
     }
 
     // Grundformen inkl. Bedeutungen und Kanji
-    for (const [key, { baseForm, pos, reading }] of missing) {
+    for (const [key, { baseForm, pos, reading, dictionaryForm }] of missing) {
       const entry = lookups.get(key) ?? null;
       const [row] = tx
         .insert(lemmas)
@@ -164,6 +211,7 @@ export async function importSubtitles(
           pos,
           // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
           reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null,
+          dictionaryForm,
           jmdictId: entry?.jmdictId ?? null,
         })
         .onConflictDoNothing()
@@ -245,7 +293,7 @@ export async function importSubtitles(
 
     return {
       mediaId,
-      mediaUnitId: unitRow.id,
+      mediaUnitId: unitId,
       subtitleCount: prepared.length,
       occurrenceCount: occurrenceValues.length,
       newLemmaCount: missing.length,

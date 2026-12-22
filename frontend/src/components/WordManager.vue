@@ -1,0 +1,246 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+
+import { api, type AdminWord, type WordFilter, type WordPage } from "../api/client";
+import { refreshDueCounts } from "../settings";
+
+/** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
+const emit = defineEmits<{ open: [count: number] }>();
+const route = useRoute();
+
+const filters: { id: WordFilter; label: string }[] = [
+  { id: "attention", label: "Needs attention" },
+  { id: "all", label: "All words" },
+  { id: "removed", label: "Removed" },
+];
+const hints: Record<WordFilter, string> = {
+  attention: "These words have no meaning, so nobody can learn them. Add a meaning, or remove what is not a word.",
+  all: "Changes apply to everyone.",
+  removed: "Removed words are hidden everywhere, also in later imports. Restoring one brings back its learning progress.",
+};
+const posLabels: Record<string, string> = {
+  NOUN: "noun", VERB: "verb", ADJ: "adjective", ADV: "adverb", PRON: "pronoun", DET: "determiner",
+  INTJ: "interjection", CONJ: "conjunction", PREFIX: "prefix", SUFFIX: "suffix",
+};
+
+const initialSearch = typeof route.query.search === "string" ? route.query.search : "";
+const filter = ref<WordFilter>(initialSearch ? "all" : "attention");
+const search = ref(initialSearch);
+const page = ref<WordPage | null>(null);
+const selected = ref(new Set<number>());
+const busy = ref(false);
+const message = ref<string | null>(null);
+const error = ref<string | null>(null);
+
+const editing = ref<number | null>(null);
+const form = reactive({ reading: "", meanings: "", lookup: "" });
+const lookupError = ref<string | null>(null);
+
+const number = (value: number) => value.toLocaleString("en-US");
+const words = computed(() => page.value?.words ?? []);
+const allSelected = computed(() => words.value.length > 0 && words.value.every((w) => selected.value.has(w.id)));
+const count = (n: number) => `${number(n)} ${n === 1 ? "word" : "words"}`;
+
+/** Nur die letzte Anfrage zählt, sonst überholt beim Tippen eine alte Antwort die neue. */
+let latest = 0;
+async function load(offset = 0) {
+  const request = ++latest;
+  const next = await api.listWords(filter.value, search.value, offset);
+  if (request !== latest) return;
+  page.value = offset ? { ...next, words: [...words.value, ...next.words] } : next;
+  emit("open", next.counts.attention);
+}
+
+async function run(action: () => Promise<string | void>) {
+  message.value = null;
+  error.value = null;
+  busy.value = true;
+  try {
+    message.value = (await action()) ?? null;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function reset() {
+  selected.value = new Set();
+  editing.value = null;
+  run(() => load());
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+watch(filter, reset);
+watch(search, () => {
+  clearTimeout(timer);
+  timer = setTimeout(reset, 250);
+});
+
+function toggle(id: number) {
+  const next = new Set(selected.value);
+  if (!next.delete(id)) next.add(id);
+  selected.value = next;
+}
+const toggleAll = () => {
+  selected.value = new Set(allSelected.value ? [] : words.value.map((w) => w.id));
+};
+
+/** Bearbeitete Wörter aus der Liste nehmen, ohne die nachgeladenen Seiten zu verlieren. */
+function drop(ids: number[]) {
+  if (!page.value) return;
+  page.value = { ...page.value, total: page.value.total - ids.length, words: words.value.filter((w) => !ids.includes(w.id)) };
+}
+
+async function refreshCounts() {
+  const next = await api.listWords(filter.value, search.value);
+  if (page.value) page.value = { ...page.value, counts: next.counts, total: next.total };
+  if (words.value.length === 0) page.value = next;
+  emit("open", next.counts.attention);
+  await refreshDueCounts();
+}
+
+const setRemoved = (ids: number[], removed: boolean) =>
+  run(async () => {
+    // Der Server nimmt höchstens 500 auf einmal
+    for (let i = 0; i < ids.length; i += 500) await api.setWordsRemoved(ids.slice(i, i + 500), removed);
+    selected.value = new Set([...selected.value].filter((id) => !ids.includes(id)));
+    if (editing.value !== null && ids.includes(editing.value)) editing.value = null;
+    drop(ids);
+    await refreshCounts();
+    return `${count(ids.length)} ${removed ? "removed. You can restore them under Removed." : "restored."}`;
+  });
+
+function edit(word: AdminWord) {
+  lookupError.value = null;
+  if (editing.value === word.id) {
+    editing.value = null;
+    return;
+  }
+  editing.value = word.id;
+  Object.assign(form, { reading: word.reading ?? "", meanings: word.meanings.join("\n"), lookup: word.baseForm });
+}
+
+async function lookup(word: AdminWord) {
+  lookupError.value = null;
+  busy.value = true;
+  try {
+    const entry = await api.lookupWord(form.lookup, word.pos);
+    form.meanings = entry.meanings.join("\n");
+    // Die Lesung gehört nur dann zum Wort, wenn es dieselbe Schreibweise ist
+    if (entry.reading && form.lookup.trim() === word.baseForm) form.reading = entry.reading;
+  } catch (e) {
+    lookupError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+const save = (word: AdminWord) =>
+  run(async () => {
+    const meanings = [...new Set(form.meanings.split("\n").map((m) => m.trim()).filter(Boolean))];
+    const reading = form.reading.trim() || null;
+    await api.updateWord(word.id, { reading, meanings });
+    editing.value = null;
+    if (filter.value === "attention" && meanings.length) drop([word.id]);
+    else if (page.value) {
+      page.value = { ...page.value, words: words.value.map((w) => (w.id === word.id ? { ...w, reading, meanings } : w)) };
+    }
+    await refreshCounts();
+    return `${word.baseForm} saved.`;
+  });
+
+const parts = ({ text, positionStart, positionEnd }: NonNullable<AdminWord["example"]>) => [
+  text.slice(0, positionStart),
+  text.slice(positionStart, positionEnd),
+  text.slice(positionEnd),
+];
+
+onMounted(() => run(() => load()));
+</script>
+
+<template>
+  <section class="card word-manager">
+    <h2>Words</h2>
+    <div class="subtitle-sources" role="group" aria-label="Which words">
+      <button
+        v-for="entry in filters"
+        :key="entry.id"
+        type="button"
+        :class="{ active: filter === entry.id }"
+        :aria-pressed="filter === entry.id"
+        @click="filter = entry.id"
+      >
+        {{ entry.label }}<template v-if="page"> ({{ number(page.counts[entry.id]) }})</template>
+      </button>
+    </div>
+    <p class="muted">{{ hints[filter] }}</p>
+
+    <div class="word-bar">
+      <input v-model="search" type="search" placeholder="Search (word, reading, meaning)" aria-label="Search words" />
+      <label class="check"><input type="checkbox" :checked="allSelected" :disabled="!words.length" @change="toggleAll" /> Select all shown</label>
+      <button
+        type="button"
+        :class="{ danger: filter !== 'removed' }"
+        :disabled="busy || !selected.size"
+        @click="setRemoved([...selected], filter !== 'removed')"
+      >
+        {{ filter === "removed" ? "Restore" : "Remove" }} selected<template v-if="selected.size"> ({{ selected.size }})</template>
+      </button>
+    </div>
+
+    <p v-if="message" class="success" role="status">{{ message }}</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="page && !words.length" class="muted">
+      {{ search.trim() ? "No words found." : filter === "attention" ? "Nothing to do, every word has a meaning." : "No words here." }}
+    </p>
+
+    <ul class="user-list">
+      <li v-for="word in words" :key="word.id">
+        <div class="word-row">
+          <input type="checkbox" :checked="selected.has(word.id)" :aria-label="`Select ${word.baseForm}`" @change="toggle(word.id)" />
+          <div>
+            <strong lang="ja">{{ word.baseForm }}</strong>
+            <span v-if="word.reading" lang="ja">（{{ word.reading }}）</span>
+            <span class="muted"> {{ posLabels[word.pos] ?? word.pos.toLowerCase() }} · {{ word.occurrenceCount }}×</span>
+            <p>{{ word.meanings.join(", ") || "No meaning" }}</p>
+            <p v-if="word.example" class="muted" lang="ja">
+              {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
+            </p>
+          </div>
+          <div class="user-actions">
+            <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">
+              {{ editing === word.id ? "Cancel" : "Edit" }}
+            </button>
+            <button type="button" :class="{ danger: !word.removed }" :disabled="busy" @click="setRemoved([word.id], !word.removed)">
+              {{ word.removed ? "Restore" : "Remove" }}
+            </button>
+          </div>
+        </div>
+        <form v-if="editing === word.id" class="stack" @submit.prevent="save(word)">
+          <label>
+            Reading
+            <input v-model="form.reading" lang="ja" maxlength="100" />
+          </label>
+          <label>
+            Meanings (one per line)
+            <textarea v-model="form.meanings" rows="4" />
+          </label>
+          <label>
+            Take the meanings from this dictionary entry
+            <span class="lookup">
+              <input v-model="form.lookup" lang="ja" maxlength="100" @keydown.enter.prevent="lookup(word)" />
+              <button type="button" :disabled="busy || !form.lookup.trim()" @click="lookup(word)">Look up</button>
+            </span>
+          </label>
+          <p v-if="lookupError" class="error" role="alert">{{ lookupError }}</p>
+          <button type="submit" class="primary" :disabled="busy">Save</button>
+        </form>
+      </li>
+    </ul>
+    <button v-if="page && words.length < page.total" type="button" :disabled="busy" @click="run(() => load(words.length))">
+      Show more ({{ number(page.total - words.length) }} left)
+    </button>
+  </section>
+</template>

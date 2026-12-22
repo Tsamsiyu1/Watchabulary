@@ -1,3 +1,5 @@
+import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
+
 /**
  * Minimaler Jellyfin-Client. Wird erweitert, sobald Bibliothek,
  * Untertitel und Player dazukommen.
@@ -28,6 +30,11 @@ export interface JellyfinItem {
   /** Bei Folgen: Serie und Staffel in Jellyfin */
   seriesId: string | null;
   seasonId: string | null;
+  /** Nur bei Einzelabfragen gefüllt */
+  imdbId: string | null;
+  tmdbId: string | null;
+  anilistId: string | null;
+  originalTitle: string | null;
 }
 
 export interface JellyfinSubtitleTrack {
@@ -39,6 +46,8 @@ export interface JellyfinSubtitleTrack {
   isDefault: boolean;
   /** Bild-Untertitel (PGS, VobSub) lassen sich nicht als Text holen */
   textBased: boolean;
+  /** true/false laut Sprachangabe, null wenn die Sprache nicht angegeben ist */
+  japanese: boolean | null;
 }
 
 export interface JellyfinMediaSource {
@@ -47,6 +56,22 @@ export interface JellyfinMediaSource {
   subtitles: JellyfinSubtitleTrack[];
   /** Index der japanischen Tonspur, falls vorhanden */
   japaneseAudioIndex: number | null;
+}
+
+/** Im Netz gefundener Untertitel (Jellyfin-Plugin, Jimaku oder OpenSubtitles). */
+export interface RemoteSubtitle {
+  id: string;
+  name: string;
+  /** Serie oder Film, zu dem der Untertitel laut Anbieter gehört */
+  title: string | null;
+  provider: string;
+  downloads: number | null;
+  /** Passt laut Prüfsumme genau zur Videodatei (dann stimmt auch das Timing) */
+  hashMatch: boolean;
+  hearingImpaired: boolean;
+  /** Nur einzelne Stellen übersetzt, nicht die ganze Folge */
+  forced: boolean;
+  machineTranslated: boolean;
 }
 
 export interface JellyfinClient {
@@ -60,6 +85,12 @@ export interface JellyfinClient {
   mediaSources(session: JellyfinSession, itemId: string): Promise<JellyfinMediaSource[]>;
   /** Untertitelspur als Text (ASS oder SRT), Jellyfin extrahiert sie bei Bedarf aus der MKV */
   subtitle(session: JellyfinSession, itemId: string, mediaSourceId: string, track: JellyfinSubtitleTrack): Promise<string>;
+  /** Japanische Untertitel über die Plugins von Jellyfin im Netz suchen */
+  searchSubtitles(session: JellyfinSession, itemId: string): Promise<RemoteSubtitle[]>;
+  /** Namen der Untertitel-Plugins, null wenn das Konto sie nicht abfragen darf */
+  subtitleProviders(session: JellyfinSession): Promise<string[] | null>;
+  /** Gefundenen Untertitel laden. In der Jellyfin-Mediathek wird nichts gespeichert. */
+  remoteSubtitle(session: JellyfinSession, subtitleId: string): Promise<string>;
   /** Rohe Anfrage an Jellyfin mit dem Token im Header (für den Video-Proxy) */
   fetchRaw(session: JellyfinSession, path: string, init?: RequestInit): Promise<Response>;
 }
@@ -95,6 +126,8 @@ interface RawItem {
   ImageTags?: Record<string, string>;
   SeriesId?: string;
   SeasonId?: string;
+  ProviderIds?: Record<string, string>;
+  OriginalTitle?: string;
 }
 
 const toItem = (raw: RawItem): JellyfinItem => ({
@@ -108,6 +141,10 @@ const toItem = (raw: RawItem): JellyfinItem => ({
   hasImage: Boolean(raw.ImageTags?.Primary),
   seriesId: raw.SeriesId ?? null,
   seasonId: raw.SeasonId ?? null,
+  imdbId: raw.ProviderIds?.Imdb || null,
+  tmdbId: raw.ProviderIds?.Tmdb || null,
+  anilistId: raw.ProviderIds?.AniList || null,
+  originalTitle: raw.OriginalTitle || null,
 });
 
 interface RawStream {
@@ -122,7 +159,34 @@ interface RawStream {
   IsTextSubtitleStream?: boolean;
 }
 
-const isJapanese = (language: string | undefined) => /^(ja|jpn|jp|japanese)$/i.test(language ?? "");
+interface RawRemoteSubtitle {
+  Id: string;
+  Name?: string;
+  ProviderName?: string;
+  DownloadCount?: number;
+  IsHashMatch?: boolean;
+  HearingImpaired?: boolean;
+  Forced?: boolean;
+  AiTranslated?: boolean;
+  MachineTranslated?: boolean;
+}
+
+/** "jpn", "ja", aber auch "ja-JP" */
+const isJapanese = (language: string | undefined) => /^(ja|jpn|jp|japanese)([-_]|$)/i.test(language ?? "");
+
+/** Fehlt die Sprache, steht sie manchmal im Titel der Spur. */
+function isJapaneseTrack(stream: RawStream): boolean | null {
+  if (stream.Language && !/^(und|unknown)$/i.test(stream.Language)) return isJapanese(stream.Language);
+  return /japan|日本語/i.test(`${stream.Title ?? ""} ${stream.DisplayTitle ?? ""}`) ? true : null;
+}
+
+/** Fehler der Untertitelsuche, die der Nutzer selbst beheben kann. */
+function checkSubtitleAccess(response: Response) {
+  if (response.status === 401) throw new JellyfinError("Jellyfin sign-in expired. Link your account again.");
+  if (response.status === 403) {
+    throw new JellyfinError("Your Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.");
+  }
+}
 
 export function createJellyfinClient(
   url: string,
@@ -212,9 +276,10 @@ export function createJellyfinClient(
               external: Boolean(s.IsExternal),
               isDefault: Boolean(s.IsDefault),
               textBased: s.IsTextSubtitleStream ?? TEXT_CODECS.has((s.Codec ?? "").toLowerCase()),
+              japanese: isJapaneseTrack(s),
             }))
             // Japanische Spuren zuerst
-            .sort((a, b) => Number(isJapanese(b.language ?? undefined)) - Number(isJapanese(a.language ?? undefined))),
+            .sort((a, b) => Number(b.japanese === true) - Number(a.japanese === true)),
         };
       });
     },
@@ -227,6 +292,52 @@ export function createJellyfinClient(
       const response = await call(session, path, { signal: AbortSignal.timeout(120_000) });
       if (!response.ok) throw new JellyfinError(`Subtitles could not be loaded (${response.status})`);
       return response.text();
+    },
+
+    async searchSubtitles(session, itemId) {
+      const path = `/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/jpn`;
+      const response = await call(session, path, { signal: AbortSignal.timeout(60_000) });
+      checkSubtitleAccess(response);
+      if (!response.ok) throw new JellyfinError(`Subtitle search failed (${response.status})`);
+      const found = ((await response.json()) as RawRemoteSubtitle[]).map((raw) => ({
+        id: raw.Id,
+        name: raw.Name || "Untitled",
+        title: null,
+        provider: raw.ProviderName ?? "",
+        downloads: raw.DownloadCount ?? null,
+        hashMatch: raw.IsHashMatch ?? false,
+        hearingImpaired: raw.HearingImpaired ?? false,
+        forced: raw.Forced ?? false,
+        machineTranslated: Boolean(raw.AiTranslated || raw.MachineTranslated),
+      }));
+      // Reihenfolge des Plugins behalten, nur Unbrauchbareres ans Ende
+      const penalty = (s: RemoteSubtitle) => Number(s.forced) + Number(s.machineTranslated);
+      return found.sort((a, b) => penalty(a) - penalty(b));
+    },
+
+    async subtitleProviders(session) {
+      // Nur für Jellyfin-Admins und nur eine Zusatzinfo, deshalb kein Fehler
+      try {
+        const body = await json<{ SubtitleFetchers?: { Name: string }[] }>(
+          session,
+          "/Libraries/AvailableOptions?libraryContentType=tvshows",
+        );
+        return (body.SubtitleFetchers ?? []).map((fetcher) => fetcher.Name);
+      } catch {
+        return null;
+      }
+    },
+
+    async remoteSubtitle(session, subtitleId) {
+      const path = `/Providers/Subtitles/Subtitles/${encodeURIComponent(subtitleId)}`;
+      const response = await call(session, path, { signal: AbortSignal.timeout(60_000) });
+      checkSubtitleAccess(response);
+      if (!response.ok) {
+        throw new JellyfinError(
+          `Jellyfin could not download these subtitles (${response.status}). The daily limit of the subtitle provider may be reached.`,
+        );
+      }
+      return decodeSubtitleFile(new Uint8Array(await response.arrayBuffer()));
     },
 
     fetchRaw(session, path, init) {

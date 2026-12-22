@@ -25,6 +25,8 @@ export interface AuthOptions {
   jellyfin?: JellyfinClient | null;
   allowRegistration?: boolean;
   secureCookies?: boolean;
+  /** Ersteinrichtung: Das erste Admin-Konto wurde angelegt */
+  onSetup?: () => void;
   /** Begrenzung fehlgeschlagener Anmeldeversuche (in Tests aus) */
   rateLimit?: boolean;
 }
@@ -99,7 +101,7 @@ export function createAuth(options: AuthOptions) {
         create: {
           after: async (user) => {
             takeOverLegacyUser(db, Number(user.id));
-            promoteFirstUser(db, Number(user.id));
+            if (promoteFirstUser(db, Number(user.id))) options.onSetup?.();
           },
         },
       },
@@ -115,11 +117,13 @@ export function hasAdmin(db: Db): boolean {
 }
 
 /** Macht das Konto zum Administrator, wenn es noch keinen gibt (ein Statement, also auch bei parallelen Anfragen nur einer). */
-export function promoteFirstUser(db: Db, userId: number) {
-  db.update(users)
+export function promoteFirstUser(db: Db, userId: number): boolean {
+  const { changes } = db
+    .update(users)
     .set({ isAdmin: true })
     .where(and(eq(users.id, userId), sql`NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)`))
     .run();
+  return changes > 0;
 }
 
 /**

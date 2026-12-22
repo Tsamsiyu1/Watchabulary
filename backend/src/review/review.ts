@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { DefaultScheduler, Rating, type Grade } from "ts-fsrs";
 
 import type { Db } from "../db/index.js";
@@ -17,7 +17,9 @@ import {
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
+import { formMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
+import { lemmaIsLearnable, targetIsLearnable } from "../vocabulary/learnable.js";
 
 /**
  * Vokabeltrainer im Stil von Anki mit FSRS (ts-fsrs, Modell FSRS-7).
@@ -56,10 +58,33 @@ function reviveCard(stored: StoredCard): FsrsCard {
 
 const cardState = (card: StoredCard | null): number => (card ? Number(card.state ?? 0) : 0);
 
-export interface ReviewScope {
-  mode: LearningMode;
-  /** Nur Wörter, die in dieser Episode vorkommen */
+/** Welche Folgen gemeint sind. Ohne Angabe alles, was importiert ist. */
+export interface EpisodeScope {
+  /** Nur diese Episode */
   mediaUnitId?: number | null;
+  /** Nur diese Serie (bzw. dieser Film) */
+  mediaId?: number | null;
+  /** Mit mediaId: nur diese Staffel, null = Folgen ohne Staffel, undefined = alle */
+  season?: number | null;
+}
+
+/** Platz der Folge in der Serie: Staffel, dann Nummer. Specials (Staffel 0) und Folgen ohne Staffel zuletzt. */
+const episodeRank = sql`(coalesce(nullif(${mediaUnits.season}, 0), 9000) * 1000000000000000 + coalesce(${mediaUnits.number}, 0) * 100000000000)`;
+/** Wie episodeRank, dazu Zeit und Stelle im Satz, als eine Zahl */
+const occurrenceRank = sql`(${episodeRank} + ${subtitles.startTime} * 1000 + ${occurrences.positionStart})`;
+
+/** Bedingung auf media_units, undefined ohne Einschränkung. */
+function episodeFilter({ mediaUnitId, mediaId, season }: EpisodeScope): SQL | undefined {
+  if (mediaUnitId) return eq(mediaUnits.id, mediaUnitId);
+  if (!mediaId) return undefined;
+  return and(
+    eq(mediaUnits.mediaId, mediaId),
+    season === undefined ? undefined : season === null ? isNull(mediaUnits.season) : eq(mediaUnits.season, season),
+  );
+}
+
+export interface ReviewScope extends EpisodeScope {
+  mode: LearningMode;
   /** Beginn des heutigen Tages beim Nutzer (für das Tageslimit neuer Karten) */
   dayStart: Date;
   now?: Date;
@@ -76,22 +101,25 @@ export interface ReviewCounts {
   nextDueAt: string | null;
 }
 
-/** Bedingung: Karte gehört zum Modus und (optional) zur Episode. */
+/** Bedingung: Karte gehört zum Modus und (optional) zu Episode, Staffel oder Serie. */
 function scopeFilter(db: Db, userId: number, scope: ReviewScope) {
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const conditions = [
     eq(learningProgress.userId, userId),
     eq(learningProgress.status, "learning"),
     isNotNull(target),
+    targetIsLearnable(scope.mode, target),
   ];
-  if (scope.mediaUnitId) {
+  const episodes = episodeFilter(scope);
+  if (episodes) {
     const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
     const inEpisode = db
       .selectDistinct({ id: column })
       .from(occurrences)
       .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+      .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
       .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
-      .where(eq(subtitles.mediaUnitId, scope.mediaUnitId));
+      .where(episodes);
     conditions.push(inArray(target, inEpisode));
   }
   return and(...conditions);
@@ -171,7 +199,10 @@ export interface ReviewCard {
   reading: string | null;
   pos: string;
   grammar: string | null;
+  /** Bedeutungen der Vorderseite, bei Formen passend gebeugt (won't do statt to do) */
   meanings: string[];
+  /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
+  baseMeanings: string[];
   /** JLPT-Stufe (5 = N5 … 1 = N1), sonst null */
   jlpt: number | null;
   /** Beispielsätze aus den Untertiteln */
@@ -181,6 +212,53 @@ export interface ReviewCard {
 }
 
 const STATE_NAMES = ["new", "learning", "review", "relearning"] as const;
+
+/**
+ * Platz der Serien untereinander: Die zuerst aufgenommene kommt zuerst. Gezählt werden nur Wörter, die in
+ * genau einer Serie vorkommen, denn die übrigen sagen nicht, welche gemeint war. Serien ohne solche Wörter zuletzt.
+ */
+function seriesRank(db: Db, userId: number, mode: LearningMode): SQL {
+  if (db.select({ id: media.id }).from(media).limit(2).all().length < 2) return sql`${mediaUnits.mediaId}`;
+  const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+  const column = mode === "form" ? wordForms.id : wordForms.lemmaId;
+  const only = db
+    .select({ target: sql<number>`${column}`.as("target"), mediaId: sql<number>`min(${mediaUnits.mediaId})`.as("only_media_id") })
+    .from(occurrences)
+    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .groupBy(column)
+    .having(sql`count(distinct ${mediaUnits.mediaId}) = 1`)
+    .as("only_in");
+  const order = db
+    .select({ mediaId: only.mediaId })
+    .from(learningProgress)
+    .innerJoin(only, eq(target, only.target))
+    .where(and(eq(learningProgress.userId, userId), eq(learningProgress.status, "learning")))
+    .groupBy(sql`${only.mediaId}`)
+    .orderBy(sql`min(${learningProgress.addedAt})`, sql`${only.mediaId}`)
+    .all();
+  if (order.length === 0) return sql`${mediaUnits.mediaId}`;
+  const cases = order.map(({ mediaId }, index) => sql`when ${mediaId} then ${index}`);
+  return sql`case ${mediaUnits.mediaId} ${sql.join(cases, sql` `)} else ${order.length} + ${mediaUnits.mediaId} end`;
+}
+
+/** Nächste neue Karte, in der Reihenfolge, in der die Wörter in der Serie vorkommen. */
+function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
+  const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+  const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
+  return db
+    .select({ id: learningProgress.id, card: learningProgress.card })
+    .from(learningProgress)
+    .innerJoin(wordForms, eq(column, target))
+    .innerJoin(occurrences, eq(occurrences.formId, wordForms.id))
+    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .where(and(filter, isNull(learningProgress.card), episodeFilter(scope)))
+    .orderBy(...(episodeFilter(scope) ? [] : [seriesRank(db, userId, scope.mode)]), occurrenceRank, asc(learningProgress.id))
+    .limit(1)
+    .get();
+}
 
 /** Nächste Karte: zuerst fällige, dann neue (im Tageslimit), zuletzt bald fällige Lernkarten. */
 export function getNextCard(
@@ -201,13 +279,7 @@ export function getNextCard(
       .limit(1)
       .get() ??
     (newCardsLeftToday(db, userId, scope.dayStart) > 0
-      ? db
-          .select(columns)
-          .from(learningProgress)
-          .where(and(filter, isNull(learningProgress.card)))
-          .orderBy(asc(learningProgress.addedAt), asc(learningProgress.id))
-          .limit(1)
-          .get()
+      ? firstNewCard(db, userId, scope, filter)
       : undefined) ??
     db
       .select(columns)
@@ -225,14 +297,14 @@ export function getNextCard(
       .get();
 
   if (!pick) return null;
-  return describeCard(db, pick.id, pick.card, { now, mediaUnitId: scope.mediaUnitId, language: scope.language });
+  return describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), language: scope.language });
 }
 
 function describeCard(
   db: Db,
   progressId: number,
   stored: StoredCard | null,
-  options: { now: Date; mediaUnitId?: number | null; language?: string },
+  options: { now: Date; episodes?: SQL; language?: string },
 ): ReviewCard | null {
   const progress = db.select().from(learningProgress).where(eq(learningProgress.id, progressId)).get();
   if (!progress) return null;
@@ -253,7 +325,11 @@ function describeCard(
     .orderBy(asc(lemmaMeanings.position))
     .all();
   const preferred = allMeanings.filter((m) => m.language === language);
-  const meanings = (preferred.length ? preferred : allMeanings.filter((m) => m.language === "eng")).map((m) => m.meaning);
+  const base = (preferred.length ? preferred : allMeanings.filter((m) => m.language === "eng")).map((m) => m.meaning);
+  const meanings =
+    form && preferred.every((m) => m.language === "eng")
+      ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base)
+      : base;
 
   const card = stored ? reviveCard(stored) : scheduler.newCard({ now: options.now });
   const intervals = {} as Record<keyof typeof ratings, string>;
@@ -272,14 +348,15 @@ function describeCard(
     pos: lemma.pos,
     grammar: form && form.grammar.length ? formatGrammar(form.grammar) : null,
     meanings,
+    baseMeanings: meanings.join() === base.join() ? [] : base,
     jlpt: jlptLevelsFor(db, [lemma.id]).get(lemma.id) ?? null,
-    examples: findExamples(db, kind, form?.id ?? lemma.id, options.mediaUnitId),
+    examples: findExamples(db, progress.userId, kind, form?.id ?? lemma.id, options.episodes),
     intervals,
   };
 }
 
-/** Bis zu drei Beispielsätze, bevorzugt aus der gewählten Episode, kurze Sätze zuerst. */
-function findExamples(db: Db, kind: LearningMode, id: number, mediaUnitId?: number | null): ReviewExample[] {
+/** Bis zu drei Beispielsätze, bevorzugt aus den gewählten Folgen, frühe Folgen zuerst und darin kurze Sätze. */
+function findExamples(db: Db, userId: number, kind: LearningMode, id: number, episodes?: SQL): ReviewExample[] {
   const rows = db
     .select({
       mediaUnitId: subtitles.mediaUnitId,
@@ -302,7 +379,10 @@ function findExamples(db: Db, kind: LearningMode, id: number, mediaUnitId?: numb
     .innerJoin(media, eq(mediaUnits.mediaId, media.id))
     .where(kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id))
     .orderBy(
-      ...(mediaUnitId ? [sql`${subtitles.mediaUnitId} = ${mediaUnitId} DESC`] : []),
+      ...(episodes ? [sql`(${episodes}) DESC`] : []),
+      // Der Satz soll aus der Folge kommen, wegen der das Wort dran ist
+      seriesRank(db, userId, kind),
+      episodeRank,
       sql`length(${subtitles.text})`,
       asc(subtitles.startTime),
     )
@@ -360,19 +440,20 @@ export function answerCard(db: Db, userId: number, progressId: number, rating: G
 }
 
 /**
- * Nimmt alle noch nicht bewerteten Vokabeln einer Episode in den Trainer auf
- * (ohne Funktionswörter; "gekannt" und "ignoriert" bleiben draußen).
+ * Nimmt alle noch nicht bewerteten Vokabeln einer Episode, Staffel oder Serie in den Trainer auf
+ * (ohne Funktionswörter und Wörter ohne Bedeutung; "gekannt" und "ignoriert" bleiben draußen).
  */
-export function addEpisodeToDeck(db: Db, userId: number, mediaUnitId: number, mode: LearningMode): number {
+export function addToDeck(db: Db, userId: number, scope: EpisodeScope, mode: LearningMode): number {
   const column = mode === "form" ? wordForms.id : wordForms.lemmaId;
   const ids = db
     .selectDistinct({ id: column })
     .from(occurrences)
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
     .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
-    .where(and(eq(subtitles.mediaUnitId, mediaUnitId), notInArray(lemmas.pos, FUNCTION_WORD_POS)))
-    .orderBy(sql`min(${subtitles.startTime})`)
+    .where(and(episodeFilter(scope), notInArray(lemmas.pos, FUNCTION_WORD_POS), lemmaIsLearnable(lemmas.id)))
+    .orderBy(sql`min(${occurrenceRank})`)
     .groupBy(column)
     .all()
     .map((row) => row.id);
@@ -383,7 +464,8 @@ export function addEpisodeToDeck(db: Db, userId: number, mediaUnitId: number, mo
     db
       .select({ id: learningProgress.id, targetId: target, status: learningProgress.status })
       .from(learningProgress)
-      .where(and(eq(learningProgress.userId, userId), inArray(target, ids)))
+      // Ohne die IDs in der Abfrage: bei einer ganzen Serie wären es zu viele für SQLite
+      .where(and(eq(learningProgress.userId, userId), isNotNull(target)))
       .all()
       .map((row) => [row.targetId, row]),
   );
@@ -392,7 +474,6 @@ export function addEpisodeToDeck(db: Db, userId: number, mediaUnitId: number, mo
   let added = 0;
   db.transaction((tx) => {
     ids.forEach((id, index) => {
-      // Reihenfolge wie in der Episode: addedAt steigt mit dem ersten Auftreten
       const addedAt = new Date(now + index);
       const row = existing.get(id);
       if (row && row.status !== "new") return;

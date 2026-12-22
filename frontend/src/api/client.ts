@@ -48,6 +48,8 @@ export interface VocabularyItem {
   pos: string;
   grammar: string | null;
   meanings: string[];
+  /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
+  baseMeanings: string[];
   forms: string[];
   occurrenceCount: number;
   firstStartTime: number;
@@ -80,6 +82,11 @@ export interface ContextLine {
   startTime: number;
   endTime: number;
   text: string;
+}
+
+/** Einzelne Serie, zusätzlich mit Fortschritt je Staffel */
+export interface MediaDetails extends Media {
+  seasons: { season: number | null; progress: VocabularyProgress }[];
 }
 
 export interface ImportResult {
@@ -123,6 +130,8 @@ export interface ReviewCard {
   pos: string;
   grammar: string | null;
   meanings: string[];
+  /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
+  baseMeanings: string[];
   jlpt: number | null;
   examples: ReviewExample[];
   intervals: Record<Rating, string>;
@@ -139,7 +148,31 @@ export interface ServerSettings {
   jellyfinUrl: string | null;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
+  jimakuConfigured: boolean;
+  openSubtitlesConfigured: boolean;
+  openSubtitlesUsername: string | null;
+  openSubtitlesPasswordSet: boolean;
   locked: string[];
+}
+
+export type WordFilter = "attention" | "all" | "removed";
+
+/** Grundform in der Wörterverwaltung */
+export interface AdminWord {
+  id: number;
+  baseForm: string;
+  reading: string | null;
+  pos: string;
+  meanings: string[];
+  removed: boolean;
+  occurrenceCount: number;
+  example: { text: string; positionStart: number; positionEnd: number } | null;
+}
+
+export interface WordPage {
+  words: AdminWord[];
+  total: number;
+  counts: Record<WordFilter, number>;
 }
 
 export interface AdminUser {
@@ -166,11 +199,27 @@ export function learningDayStart(now = new Date()): Date {
   return start;
 }
 
-const reviewQuery = (mediaUnitId?: number | null) => {
+/** Worauf sich das Lernen beschränkt: Folge, Serie oder Staffel (null = Folgen ohne Staffel) */
+export interface StudyScope {
+  mediaUnitId?: number | null;
+  mediaId?: number | null;
+  season?: number | null;
+}
+
+const reviewQuery = ({ mediaUnitId, mediaId, season }: StudyScope = {}) => {
   const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
   if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
+  if (mediaId) params.set("mediaId", String(mediaId));
+  if (mediaId && season !== undefined) params.set("season", String(season ?? "none"));
   return params.toString();
 };
+
+export interface DictionaryStatus {
+  installed: boolean;
+  running: { step: string; percent: number } | null;
+  error: string | null;
+  words: { total: number; withoutMeaning: number };
+}
 
 export interface JellyfinItem {
   id: string;
@@ -193,6 +242,8 @@ export interface JellyfinSubtitleTrack {
   external: boolean;
   isDefault: boolean;
   textBased: boolean;
+  /** null = Sprache nicht angegeben */
+  japanese: boolean | null;
 }
 
 export interface JellyfinMediaSource {
@@ -200,6 +251,29 @@ export interface JellyfinMediaSource {
   name: string;
   subtitles: JellyfinSubtitleTrack[];
   japaneseAudioIndex: number | null;
+}
+
+/** Über Jellyfin im Netz gefundener Untertitel */
+export interface RemoteSubtitle {
+  id: string;
+  name: string;
+  title: string | null;
+  provider: string;
+  downloads: number | null;
+  hashMatch: boolean;
+  hearingImpaired: boolean;
+  forced: boolean;
+  machineTranslated: boolean;
+}
+
+export type SubtitleSource = "jellyfin" | "opensubtitles" | "jimaku";
+
+export interface SubtitleSearchResult {
+  results: RemoteSubtitle[];
+  /** Untertitel-Plugins von Jellyfin, null wenn unbekannt oder unnötig */
+  providers: string[] | null;
+  /** false, wenn der API-Schlüssel der Quelle fehlt */
+  configured: boolean;
 }
 
 /** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
@@ -252,11 +326,18 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const api = {
   getSettings: () => request<Settings>("/api/settings"),
+  /** Jellyfin soll aufhören, das Video umzuwandeln */
+  stopJellyfinPlayback: (id: string) => request<void>(`/api/jellyfin/playback/${id}`, { method: "DELETE", keepalive: true }),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage">> & { tmdbApiKey?: string | null },
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername">> & {
+      tmdbApiKey?: string | null;
+      jimakuApiKey?: string | null;
+      openSubtitlesApiKey?: string | null;
+      openSubtitlesPassword?: string | null;
+    },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
   createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
@@ -264,27 +345,42 @@ export const api = {
   setUserAdmin: (id: number, isAdmin: boolean) => request<void>(`/api/admin/users/${id}`, json("PATCH", { isAdmin })),
   resetUserPassword: (id: number, newPassword: string) =>
     request<void>(`/api/admin/users/${id}/password`, json("POST", { newPassword })),
+  listWords: (filter: WordFilter, search = "", offset = 0) =>
+    request<WordPage>(`/api/admin/words?${new URLSearchParams({ filter, search, offset: String(offset) })}`),
+  updateWord: (id: number, change: { reading: string | null; meanings: string[] }) =>
+    request<void>(`/api/admin/words/${id}`, json("PUT", change)),
+  setWordsRemoved: (ids: number[], removed: boolean) =>
+    request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
+  lookupWord: (word: string, pos: string) =>
+    request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ word, pos })}`),
+  dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
+  installDictionary: () => request<DictionaryStatus>("/api/admin/dictionary/install", { method: "POST" }),
   deleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: "DELETE" }),
 
   jellyfinLibrary: (search: string) =>
     request<JellyfinItem[]>(`/api/jellyfin/library?search=${encodeURIComponent(search)}`),
   jellyfinEpisodes: (seriesId: string) => request<JellyfinItem[]>(`/api/jellyfin/series/${seriesId}/episodes`),
   jellyfinSources: (itemId: string) => request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources`),
-  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; replace?: boolean }) =>
+  jellyfinSubtitleSearch: (itemId: string, source: SubtitleSource) =>
+    request<SubtitleSearchResult>(`/api/jellyfin/items/${itemId}/subtitle-search?source=${source}`),
+  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string; mediaUnitId?: number; replace?: boolean }) =>
     request<ImportResult>("/api/jellyfin/import", json("POST", body)),
 
-  reviewCounts: (mediaUnitId?: number | null) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(mediaUnitId)}`),
-  nextReview: (mediaUnitId?: number | null) =>
-    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(mediaUnitId)}`),
+  reviewCounts: (scope?: StudyScope) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(scope)}`),
+  nextReview: (scope?: StudyScope) =>
+    request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(scope)}`),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   addEpisodeToDeck: (mediaUnitId: number) =>
     request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
 
+  addMediaToDeck: ({ mediaId, season }: { mediaId: number; season?: number | null }) =>
+    request<{ added: number }>(`/api/media/${mediaId}/deck${season === undefined ? "" : `?season=${season ?? "none"}`}`, { method: "POST" }),
+
   listMedia: () => request<Media[]>("/api/media"),
-  getMedia: (id: number) => request<Media>(`/api/media/${id}`),
+  getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
-  features: () => request<{ tmdb: boolean; jellyfin: boolean }>("/api/features"),
+  features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing" }>("/api/features"),
   refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
     request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
   overallProgress: () => request<VocabularyProgress & { mode: LearningMode }>("/api/progress"),
@@ -301,6 +397,11 @@ export const api = {
   setProgress: (kind: LearningMode, itemId: number, status: ProgressStatus) =>
     request(`/api/progress/${kind}/${itemId}`, json("PUT", { status })),
 
+  replaceSubtitles: (unitId: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ImportResult>(`/api/media-units/${unitId}/subtitles`, { method: "PUT", body: form });
+  },
   importSubtitles: (form: FormData) => request<ImportResult>("/api/import", { method: "POST", body: form }),
 };
 
@@ -312,6 +413,9 @@ export function formatTime(ms: number): string {
   const s = String(total % 60).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
+
+export const seasonLabel = (season: number | null) =>
+  season === null ? "No season" : season === 0 ? "Specials" : `Season ${season}`;
 
 export function unitLabel(unit: Pick<MediaUnit, "season" | "number" | "title" | "type">): string {
   const parts: string[] = [];

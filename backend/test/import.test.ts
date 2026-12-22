@@ -128,7 +128,8 @@ describe("Lernmodus", () => {
       ["食べました", "polite · past", 2],
       ["食べません", "polite · negative", 1],
     ]);
-    expect(formItems[0].meanings).toEqual(["to eat"]);
+    expect(formItems.map((i) => i.meanings)).toEqual([["ate"], ["don't eat"]]);
+    expect(formItems[0].baseMeanings).toEqual(["to eat"]);
     expect(formItems[0].firstStartTime).toBe(1000);
 
     const byLemma = getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma" });

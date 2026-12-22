@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 
 import { api, ApiError, jellyfinImageUrl, type ImportResult, type JellyfinItem } from "../api/client";
+import SubtitleSearch from "./SubtitleSearch.vue";
 
 const emit = defineEmits<{ imported: [ImportResult]; changed: [] }>();
 
@@ -13,6 +14,10 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 /** Item-ID → Status beim Importieren ("running", Fehlermeldung oder "ok") */
 const progress = ref<Record<string, string>>({});
+/** Folgen und Filme ohne japanische Text-Untertitel, dafür gibt es die Suche im Netz */
+const missing = ref<Record<string, boolean>>({});
+/** Item, für das die Untertitelsuche offen ist */
+const searchFor = ref<string | null>(null);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
@@ -47,28 +52,47 @@ async function open(item: JellyfinItem) {
 }
 
 /**
- * Importiert eine Folge: nimmt die erste japanische Text-Untertitelspur.
- * Gibt es keine, wird die Folge übersprungen.
+ * Importiert eine Folge: nimmt die erste japanische Text-Untertitelspur, sonst
+ * Spuren ohne Sprachangabe (der Server prüft, ob sie Japanisch enthalten).
+ * Gibt es keine, wird die Folge übersprungen und die Untertitelsuche angeboten.
  */
 async function importItem(item: JellyfinItem, replace = false): Promise<ImportResult | null> {
   progress.value = { ...progress.value, [item.id]: "running" };
   try {
     const sources = await api.jellyfinSources(item.id);
-    const source = sources[0];
-    const track = source?.subtitles.find((t) => t.textBased && /^(ja|jpn)/i.test(t.language ?? ""));
-    if (!source || !track) {
-      progress.value = { ...progress.value, [item.id]: "no Japanese text subtitles" };
-      return null;
+    const candidates = sources
+      .flatMap((source) => source.subtitles.map((track) => ({ mediaSourceId: source.id, track })))
+      .filter(({ track }) => track.textBased && track.japanese !== false)
+      .sort((a, b) => Number(b.track.japanese === true) - Number(a.track.japanese === true));
+    for (const { mediaSourceId, track } of candidates) {
+      try {
+        const result = await api.jellyfinImport({ itemId: item.id, mediaSourceId, subtitleIndex: track.index, replace });
+        progress.value = { ...progress.value, [item.id]: "ok" };
+        missing.value = { ...missing.value, [item.id]: false };
+        item.mediaUnitId = result.mediaUnitId;
+        return result;
+      } catch (e) {
+        // 422: kein japanischer Text in dieser Spur, nächste versuchen
+        if (!(e instanceof ApiError && e.status === 422)) throw e;
+      }
     }
-    const result = await api.jellyfinImport({ itemId: item.id, mediaSourceId: source.id, subtitleIndex: track.index, replace });
-    progress.value = { ...progress.value, [item.id]: "ok" };
-    item.mediaUnitId = result.mediaUnitId;
-    return result;
+    progress.value = { ...progress.value, [item.id]: "no Japanese text subtitles" };
+    missing.value = { ...missing.value, [item.id]: true };
+    return null;
   } catch (e) {
     const message = e instanceof ApiError && e.status === 409 ? "already imported" : e instanceof Error ? e.message : String(e);
     progress.value = { ...progress.value, [item.id]: message };
     return null;
   }
+}
+
+function onSubtitleImported(item: JellyfinItem, result: ImportResult) {
+  progress.value = { ...progress.value, [item.id]: "ok" };
+  missing.value = { ...missing.value, [item.id]: false };
+  item.mediaUnitId = result.mediaUnitId;
+  searchFor.value = null;
+  // Bleibt in der Liste, damit man weitere Folgen suchen kann
+  emit("changed");
 }
 
 async function importOne(item: JellyfinItem) {
@@ -110,6 +134,15 @@ onMounted(find);
               <span v-if="progress[item.id]" class="muted">{{ progress[item.id] === "ok" ? "imported" : progress[item.id] }}</span>
             </span>
           </button>
+          <button v-if="missing[item.id] && searchFor !== item.id" type="button" class="link" @click="searchFor = item.id">
+            Search subtitles
+          </button>
+          <SubtitleSearch
+            v-if="searchFor === item.id"
+            :item-id="item.id"
+            @imported="onSubtitleImported(item, $event)"
+            @close="searchFor = null"
+          />
         </li>
       </ul>
       <p v-if="!loading && results.length === 0" class="muted">Nothing found.</p>
@@ -128,7 +161,16 @@ onMounted(find);
           <button v-else type="button" @click="importOne(episode)">Import</button>
           <span v-if="progress[episode.id] && !['running', 'ok'].includes(progress[episode.id])" class="jf-episode-error">
             {{ progress[episode.id] }}
+            <button v-if="missing[episode.id] && searchFor !== episode.id" type="button" class="link" @click="searchFor = episode.id">
+              Search subtitles
+            </button>
           </span>
+          <SubtitleSearch
+            v-if="searchFor === episode.id"
+            :item-id="episode.id"
+            @imported="onSubtitleImported(episode, $event)"
+            @close="searchFor = null"
+          />
         </li>
       </ul>
     </template>

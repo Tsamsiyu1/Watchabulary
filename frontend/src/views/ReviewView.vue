@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, formatTime, unitLabel, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample } from "../api/client";
+import { api, formatTime, seasonLabel, unitLabel, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
+import PlaybackSwitches from "../components/PlaybackSwitches.vue";
+import SceneClip from "../components/SceneClip.vue";
+import { authConfig, currentUser } from "../auth";
+import { playback } from "../playback";
 import { currentScene, playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
-const props = defineProps<{ episode: number | null }>();
+const props = defineProps<{
+  episode: number | null;
+  series: number | null;
+  /** Staffel der Serie, null = Folgen ohne Staffel, undefined = alle */
+  season?: number | null;
+}>();
 
 const card = ref<ReviewCard | null>(null);
 const counts = ref<ReviewCounts | null>(null);
@@ -15,7 +24,8 @@ const revealed = ref(false);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref<string | null>(null);
-const episodeTitle = ref<string | null>(null);
+/** Name der Folge, Staffel oder Serie, auf die sich das Lernen beschränkt */
+const scopeTitle = ref<string | null>(null);
 const reviewedThisSession = ref(0);
 
 const buttons: { rating: Rating; label: string; key: string }[] = [
@@ -35,7 +45,7 @@ const stateLabels: Record<ReviewCard["state"], string> = {
 async function loadNext() {
   error.value = null;
   try {
-    const next = await api.nextReview(props.episode);
+    const next = await api.nextReview({ mediaUnitId: props.episode, mediaId: props.series, season: props.season });
     card.value = next.card;
     counts.value = next.counts;
     revealed.value = false;
@@ -85,24 +95,38 @@ const nextDue = computed(() => {
 /** Satz in drei Teile, damit das gelernte Wort hervorgehoben werden kann. */
 const split = (text: string, start: number, end: number) => [text.slice(0, start), text.slice(start, end), text.slice(end)];
 
-function play(example: ReviewExample) {
-  if (!example.jellyfinItemId) return;
-  playScene({
+function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
+  if (!example?.jellyfinItemId) return null;
+  return {
     itemId: example.jellyfinItemId,
     mediaSourceId: example.jellyfinMediaSourceId,
     title: example.source,
     startTime: example.startTime,
     endTime: example.endTime,
     text: example.text,
-  });
+  };
 }
+
+function play(example: ReviewExample) {
+  const scene = sceneOf(example);
+  if (scene) playScene(scene);
+}
+
+const canPlay = computed(() => Boolean(authConfig.value.jellyfin && currentUser.value?.jellyfinLinked));
+/** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
+const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly));
+const cardScene = computed(() => sceneOf(card.value?.examples[0]));
+const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 
 function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
+  // Schalter, die per Tastatur ausgewählt sind, reagieren selbst auf Leertaste und Enter
+  if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "switch" && [" ", "Enter"].includes(event.key)) return;
   if (!card.value || currentScene.value) return;
   // S: Szene zum ersten Beispiel abspielen
   if ((event.key === "s" || event.key === "S") && card.value.examples[0]?.jellyfinItemId) {
-    play(card.value.examples[0]);
+    if (inline.value) clip.value?.play();
+    else play(card.value.examples[0]);
     return;
   }
   if (!revealed.value && (event.key === " " || event.key === "Enter")) {
@@ -121,12 +145,22 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-async function loadEpisodeTitle() {
-  episodeTitle.value = null;
-  if (!props.episode) return;
-  const unit = await api.getMediaUnit(props.episode).catch(() => null);
-  if (unit) episodeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
+async function loadScopeTitle() {
+  scopeTitle.value = null;
+  if (props.episode) {
+    const unit = await api.getMediaUnit(props.episode).catch(() => null);
+    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
+  } else if (props.series) {
+    const media = await api.getMedia(props.series).catch(() => null);
+    if (media) scopeTitle.value = props.season === undefined ? media.title : `${media.title} · ${seasonLabel(props.season)}`;
+  }
 }
+
+const back = computed(() => {
+  if (props.episode) return { label: "Episode", to: { name: "episode", params: { id: props.episode } } };
+  if (props.series) return { label: "Series", to: { name: "series", params: { id: props.series } } };
+  return { label: "Library", to: "/" };
+});
 
 onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => {
@@ -134,10 +168,10 @@ onBeforeUnmount(() => {
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, learningMode.value],
+  () => [props.episode, props.series, props.season, learningMode.value],
   () => {
     loading.value = true;
-    loadEpisodeTitle();
+    loadScopeTitle();
     loadNext();
   },
   { immediate: true },
@@ -148,12 +182,10 @@ watch(
   <div class="review">
     <div class="review-head">
       <div>
-        <RouterLink :to="episode ? { name: 'episode', params: { id: episode } } : '/'" class="muted back">
-          ← {{ episode ? "Episode" : "Library" }}
-        </RouterLink>
+        <RouterLink :to="back.to" class="muted back">← {{ back.label }}</RouterLink>
         <h1>Review</h1>
         <p class="muted">
-          {{ episodeTitle ?? "All words" }} · {{ learningMode === "form" ? "each form separately" : "by base form" }}
+          {{ scopeTitle ?? "All words" }} · {{ learningMode === "form" ? "each form separately" : "by base form" }}
         </p>
       </div>
       <div v-if="counts" class="review-counts" title="New · Learning · Review">
@@ -163,6 +195,8 @@ watch(
       </div>
     </div>
 
+    <PlaybackSwitches v-if="canPlay" />
+
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading" class="muted">Loading …</p>
 
@@ -171,7 +205,7 @@ watch(
       <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
       <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
       <p v-else class="muted">
-        In an episode, mark words with “Learn”, or add the whole episode with “Add all new to trainer”.
+        In an episode, mark words with “Learn”, or add a whole episode, season or series with “Add all new to trainer”.
       </p>
     </div>
 
@@ -180,6 +214,8 @@ watch(
         <JlptBadge :level="card.jlpt" />
         <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
       </span>
+
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :audio-only="playback.audioOnly" :autoplay="playback.autoplay" />
 
       <div class="flash-front">
         <FuriganaText
@@ -199,7 +235,7 @@ watch(
         >
           {{ card.examples[0].source }} · {{ formatTime(card.examples[0].startTime) }}
         </RouterLink>
-        <button v-if="card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
+        <button v-if="!inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
           ▶ Watch scene <kbd>S</kbd>
         </button>
       </div>
@@ -208,6 +244,7 @@ watch(
         <p v-if="card.kind === 'form' && (card.text !== card.baseForm || card.reading)" class="flash-base" lang="ja">
           <template v-if="card.text !== card.baseForm">Base form </template>
           <FuriganaText :text="card.baseForm" :reading="card.reading" />
+          <span v-if="card.baseMeanings.length" class="muted" lang="en">&ensp;{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
         <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
         <ol v-if="card.meanings.length" class="flash-meanings">

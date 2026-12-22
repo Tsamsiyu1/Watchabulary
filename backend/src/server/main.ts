@@ -1,13 +1,6 @@
-import { existsSync } from "node:fs";
-
 import { config } from "../config.js";
 import { getDb, runMigrations } from "../db/index.js";
-import {
-  ChainedDictionary,
-  JmdictDictionary,
-  JmnedictDictionary,
-  type Dictionary,
-} from "../lib/japanese/dictionary.js";
+import { createDictionaryService } from "../dictionary/service.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
 import { createAuth } from "../auth/auth.js";
 import { buildApp } from "./app.js";
@@ -20,38 +13,36 @@ const db = getDb();
 runMigrations(db);
 
 const tokenizer = await Tokenizer.create();
-const closers: { close(): Promise<void> }[] = [];
-
-async function openDictionary(): Promise<Dictionary | null> {
-  if (!existsSync(config.jmdict.jsonPath) && !existsSync(config.jmdict.dbPath)) {
-    console.warn(`No JMdict found (${config.jmdict.jsonPath}). Imports will have no meanings.`);
-    return null;
-  }
-
-  const jmdict = await JmdictDictionary.open({ ...config.jmdict, languages: config.meaningLanguages, verbose: true });
-  closers.push(jmdict);
-
-  if (!existsSync(config.jmnedict.jsonPath) && !existsSync(config.jmnedict.dbPath)) return jmdict;
-
-  const jmnedict = await JmnedictDictionary.open({ ...config.jmnedict, verbose: true });
-  closers.push(jmnedict);
-  return new ChainedDictionary([jmdict, jmnedict]);
-}
+const dictionary = createDictionaryService({
+  db,
+  jmdict: config.jmdict,
+  jmnedict: config.jmnedict,
+  languages: config.meaningLanguages,
+  tokenizer,
+});
+await dictionary.start();
 
 const settings = createServerSettings(db, { env: config.settingsFromEnv });
 
 const app = await buildApp({
   db,
   tokenizer,
-  dictionary: await openDictionary(),
+  // Getter: Das Wörterbuch kann im laufenden Betrieb dazukommen
+  get dictionary() {
+    return dictionary.current;
+  },
+  dictionaryService: dictionary,
   staticDir: config.staticDir,
   settings,
-  // Getter: Der Admin kann beides im laufenden Betrieb ändern
+  // Getter: Der Admin kann das alles im laufenden Betrieb ändern
   get jellyfin() {
     return settings.jellyfin;
   },
   get tmdb() {
     return settings.tmdb;
+  },
+  get subtitleProviders() {
+    return settings.subtitleProviders;
   },
   auth: createAuth({
     db,
@@ -65,6 +56,7 @@ const app = await buildApp({
       return settings.values.allowRegistration;
     },
     secureCookies: config.secureCookies,
+    onSetup: () => dictionary.installIfMissing(),
   }),
   logger: true,
 });
@@ -72,7 +64,7 @@ const app = await buildApp({
 const shutdown = async () => {
   await app.close();
   tokenizer.close();
-  for (const closer of closers) await closer.close();
+  await dictionary.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

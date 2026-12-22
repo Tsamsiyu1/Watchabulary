@@ -36,7 +36,7 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 
 ## Vokabeltrainer (Spaced Repetition)
 
-Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt „Add all new to trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Gelernt wird wie in Anki:
+Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt „Add all new to trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Auf der Serienseite geht dasselbe für die ganze Serie oder eine Staffel, und „Study this series“ bzw. „Study this season“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
@@ -83,9 +83,15 @@ npm run db:migrate -w backend
 
 ### Wörterbuch (JMdict)
 
-Für Bedeutungen und Lesungen wird [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) benötigt.
+Bedeutungen und Lesungen kommen aus JMdict und JMnedict (Namen), aufbereitet von [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). Bei der Ersteinrichtung lädt der Server sie von selbst (rund 40 MB von GitHub). Klappt das nicht, etwa ohne Internet, holt ein Admin es unter „Server settings“ → „Dictionary“ nach. Danach bekommen auch schon importierte Wörter ihre Bedeutung.
+
+Beim Lernen einzelner Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
+
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt.
+
+Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
-Beim ersten Import wird daraus ein Index unter `data/jmdict/db` gebaut, das dauert einige Minuten.
+Beim nächsten Start wird daraus ein Index unter `data/jmdict/db` gebaut.
 
 Optional, aber für Anime sehr nützlich: `jmnedict-all-*.json` (Namenswörterbuch) aus demselben Release ebenfalls nach `data/jmdict/` legen.
 Dann bekommen auch Figuren- und Ortsnamen Lesung und Erklärung (z. B. 目暮 → めぐれ, „Megure (surname)“).
@@ -141,9 +147,9 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 ### Konten und Jellyfin
 
-Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
+Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin und TMDB ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles und TMDB ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
@@ -157,12 +163,24 @@ Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet 
 
 #### Folgen aus Jellyfin und Szenen zu jeder Vokabel
 
-Mit verknüpftem Jellyfin-Konto gibt es in der Bibliothek „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+Importiert wird unter „Server settings“ → „Import“ (nur Admins). Mit verknüpftem Jellyfin-Konto gibt es dort „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+
+Separate Untertiteldateien (z. B. `Folge.ja.srt` neben dem Video) funktionieren genauso, sobald Jellyfin sie der Folge zuordnet. Spuren ohne Sprachangabe werden importiert, wenn sie Japanisch enthalten.
+
+Hat eine Folge oder ein Film keine japanischen Text-Untertitel, erscheint nach dem Importversuch „Search subtitles“. Dort wählt man die Quelle, gesucht wird nur in dieser:
+
+- **Jellyfin**: alle Spuren, die Jellyfin zur Folge kennt, und die Suche über Jellyfins Untertitel-Plugins. Dafür braucht das verknüpfte Jellyfin-Konto das Recht zur Untertitelverwaltung.
+- **OpenSubtitles**: OpenSubtitles.com, mit kostenlosem API-Key. Ein Konto ist optional und erhöht das Download-Limit pro Tag.
+- **Jimaku**: [jimaku.cc](https://jimaku.cc), japanische Untertitel vor allem für Anime, mit kostenlosem API-Key.
+
+Die Schlüssel stehen unter „Server settings“.
+
+Unter „Server settings“ → „Subtitles“ lassen sich importierte Untertitel austauschen (über dieselbe Suche oder eine Datei) oder löschen. Der Lernstand hängt an den Wörtern und bleibt dabei erhalten. Der gewählte Untertitel wird nur in Watchabulary importiert, in der Jellyfin-Mediathek ändert sich nichts.
 
 Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 
 - in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Keep watching“ läuft weiter),
-- im Trainer „▶ Watch scene“ (Taste S) zum Beispielsatz,
+- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät,
 - auf der Episodenseite „▶ Watch episode“.
 
 Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token des Nutzers bleibt auf dem Server.
@@ -177,6 +195,9 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `TRUSTED_ORIGINS` | leer | Weitere erlaubte Adressen für Anmeldeanfragen, kommagetrennt |
 | `TMDB_API_KEY` | leer | Optional: TMDB-API-Key (v3) oder Lese-Token (v4) für Poster und Folgenbilder |
 | `TMDB_LANGUAGE` | `en-US` | Sprache für TMDB-Suche und Bilder |
+| `JIMAKU_API_KEY` | leer | Optional: API-Key von jimaku.cc für die Untertitelsuche |
+| `OPENSUBTITLES_API_KEY` | leer | Optional: API-Key von opensubtitles.com für die Untertitelsuche |
+| `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | leer | Optional: Konto für ein höheres Download-Limit |
 
 ### API
 
@@ -190,28 +211,37 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `GET` | `/api/features` | Welche Dienste eingerichtet sind (`tmdb`, `jellyfin`) |
 | `POST` | `/api/import` | Untertitel hochladen (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
 | `GET` | `/api/media-units/:id` | Episode |
-| `DELETE` | `/api/media-units/:id` | Episode löschen |
+| `DELETE` | `/api/media-units/:id` | Episode löschen (nur Admins), mit der letzten auch die Serie |
+| `PUT` | `/api/media-units/:id/subtitles` | Untertitel einer Episode durch eine Datei ersetzen (multipart: `file`, nur Admins) |
 | `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen) |
-| `GET` | `/api/review/counts?mediaUnitId=&dayStart=` | Nur die Zähler |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) |
+| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
+| `POST` | `/api/media/:id/deck?season=` | Alle neuen Vokabeln der Serie oder einer Staffel in den Trainer |
 | `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
 | `GET` | `/api/jellyfin/series/:id/episodes` | Folgen einer Serie (mit `mediaUnitId`, falls importiert) |
 | `GET` | `/api/jellyfin/items/:id/sources` | Versionen einer Folge mit Untertitel- und japanischer Tonspur |
-| `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex`, `replace`) |
+| `GET` | `/api/jellyfin/items/:id/subtitle-search?source=` | Japanische Untertitel suchen, `source`: `jellyfin`, `opensubtitles` oder `jimaku` (nur Admins) |
+| `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex` oder `remoteSubtitleId`, `replace`; mit `mediaUnitId` werden die Untertitel dieser Episode ersetzt) |
 | `PUT` | `/api/media-units/:id/jellyfin` | Episode mit einem Jellyfin-Video verknüpfen oder lösen |
 | `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für Szenen und ganze Folgen |
+| `DELETE` | `/api/jellyfin/playback/:id` | Wiedergabe beendet, Jellyfin hört auf umzuwandeln |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Einrichtung nötig (`setupRequired`)? Registrierung offen? Jellyfin eingerichtet? |
 | `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |
 | `POST` | `/api/auth/jellyfin/link`, `/api/auth/jellyfin/unlink` | Konto mit Jellyfin verknüpfen / lösen |
 | `POST` | `/api/auth/set-password` | Passwort für ein Nur-Jellyfin-Konto festlegen |
 | `GET`/`PUT` | `/api/admin/settings` | Server-Einstellungen (nur Admins) |
+| `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |
+| `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
+| `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
+| `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
+| `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
 | `GET`/`POST` | `/api/admin/users` | Benutzer auflisten / anlegen (nur Admins) |
 | `PATCH`/`DELETE` | `/api/admin/users/:id` | Admin-Rechte ändern (`isAdmin`) / Konto löschen (nur Admins) |
 | `POST` | `/api/admin/users/:id/password` | Neues Passwort setzen (`newPassword`), beendet alle Sitzungen (nur Admins) |

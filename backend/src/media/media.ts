@@ -63,8 +63,15 @@ export function getMediaUnit(db: Db, id: number): (MediaUnitSummary & { mediaTit
   return { ...unit, mediaTitle: parent?.title ?? "" };
 }
 
+/** Löscht eine Episode samt Untertiteln, mit der letzten auch die Serie oder den Film. */
 export function deleteMediaUnit(db: Db, id: number): boolean {
-  return db.delete(mediaUnits).where(eq(mediaUnits.id, id)).run().changes > 0;
+  return db.transaction((tx) => {
+    const [deleted] = tx.delete(mediaUnits).where(eq(mediaUnits.id, id)).returning({ mediaId: mediaUnits.mediaId }).all();
+    if (!deleted) return false;
+    const rest = tx.select({ id: mediaUnits.id }).from(mediaUnits).where(eq(mediaUnits.mediaId, deleted.mediaId)).get();
+    if (!rest) tx.delete(media).where(eq(media.id, deleted.mediaId)).run();
+    return true;
+  });
 }
 
 function listUnits(db: Db, id?: number): MediaUnitSummary[] {

@@ -56,6 +56,7 @@ export function getJlptStats(db: Db, userId: number, mode: LearningMode): JlptLe
   const rows = db.all<{ level: number; inMedia: number; learned: number; learning: number }>(sql`
     WITH used AS (
       SELECT DISTINCT wf.lemma_id FROM occurrences o JOIN word_forms wf ON wf.id = o.form_id
+      JOIN lemmas l ON l.id = wf.lemma_id AND l.removed = 0
     ),
     per_lemma AS (
       SELECT lj.level, lj.lemma_id,

@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, type ImportResult, type JlptLevelStats, type Media, type VocabularyProgress } from "../api/client";
+import { api, type JlptLevelStats, type Media, type VocabularyProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
-import ImportForm from "../components/ImportForm.vue";
-import JellyfinImport from "../components/JellyfinImport.vue";
 import JlptOverview from "../components/JlptOverview.vue";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
-import { dueCounts, learningMode } from "../settings";
+import { dueCounts, learningMode, refreshDueCounts } from "../settings";
 
-const router = useRouter();
 const media = ref<Media[]>([]);
 const overall = ref<VocabularyProgress | null>(null);
 const loading = ref(true);
+/** Ohne Wörterbuch hat kein Wort eine Bedeutung, dann ist nichts lernbar */
+const dictionary = ref<"ready" | "loading" | "missing">("ready");
+let dictionaryTimer: ReturnType<typeof setTimeout> | undefined;
+let left = false;
 const jlpt = ref<JlptLevelStats[]>([]);
 
-const titles = computed(() => media.value.map((m) => m.title));
 const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
 const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
 const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
@@ -29,14 +28,26 @@ async function load() {
     api.jlptStats(),
   ]);
   loading.value = false;
+  await checkDictionary();
 }
+
+/** Lädt der Server gerade das Wörterbuch, wartet die Seite darauf und zeigt dann den neuen Stand. */
+async function checkDictionary() {
+  clearTimeout(dictionaryTimer);
+  const before = dictionary.value;
+  dictionary.value = (await api.features().catch(() => null))?.dictionary ?? before;
+  if (left) return;
+  if (dictionary.value === "loading") dictionaryTimer = setTimeout(checkDictionary, 2000);
+  else if (before === "loading" && dictionary.value === "ready") await Promise.all([load(), refreshDueCounts()]);
+}
+
+onBeforeUnmount(() => {
+  left = true;
+  clearTimeout(dictionaryTimer);
+});
 
 // Lernmodus gewechselt: Fortschritt neu berechnen
 watch(learningMode, load);
-
-function onImported(result: ImportResult) {
-  router.push({ name: "episode", params: { id: result.mediaUnitId } });
-}
 
 onMounted(load);
 </script>
@@ -45,12 +56,21 @@ onMounted(load);
   <div class="home">
     <section>
       <h1>Library</h1>
+      <p v-if="dictionary === 'loading'" class="card notice" role="status">
+        The dictionary is being set up. You can already look around, meanings appear in a moment.
+      </p>
+      <p v-else-if="dictionary === 'missing'" class="card notice">
+        No dictionary is installed, so words have no meaning and cannot be learned.
+        <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'dictionary' } }">Install dictionary</RouterLink>
+        <template v-else>Ask an admin to install it.</template>
+      </p>
       <p v-if="loading" class="muted">Loading …</p>
       <div v-else-if="media.length === 0" class="card empty">
         <p>Nothing imported yet.</p>
-        <p class="muted">
-          {{ currentUser?.isAdmin ? "Upload a subtitle file to get started." : "An admin can import series and movies." }}
-        </p>
+        <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'import' } }" class="button primary">
+          Import series or movies
+        </RouterLink>
+        <p v-else class="muted">An admin can import series and movies.</p>
       </div>
 
       <template v-else>
@@ -124,16 +144,9 @@ onMounted(load);
         <p v-else class="muted">Nothing due right now.</p>
       </div>
       <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
-      <JellyfinImport
-        v-if="currentUser?.isAdmin && authConfig.jellyfin && currentUser.jellyfinLinked"
-        @imported="onImported"
-        @changed="load"
-      />
-      <p v-else-if="authConfig.jellyfin && !currentUser?.jellyfinLinked" class="card muted jf-hint">
-        Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to
-        {{ currentUser?.isAdmin ? "import episodes directly from your library and " : "" }}watch the scene for every word.
+      <p v-if="authConfig.jellyfin && !currentUser?.jellyfinLinked" class="card muted jf-hint">
+        Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to watch the scene for every word.
       </p>
-      <ImportForm v-if="currentUser?.isAdmin" :known-titles="titles" @imported="onImported" />
     </aside>
   </div>
 </template>

@@ -75,6 +75,10 @@ export const config = {
     jellyfinUrl: process.env.JELLYFIN_URL?.trim() || undefined,
     tmdbApiKey: process.env.TMDB_API_KEY?.trim() || undefined,
     tmdbLanguage: process.env.TMDB_LANGUAGE?.trim() || undefined,
+    jimakuApiKey: process.env.JIMAKU_API_KEY?.trim() || undefined,
+    openSubtitlesApiKey: process.env.OPENSUBTITLES_API_KEY?.trim() || undefined,
+    openSubtitlesUsername: process.env.OPENSUBTITLES_USERNAME?.trim() || undefined,
+    openSubtitlesPassword: process.env.OPENSUBTITLES_PASSWORD || undefined,
     allowRegistration: process.env.ALLOW_REGISTRATION?.trim() ? process.env.ALLOW_REGISTRATION.trim() !== "false" : undefined,
   },
   /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */

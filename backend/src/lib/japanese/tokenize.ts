@@ -39,6 +39,8 @@ export interface LearningUnit {
   surface: string;
   /** Grundform, z. B. 食べる */
   baseForm: string;
+  /** Übliche Schreibung laut UniDic, z. B. 居る zu いる, null bei zusammengesetzten Wörtern */
+  dictionaryForm: string | null;
   /** Lesung der Grundform in Hiragana, null bei reinen Kana-Wörtern */
   reading: string | null;
   pos: string;
@@ -183,11 +185,12 @@ export class Tokenizer {
         const baseForm = isCompound ? surface : first.baseForm;
         const reading = isCompound
           ? tokens.map((t) => t.lemmaReading ?? t.surface).join("")
-          : first.lemmaReading;
+          : potentialReading(first);
 
         return {
           surface,
           baseForm,
+          dictionaryForm: isCompound ? null : first.lemma,
           // Furigana nur, wenn die Grundform Kanji enthält
           reading: HAS_KANJI.test(baseForm) ? reading : null,
           pos,
@@ -205,6 +208,22 @@ export class Tokenizer {
   close() {
     this.lindera.free();
   }
+}
+
+const U_ROW = "うくぐすつぬぶむる";
+const E_ROW = "えけげせてねべめれ";
+
+/** Ist `form` die Möglichkeitsform von `verb`? 待てる zu 待つ, つかめる zu 掴む */
+export function isPotentialOf(form: string, verb: string): boolean {
+  const row = U_ROW.indexOf(verb.at(-1) ?? "");
+  return row !== -1 && form !== verb && form.endsWith(`${E_ROW[row]}る`);
+}
+
+/** UniDic gibt zu 待てる die Lesung von 待つ an. */
+function potentialReading({ baseForm, lemma, lemmaReading, cType }: Token): string | null {
+  if (!lemmaReading || !cType.startsWith("下一段") || !isPotentialOf(baseForm, lemma)) return lemmaReading;
+  const row = U_ROW.indexOf(lemmaReading.at(-1)!);
+  return row === -1 ? lemmaReading : `${lemmaReading.slice(0, -1)}${E_ROW[row]}る`;
 }
 
 function shouldAttach(token: Token, previous: { pos: string; tokens: Token[] }): boolean {

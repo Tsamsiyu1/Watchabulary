@@ -5,10 +5,12 @@ import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
 import { learningModes, type LearningMode } from "../db/schema.js";
-import { ImportConflictError, importSubtitles } from "../import/import-subtitles.js";
+import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
+import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
 import { deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
@@ -16,6 +18,7 @@ import type { Auth } from "../auth/auth.js";
 import type { JellyfinClient } from "../jellyfin/client.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
+import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
@@ -27,16 +30,19 @@ import {
   setLearningMode,
   setNewCardsPerDay,
 } from "../users/settings.js";
-import { addEpisodeToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
-import { emptyProgress, getOverallProgress, getProgress } from "../vocabulary/progress.js";
+import { isLearnable } from "../vocabulary/learnable.js";
+import { emptyProgress, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 export interface AppDependencies {
   db: Db;
   tokenizer: Tokenizer;
   dictionary: Dictionary | null;
+  /** Optional: Installation und Stand des Wörterbuchs für die Server-Einstellungen */
+  dictionaryService?: DictionaryService;
   /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
   staticDir?: string;
   /** Better Auth, siehe auth/auth.ts */
@@ -45,6 +51,8 @@ export interface AppDependencies {
   jellyfin?: JellyfinClient | null;
   /** Optional: TMDB für Poster von Medien ohne Jellyfin */
   tmdb?: TmdbClient | null;
+  /** Optional: Untertitelsuche im Netz (Jimaku, OpenSubtitles) */
+  subtitleProviders?: SubtitleProvider[];
   /** Vom Admin änderbare Einstellungen */
   settings?: ServerSettings;
   logger?: boolean;
@@ -75,6 +83,9 @@ const toId = (value: string) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
+/** Staffel aus der Adresse: Nummer, "none" (null) oder nicht angegeben (undefined). */
+const toSeason = (value: string | undefined) => (value === undefined ? undefined : value === "none" ? null : Number(value));
+
 const optionalNumber = (value: string | undefined) => {
   if (value === undefined || value.trim() === "") return null;
   const number = Number(value);
@@ -82,7 +93,7 @@ const optionalNumber = (value: string | undefined) => {
 };
 
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
-  const { db, tokenizer, dictionary } = deps;
+  const { db, tokenizer } = deps;
   const app = Fastify({ logger: deps.logger ?? false });
 
   const { auth } = deps;
@@ -167,9 +178,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; dayStart?: string; lang?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; dayStart?: string; lang?: string } };
 
-  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional eine Episode, Tagesbeginn beim Nutzer. */
+  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie oder Staffel, Tagesbeginn beim Nutzer. */
   const reviewScope = (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
     const dayStart = new Date(request.query.dayStart ?? "");
     const fallback = new Date();
@@ -177,6 +188,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return {
       mode: getLearningMode(db, request.userId),
       mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
+      mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
+      season: toSeason(request.query.season),
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
       language: request.query.lang ?? "eng",
     };
@@ -214,8 +227,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.post<{ Params: { id: string } }>("/api/media-units/:id/deck", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
-    const added = addEpisodeToDeck(db, request.userId, id, getLearningMode(db, request.userId));
+    const added = addToDeck(db, request.userId, { mediaUnitId: id }, getLearningMode(db, request.userId));
     return { added };
+  });
+
+  /** Ganze Serie in den Trainer, mit `season` nur eine Staffel ("none" = Folgen ohne Staffel). */
+  app.post<{ Params: { id: string }; Querystring: { season?: string } }>("/api/media/:id/deck", async (request, reply) => {
+    const id = toId(request.params.id);
+    const entry = id && getMedia(db, id);
+    if (!entry) return reply.code(404).send({ error: "Not found" });
+    const season = toSeason(request.query.season);
+    if (season !== undefined && !entry.units.some((unit) => unit.season === season)) {
+      return reply.code(404).send({ error: "Season not found" });
+    }
+    return { added: addToDeck(db, request.userId, { mediaId: entry.id, season }, getLearningMode(db, request.userId)) };
   });
 
   // --- Medien ----------------------------------------------------------
@@ -243,10 +268,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       ...entry,
       progress: getProgress(db, request.userId, mode, "media", entry.id).get(entry.id) ?? emptyProgress(),
       units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
+      // Je Staffel zählt jedes Wort einmal, die Summe der Folgen wäre zu hoch
+      seasons: [...getProgress(db, request.userId, mode, "season", entry.id)].map(([season, progress]) => ({
+        season: season === NO_SEASON ? null : season,
+        progress,
+      })),
     };
   });
 
-  app.get("/api/features", async () => ({ tmdb: Boolean(deps.tmdb), jellyfin: Boolean(deps.jellyfin) }));
+  app.get("/api/features", async () => ({
+    tmdb: Boolean(deps.tmdb),
+    jellyfin: Boolean(deps.jellyfin),
+    dictionary: deps.dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
+  }));
 
   /** Bilder von TMDB (neu) laden, optional mit fester TMDB-ID, falls die Suche danebenlag. */
   app.post<{ Params: { id: string }; Body: { tmdbId?: number; type?: string } }>(
@@ -290,6 +324,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const id = toId(request.params.id);
     if (!id || !deleteMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
     return reply.code(204).send();
+  });
+
+  /** Andere Untertiteldatei für eine Episode. Aus Jellyfin und dem Netz: /api/jellyfin/import */
+  app.put<{ Params: { id: string } }>("/api/media-units/:id/subtitles", { onRequest: requireAdmin }, async (request, reply) => {
+    const file = await request.file();
+    if (!file) return reply.code(400).send({ error: "No file uploaded" });
+    const id = toId(request.params.id);
+    try {
+      const result = id && (await replaceSubtitles(db, tokenizer, deps.dictionary, id, decodeSubtitleFile(await file.toBuffer())));
+      return result || reply.code(404).send({ error: "Episode not found" });
+    } catch (error) {
+      if (error instanceof NoJapaneseTextError) return reply.code(422).send({ error: error.message });
+      throw error;
+    }
   });
 
   // --- Vokabeln --------------------------------------------------------
@@ -343,6 +391,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (!itemId || !isMode(kind) || !isStatus(status)) {
         return reply.code(400).send({ error: `status must be one of ${progressStatuses.join(", ")}` });
       }
+      if (status === "learning" && !isLearnable(db, kind, itemId)) {
+        return reply.code(422).send({ error: "This word has no meaning or was removed, so it cannot be learned" });
+      }
       setProgress(db, request.userId, kind, itemId, status);
       return { kind, id: itemId, status };
     },
@@ -355,7 +406,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const file = await request.file();
     if (!file) return reply.code(400).send({ error: "No file uploaded" });
 
-    const content = (await file.toBuffer()).toString("utf8");
+    const content = decodeSubtitleFile(await file.toBuffer());
     const field = (name: string) => {
       const value = file.fields[name];
       return value && !Array.isArray(value) && value.type === "field" ? String(value.value) : undefined;
@@ -368,7 +419,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const number = optionalNumber(field("episode"));
 
     try {
-      const result = await importSubtitles(db, tokenizer, dictionary, {
+      const result = await importSubtitles(db, tokenizer, deps.dictionary, {
         content,
         media: { title, type: field("type") || "anime" },
         unit: {
@@ -398,16 +449,29 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await registerJellyfinRoutes(app, {
     db,
     tokenizer,
-    dictionary,
+    get dictionary() {
+      return deps.dictionary;
+    },
     requireAdmin,
     get jellyfin() {
       return deps.jellyfin ?? null;
+    },
+    get subtitleProviders() {
+      return deps.subtitleProviders ?? [];
     },
   });
 
   // --- Administration -------------------------------------------------
 
-  registerAdminRoutes(app, { db, auth, settings: deps.settings ?? null });
+  registerAdminRoutes(app, {
+    db,
+    auth,
+    settings: deps.settings ?? null,
+    dictionaryService: deps.dictionaryService,
+    get dictionary() {
+      return deps.dictionary;
+    },
+  });
 
   // --- Frontend --------------------------------------------------------
 

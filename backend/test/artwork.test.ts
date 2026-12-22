@@ -5,11 +5,17 @@ import { createTmdbClient, type TmdbClient } from "../src/artwork/tmdb.js";
 import { refreshTmdbArtwork } from "../src/artwork/artwork.js";
 import { createDb, runMigrations, type Db } from "../src/db/index.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
+import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { getMedia } from "../src/media/media.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createFakeJellyfin, EPISODE_ID, SERIES_ID } from "./helpers/fake-jellyfin.js";
+
+/** Kennt jedes Wort, sonst gäbe es nichts zu lernen */
+const dictionary: Dictionary = {
+  lookup: async (baseForm) => ({ jmdictId: baseForm, reading: null, meanings: [{ language: "eng", text: baseForm }] }),
+};
 
 let tokenizer: Tokenizer;
 let db: Db;
@@ -93,7 +99,7 @@ describe("Jellyfin-Bilder", () => {
   let app: FastifyInstance;
   it("übernimmt Serie und Staffel beim Import aus Jellyfin", async () => {
     const fake = createFakeJellyfin();
-    app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client });
+    app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client });
     const headers = { origin: ORIGIN };
     const cookie = cookieOf(
       await app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers, payload: { username: "marcel", password: "geheim123" } }),
@@ -112,7 +118,7 @@ describe("Jellyfin-Bilder", () => {
       seasonPosterUrl: `/api/jellyfin/items/${"e".repeat(32)}/image`,
     });
     expect(entry.progress.total).toBeGreaterThan(0);
-    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true });
+    expect((await app.inject({ url: "/api/features", headers: { cookie } })).json()).toEqual({ tmdb: false, jellyfin: true, dictionary: "ready" });
     await app.close();
   });
 });
