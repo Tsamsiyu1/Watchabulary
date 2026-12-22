@@ -1,0 +1,2 @@
+# Läuft im Linux-Container, mit Windows-Zeilenenden startet es nicht
+*.sh text eol=lf

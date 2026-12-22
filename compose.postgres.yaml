@@ -18,7 +18,8 @@ services:
       POSTGRES_DB: watchabulary
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
-      - postgres:/var/lib/postgresql
+      # POSTGRES_PATH: eigener Ordner statt des Docker-Volumes
+      - ${POSTGRES_PATH:-postgres}:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U watchabulary -d watchabulary"]
       interval: 5s

@@ -9,7 +9,8 @@ services:
     ports:
       - "${WATCHABULARY_PORT:-3000}:3000"
     volumes:
-      - data:/data
+      # DATA_PATH: eigener Ordner statt des Docker-Volumes
+      - ${DATA_PATH:-data}:/data
     env_file:
       # Optional, Vorlage: .env.example
       - path: .env

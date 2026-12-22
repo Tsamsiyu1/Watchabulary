@@ -159,15 +159,24 @@ Mit Postgres in einem zweiten Container: in `.env` ein `POSTGRES_PASSWORD` setze
 docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
 ```
 
+Statt der Docker-Volumes gehen eigene Ordner, immer mit vollem Pfad und je einem für sich:
+
+```bash
+DATA_PATH=/mnt/docker/watchabulary/data          # Wörterbuch, Anmeldegeheimnis und SQLite-Datenbank
+POSTGRES_PATH=/mnt/docker/watchabulary/postgres  # Datenbank von Postgres
+```
+
+Fehlende Ordner legt Docker an, die Rechte setzt der Container beim Start. Vorhandene Daten ziehen beim Umstellen nicht mit um.
+
 Für einen schon vorhandenen Postgres-Server reicht `compose.yaml` mit `DATABASE_URL` in `.env`.
 
-In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES` und `TRUSTED_ORIGINS`, alles andere stellt der Admin in der App ein.
+In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES` und `TRUSTED_ORIGINS`, alles andere stellt der Admin in der App ein.
 
 Daten aus dem Ordner `data` der Entwicklungsumgebung mitnehmen (App vorher beenden, vor dem ersten Start des Containers):
 
 ```bash
 docker compose build
-docker compose run --rm -u root -v ./data:/import:ro watchabulary sh -c 'cp -r /import/. /data && chown -R node:node /data'
+docker compose run --rm --entrypoint sh -v ./data:/import:ro watchabulary -c 'cp -r /import/. /data'
 ```
 
 Danach von SQLite nach Postgres umziehen:
