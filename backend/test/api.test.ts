@@ -122,7 +122,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -141,6 +141,21 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "common" } })).json()).toMatchObject({ newCardOrder: "common" });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: 1 } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
+  });
+
+  it("speichert Darstellung und eigene Farben", async () => {
+    const put = (payload: object) => app.inject({ method: "PUT", url: "/api/settings", payload });
+    const themeColors = { background: "#102030", accent: "#ffcc00" };
+
+    expect((await put({ theme: "custom", themeColors })).json()).toMatchObject({ theme: "custom", themeColors });
+    // Eigene Farben bleiben für später erhalten
+    expect((await put({ theme: "dark" })).json()).toMatchObject({ theme: "dark", themeColors });
+
+    expect((await put({ theme: "pink" })).statusCode).toBe(400);
+    for (const bad of [null, "#102030", { background: "#102030" }, { background: "red", accent: "#ffcc00" }, { background: "#102030;x", accent: "#ffcc00" }]) {
+      expect((await put({ themeColors: bad })).statusCode).toBe(400);
+    }
+    expect((await app.inject("/api/settings")).json()).toMatchObject({ theme: "dark", themeColors });
   });
 
   it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {

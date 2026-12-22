@@ -43,6 +43,13 @@
       "when": 1797943086443,
       "tag": "0005_new_card_order",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797947029676,
+      "tag": "0006_theme",
+      "breakpoints": true
     }
   ]
 }

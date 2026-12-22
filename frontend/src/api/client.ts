@@ -214,6 +214,13 @@ export interface ReviewCard {
 
 export type NewCardOrder = "appearance" | "easy" | "common";
 
+export type Theme = "system" | "light" | "dark" | "custom";
+/** Eigene Farben als #rrggbb */
+export interface ThemeColors {
+  background: string;
+  accent: string;
+}
+
 export interface Settings {
   learningMode: LearningMode;
   newCardsPerDay: number;
@@ -221,6 +228,9 @@ export interface Settings {
   newCardOrder: NewCardOrder;
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: boolean;
+  theme: Theme;
+  /** Zuletzt gewählte eigene Farben, auch wenn gerade ein anderer Style gilt */
+  themeColors: ThemeColors | null;
 }
 
 /** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */
