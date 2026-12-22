@@ -56,9 +56,9 @@ describe("Lernfortschritt", () => {
   it("gilt global: ein gelerntes Wort zählt in jeder Folge", async () => {
     await setProgress(db, userId, "lemma", await lemma("猫"), "known");
     const byUnit = await getProgress(db, userId, "lemma", "unit");
-    expect(byUnit.get(ep1)).toMatchObject({ total: 4, known: 1, learned: 1, new: 3, percent: 25 });
-    expect(byUnit.get(ep2)).toMatchObject({ total: 2, known: 1, percent: 50 });
-    expect(byUnit.get(movie)).toMatchObject({ total: 2, known: 1, percent: 50 });
+    expect(byUnit.get(ep1)).toMatchObject({ total: 4, learned: 1, new: 3, percent: 25 });
+    expect(byUnit.get(ep2)).toMatchObject({ total: 2, learned: 1, percent: 50 });
+    expect(byUnit.get(movie)).toMatchObject({ total: 2, learned: 1, percent: 50 });
   });
 
   it("zählt Wörter ohne Bedeutung nicht mit", async () => {
@@ -78,7 +78,7 @@ describe("Lernfortschritt", () => {
     const scope = { mode: "lemma" as const, dayStart: new Date(0) };
     const first = (await getNextCard(db, userId, scope))!;
     const film = async () => (await getProgress(db, userId, "lemma", "unit")).get(movie)!;
-    expect(await film()).toMatchObject({ total: 2, mastered: 0, learning: 0, planned: 2, new: 0, percent: 0 });
+    expect(await film()).toMatchObject({ total: 2, learned: 0, learning: 0, planned: 2, new: 0, percent: 0 });
 
     // Gut beantwortet, kommt aber schon nach Wochen wieder dran
     let now = new Date();
@@ -89,35 +89,48 @@ describe("Lernfortschritt", () => {
       return days;
     };
     expect(await answer(ratings.easy)).toBeLessThan(LEARNED_AFTER_DAYS);
-    expect(await film()).toMatchObject({ mastered: 0, learning: 1, planned: 1, percent: 0 });
+    expect(await film()).toMatchObject({ learned: 0, learning: 1, planned: 1, percent: 0 });
 
     // Erst wenn der Abstand Monate beträgt, gilt es als gelernt
     expect(await answer(ratings.easy)).toBeGreaterThan(LEARNED_AFTER_DAYS);
-    expect(await film()).toMatchObject({ mastered: 1, learning: 0, planned: 1, learned: 1, percent: 50 });
+    expect(await film()).toMatchObject({ learned: 1, learning: 0, planned: 1, percent: 50 });
 
     // Vergessen: wieder am Lernen
     await answer(ratings.again);
-    expect(await film()).toMatchObject({ mastered: 0, learning: 1, learned: 0 });
+    expect(await film()).toMatchObject({ learned: 0, learning: 1 });
+  });
+
+  it("führt von Hand markierte und im Trainer gelernte Wörter als eine Stufe", async () => {
+    await setProgress(db, userId, "lemma", await lemma("犬"), "learning");
+    const card = (await getNextCard(db, userId, { mode: "lemma", dayStart: new Date(0) }))!;
+    const { dueAt } = await answerCard(db, userId, card.progressId, ratings.easy);
+    await answerCard(db, userId, card.progressId, ratings.easy, new Date(dueAt));
+    expect(await setProgress(db, userId, "lemma", await lemma("猫"), "known")).toBe("learned");
+    expect((await getProgress(db, userId, "lemma", "unit")).get(movie)).toMatchObject({ total: 2, learned: 2, percent: 100 });
+
+    // Von Hand markieren und zurücknehmen behält den Stand aus dem Trainer
+    expect(await setProgress(db, userId, "lemma", await lemma("犬"), "known")).toBe("learned");
+    expect(await setProgress(db, userId, "lemma", await lemma("犬"), "learning")).toBe("learned");
   });
 
   it("rechnet ignorierte Wörter aus dem Prozentwert heraus", async () => {
     await setProgress(db, userId, "lemma", await lemma("犬"), "ignored");
     await setProgress(db, userId, "lemma", await lemma("猫"), "known");
-    expect((await getProgress(db, userId, "lemma", "unit")).get(movie)).toMatchObject({ ignored: 1, known: 1, percent: 100 });
+    expect((await getProgress(db, userId, "lemma", "unit")).get(movie)).toMatchObject({ ignored: 1, learned: 1, percent: 100 });
   });
 
   it("fasst eine Serie zusammen und zählt jede Vokabel einmal", async () => {
     await setProgress(db, userId, "lemma", await lemma("猫"), "known");
     const series = (await getProgress(db, userId, "lemma", "media")).get(await mediaId("Serie"))!;
-    expect(series).toMatchObject({ total: 5, known: 1, percent: 20 });
-    expect(await getOverallProgress(db, userId, "lemma")).toMatchObject({ total: 5, known: 1 });
+    expect(series).toMatchObject({ total: 5, learned: 1, percent: 20 });
+    expect(await getOverallProgress(db, userId, "lemma")).toMatchObject({ total: 5, learned: 1 });
     expect((await getProgress(db, userId, "lemma", "unit", ep2)).size).toBe(1);
   });
 
   it("trennt Formen und Grundformen", async () => {
     const form = (await db.select().from(wordForms).where(eq(wordForms.surface, "猫")).get())!;
     await setProgress(db, userId, "form", form.id, "known");
-    expect((await getProgress(db, userId, "form", "unit")).get(ep2)!.known).toBe(1);
-    expect((await getProgress(db, userId, "lemma", "unit")).get(ep2)!.known).toBe(0);
+    expect((await getProgress(db, userId, "form", "unit")).get(ep2)!.learned).toBe(1);
+    expect((await getProgress(db, userId, "lemma", "unit")).get(ep2)!.learned).toBe(0);
   });
 });

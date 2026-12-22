@@ -18,7 +18,7 @@ const segments = computed(() => {
 
 const title = computed(
   () =>
-    `${props.progress.known} known · ${props.progress.mastered} learned in trainer · ` +
+    `${props.progress.learned} learned · ` +
     `${props.progress.learning} currently learning · ${props.progress.planned} in progress · ${props.progress.new} new` +
     (props.progress.ignored ? ` · ${props.progress.ignored} ignored` : ""),
 );

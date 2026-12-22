@@ -14,7 +14,7 @@ export type JlptVocabularyItem = Omit<EpisodeVocabularyItem, "firstStartTime" | 
 };
 
 /** Welche Form für das Wort steht: die am weitesten gelernte, wie in der JLPT-Übersicht */
-const RANK: Record<Stage, number> = { known: 4, learned: 4, learning: 3, planned: 2, ignored: 1, new: 0 };
+const RANK: Record<Stage, number> = { learned: 4, learning: 3, planned: 2, ignored: 1, new: 0 };
 
 /**
  * Alle Wörter einer JLPT-Stufe, die in den importierten Medien vorkommen, häufige zuerst. JLPT-Listen kennen nur

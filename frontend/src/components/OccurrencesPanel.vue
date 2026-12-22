@@ -74,12 +74,16 @@ function play(o: Place) {
   if (scene) playScene(scene);
 }
 
-const actions: { status: ProgressStatus; label: string }[] = [
-  { status: "known", label: "Known" },
+const actions: { status: ProgressStatus; label: string; title?: string }[] = [
+  { status: "known", label: "Learned", title: "I know this word, don't review it" },
   { status: "learning", label: "Learn" },
   { status: "ignored", label: "Ignore" },
   { status: "new", label: "Reset" },
 ];
+
+/** Im Trainer gelernt, wird also noch abgefragt. Von Hand markierte Wörter haben den Status "known". */
+const learnedInTrainer = computed(() => props.item.stage === "learned" && props.item.status === "learning");
+const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learned" ? "known" : props.item.status));
 </script>
 
 <template>
@@ -112,13 +116,15 @@ const actions: { status: ProgressStatus; label: string }[] = [
         v-for="action in actions"
         :key="action.status"
         type="button"
-        :class="{ active: item.status === action.status }"
+        :class="{ active: activeStatus === action.status }"
+        :title="action.title"
         :disabled="action.status === 'learning' && !item.meanings.length"
         @click="$emit('status', action.status)"
       >
         {{ action.label }}
       </button>
     </div>
+    <p v-if="learnedInTrainer" class="muted">Learned in the trainer, so it still comes up every few months. Click “Learned” to stop reviewing it.</p>
 
     <RouterLink
       v-if="currentUser?.isAdmin"

@@ -63,8 +63,8 @@ describe("Wortliste einer JLPT-Stufe", () => {
     expect(await see()).toMatchObject({ text: "見た", stage: "new", forms: ["見た", "見ました"] });
     expect(await setProgress(db, userId, "form", await form("見ました"), "learning")).toBe("planned");
     expect(await see()).toMatchObject({ id: await form("見ました"), text: "見ました", status: "learning", stage: "planned" });
-    expect(await setProgress(db, userId, "form", await form("見た"), "known")).toBe("known");
-    expect(await see()).toMatchObject({ text: "見た", stage: "known" });
+    expect(await setProgress(db, userId, "form", await form("見た"), "known")).toBe("learned");
+    expect(await see()).toMatchObject({ text: "見た", stage: "learned" });
   });
 
   it("lässt entfernte Wörter weg", async () => {

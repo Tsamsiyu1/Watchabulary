@@ -64,7 +64,7 @@ Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.j
 Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
 
 - Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
-- **Learned** (blau) = „Known“ oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
+- **Learned** (blau) = von Hand mit „Learned“ markiert (wird dann nicht abgefragt) oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
@@ -323,7 +323,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
-| `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
+| `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known` für „Learned“ von Hand, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
