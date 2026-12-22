@@ -246,6 +246,8 @@ export interface ReviewCard {
   /** Eigene Bedeutungen und Notizen aus den Vokabellisten des Nutzers */
   listNotes: { list: string; meanings: string[]; note: string }[];
   examples: ReviewExample[];
+  /** Stellen mit Video, zwischen denen man auf der Karte wechseln kann */
+  sceneCount: number;
   intervals: Record<Rating, string>;
 }
 
@@ -308,8 +310,14 @@ export interface ServerSettings {
   oidcAllowSignUp: boolean;
   /** Adresse, unter der Nutzer die App aufrufen */
   publicUrl: string | null;
+  videoQuality: VideoQuality;
+  /** Sekunden, die eine Szene vor und nach ihrer Untertitelzeile läuft */
+  sceneLeadIn: number;
+  sceneLeadOut: number;
   locked: string[];
 }
+
+export type VideoQuality = "480p" | "720p" | "1080p" | "original";
 
 export type WordFilter = "attention" | "all" | "removed";
 
@@ -550,7 +558,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "oidcIssuer" | "oidcClientId" | "publicUrl">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -610,6 +618,9 @@ export const api = {
   /** Beispielsatz der Karte, die voraussichtlich als nächste kommt */
   upcomingReview: (progressId: number, scope?: StudyScope, ahead?: string | null) =>
     request<{ example: ReviewExample | null }>(`/api/review/${progressId}/upcoming?${reviewQuery(scope)}${aheadQuery(ahead)}`),
+  /** Eine andere Videostelle zum Wort der Karte, reihum nach `previous` (Untertitelzeile) */
+  otherScene: (progressId: number, previous?: number, scope?: StudyScope) =>
+    request<ReviewExample>(`/api/review/${progressId}/scene?${reviewQuery(scope)}${previous === undefined ? "" : `&previous=${previous}`}`),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

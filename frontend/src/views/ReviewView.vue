@@ -193,6 +193,32 @@ watch([card, inline], async () => {
 });
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 
+/** Es gibt noch eine andere Stelle mit Video als die gezeigte */
+const hasOther = computed(() => canPlay.value && (card.value?.sceneCount ?? 0) > (cardScene.value ? 1 : 0));
+const switching = ref(false);
+
+/** Andere Szene zum selben Wort: Satz, Übersetzung und Video der Karte wechseln zusammen. */
+async function otherScene() {
+  const current = card.value;
+  if (!current || !hasOther.value || switching.value) return;
+  switching.value = true;
+  error.value = null;
+  try {
+    const example = await api.otherScene(current.progressId, current.examples[0]?.subtitleId, scope.value);
+    if (card.value !== current) return;
+    const others = current.examples.filter((entry) => entry.subtitleId !== example.subtitleId);
+    card.value = { ...current, examples: [example, ...others].slice(0, 3) };
+    if (!inline.value) return play(example);
+    // Mit Autoplay startet die neue Szene von selbst
+    await nextTick();
+    if (!playback.value.autoplay) clip.value?.play();
+  } catch (e) {
+    if (card.value === current) error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    switching.value = false;
+  }
+}
+
 /** Auf dem Handy passt die Karte nicht immer ganz ins Bild: zur Bedeutung scrollen, bei der nächsten Karte wieder nach oben */
 const onPhone = () => window.matchMedia("(max-width: 720px)").matches;
 
@@ -212,6 +238,11 @@ function onKey(event: KeyboardEvent) {
   if ((event.key === "s" || event.key === "S") && card.value.examples[0]?.jellyfinItemId) {
     if (inline.value) clip.value?.play();
     else play(card.value.examples[0]);
+    return;
+  }
+  // O: andere Szene mit demselben Wort
+  if ((event.key === "o" || event.key === "O") && hasOther.value) {
+    void otherScene();
     return;
   }
   if (!revealed.value && (event.key === " " || event.key === "Enter")) {
@@ -333,7 +364,7 @@ watch(
         <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
       </span>
 
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" @failed="sceneFailed = true" />
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
 
       <div v-if="concealed" class="flash-front">
         <p class="flash-listen">Which word do you hear?</p>
@@ -360,6 +391,10 @@ watch(
         </RouterLink>
         <button v-if="!inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
           ▶ Watch scene <kbd>S</kbd>
+        </button>
+        <!-- Sonst steht der Knopf unter dem Video -->
+        <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">
+          ⇄ Other scene <kbd>O</kbd>
         </button>
       </div>
 

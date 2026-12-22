@@ -260,9 +260,9 @@ describe("Video-Proxy", () => {
     const prepared = await post(`/api/jellyfin/scenes/${line.id}`, {});
     expect(prepared.statusCode).toBe(201);
     const { id, ...times } = prepared.json();
-    expect(times).toEqual({ offset: 0, start: 0, end: 4 });
+    expect(times).toEqual({ offset: 0, start: 0, end: 5 });
     const master = new URLSearchParams(fake.rawCalls.at(-2)!.path.split("?")[1]);
-    expect(Object.fromEntries(master)).toMatchObject({ PlaySessionId: id, AudioStreamIndex: "1", VideoCodec: "h264" });
+    expect(Object.fromEntries(master)).toMatchObject({ PlaySessionId: id, AudioStreamIndex: "1", VideoCodec: "h264", VideoBitRate: "8000000", MaxWidth: "1920", MaxHeight: "1080" });
 
     const playlist = (await get(`/api/jellyfin/playback/${id}/scene.m3u8`)).body;
     expect(playlist.split("\n").filter((text) => text.endsWith(".ts"))).toEqual(["0.ts", "1.ts"]);
@@ -288,11 +288,21 @@ describe("Video-Proxy", () => {
 
   it("schneidet nur die Stücke der Szene aus", () => {
     const playlist = ["#EXTM3U", ...Array.from({ length: 10 }, (_, i) => `#EXTINF:6.0,nodesc\r\nhls1/main/${i}.ts?a=${i}`), "#EXT-X-ENDLIST"].join("\r\n");
-    // 20 bis 23 Sekunden, mit Vor- und Nachlauf 18 bis 24
-    expect(cutScene(playlist, 20_000, 23_000)).toMatchObject({ segments: ["hls1/main/3.ts?a=3"], offset: 18, start: 0, end: 6 });
-    expect(cutScene(playlist, 21_000, 23_500)).toMatchObject({ segments: ["hls1/main/3.ts?a=3", "hls1/main/4.ts?a=4"], offset: 18, start: 1, end: 6.5 });
+    // 20 bis 22 Sekunden, mit Vor- und Nachlauf 18 bis 24
+    expect(cutScene(playlist, 20_000, 22_000)).toMatchObject({ segments: ["hls1/main/3.ts?a=3"], offset: 18, start: 0, end: 6 });
+    expect(cutScene(playlist, 21_000, 22_500)).toMatchObject({ segments: ["hls1/main/3.ts?a=3", "hls1/main/4.ts?a=4"], offset: 18, start: 1, end: 6.5 });
     expect(cutScene(playlist, 58_000, 70_000)?.segments).toEqual(["hls1/main/9.ts?a=9"]);
     expect(cutScene(playlist, 90_000, 91_000)).toBeNull();
+  });
+
+  it("hält sich an Vor- und Nachlauf und bleibt im Video", () => {
+    const playlist = ["#EXTM3U", ...Array.from({ length: 10 }, (_, i) => `#EXTINF:6.0,\nhls1/main/${i}.ts`), "#EXT-X-ENDLIST"].join("\n");
+    const cut = (from: number, to: number, sceneLeadIn: number, sceneLeadOut: number) => cutScene(playlist, from, to, { sceneLeadIn, sceneLeadOut });
+    expect(cut(20_000, 22_000, 0, 0)).toMatchObject({ offset: 18, start: 2, end: 4 });
+    expect(cut(20_000, 22_000, 5, 3.5)).toMatchObject({ offset: 12, start: 3, end: 13.5 });
+    // Am Anfang und am Ende (60 Sekunden) ist Schluss
+    expect(cut(1_000, 3_000, 10, 0)).toMatchObject({ offset: 0, start: 0, end: 3 });
+    expect(cut(56_000, 59_500, 0, 10)).toMatchObject({ offset: 54, start: 2, end: 6 });
   });
 
   it("vergisst alte und überzählige Szenen", () => {

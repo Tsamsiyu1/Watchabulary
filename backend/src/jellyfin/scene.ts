@@ -1,8 +1,44 @@
 import { randomUUID } from "node:crypto";
 
-/** Etwas Vorlauf und Nachlauf, damit der Satz nicht abgeschnitten wirkt. */
-const LEAD_IN_MS = 2000;
-const LEAD_OUT_MS = 1000;
+/** Mehr geht nicht vor und nach dem Satz, damit Nutzer nur kurze Szenen bekommen (Sekunden) */
+export const MAX_SCENE_MARGIN = 10;
+
+export const videoQualities = ["480p", "720p", "1080p", "original"] as const;
+export type VideoQuality = (typeof videoQualities)[number];
+
+/** Wie Szenen aussehen. Stellt der Admin für alle ein. */
+export interface SceneSettings {
+  videoQuality: VideoQuality;
+  /** Sekunden vor dem Beginn der Untertitelzeile */
+  sceneLeadIn: number;
+  /** Sekunden nach ihrem Ende */
+  sceneLeadOut: number;
+}
+
+export const DEFAULT_SCENE_SETTINGS: SceneSettings = { videoQuality: "1080p", sceneLeadIn: 2, sceneLeadOut: 2 };
+
+/** Obergrenzen je Stufe, vergrößert wird nie. Bitraten in Bit/s. */
+const QUALITY_LIMITS: Record<VideoQuality, { bitrate: number; width?: number; height?: number }> = {
+  "480p": { bitrate: 1_500_000, width: 854, height: 480 },
+  "720p": { bitrate: 4_000_000, width: 1280, height: 720 },
+  "1080p": { bitrate: 8_000_000, width: 1920, height: 1080 },
+  original: { bitrate: 40_000_000 },
+};
+
+/**
+ * Bildqualität als Parameter für Jellyfin. Ohne VideoBitRate rechnet es mit fast keiner Datenrate und
+ * verkleinert das Bild auf 416 × 234, sobald es umwandeln muss (z. B. aus HEVC).
+ */
+export function qualityQuery(quality: VideoQuality): Record<string, string> {
+  const { bitrate, width, height } = QUALITY_LIMITS[quality];
+  return {
+    VideoBitRate: String(bitrate),
+    AudioBitRate: "192000",
+    // 10-Bit-H.264, bei Anime häufig, spielen Browser meist nicht ab. Jellyfin reicht es sonst unverändert durch.
+    MaxVideoBitDepth: "8",
+    ...(width && height ? { MaxWidth: String(width), MaxHeight: String(height) } : {}),
+  };
+}
 
 /** So lange nach dem letzten Abruf gilt eine Szene noch, danach muss sie neu angefordert werden. */
 const MAX_AGE_MS = 60 * 60 * 1000;
@@ -22,10 +58,18 @@ export interface SceneClip {
   end: number;
 }
 
-/** Schneidet aus der Playlist einer ganzen Folge die Szene heraus. null, wenn sie außerhalb des Videos liegt. */
-export function cutScene(playlist: string, startMs: number, endMs: number): SceneClip | null {
-  const from = Math.max(0, startMs - LEAD_IN_MS) / 1000;
-  const to = (endMs + LEAD_OUT_MS) / 1000;
+/**
+ * Schneidet aus der Playlist einer ganzen Folge die Szene heraus, mit Vor- und Nachlauf, aber nie über Anfang
+ * oder Ende des Videos hinaus. null, wenn sie außerhalb des Videos liegt.
+ */
+export function cutScene(
+  playlist: string,
+  startMs: number,
+  endMs: number,
+  { sceneLeadIn, sceneLeadOut }: Pick<SceneSettings, "sceneLeadIn" | "sceneLeadOut"> = DEFAULT_SCENE_SETTINGS,
+): SceneClip | null {
+  const from = Math.max(0, startMs / 1000 - sceneLeadIn);
+  const to = endMs / 1000 + sceneLeadOut;
   const segments: { uri: string; duration: number }[] = [];
   let offset: number | null = null;
   let position = 0;
@@ -56,7 +100,8 @@ export function cutScene(playlist: string, startMs: number, endMs: number): Scen
     segments: segments.map((segment) => segment.uri),
     offset,
     start: from - offset,
-    end: to - offset,
+    // `position` ist jetzt das Ende des Videos
+    end: Math.min(to, position) - offset,
   };
 }
 

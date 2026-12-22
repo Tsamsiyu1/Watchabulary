@@ -321,11 +321,13 @@ Unter „Server settings“ → „Subtitles“ lassen sich importierte Untertit
 
 Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 
-- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Keep watching“ läuft bei Admins weiter),
-- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Vier Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton, „Listening“ ist der Hörmodus: Zuerst läuft nur der Ton, Wort und Satz erscheinen erst mit der Antwort. Als Hilfe zeigt Taste H den Satz mit einer Lücke. Karten ohne Video zeigen den Text wie sonst. Die Schalter gelten pro Gerät. Wie groß das Video auf der Karte ist (klein oder über die ganze Breite), stellt jeder unter „Account“ ein. Geladen wird nur die Szene, nicht die Folge im Voraus. Die Szene der nächsten Karte lädt schon im Hintergrund,
+- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (hält nach dem Satz an, „Keep watching“ läuft bei Admins weiter),
+- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal, Taste O oder „Other scene“ wechselt samt Satz zu einer anderen Szene mit demselben Wort, falls es eine gibt). Vier Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton, „Listening“ ist der Hörmodus: Zuerst läuft nur der Ton, Wort und Satz erscheinen erst mit der Antwort. Als Hilfe zeigt Taste H den Satz mit einer Lücke. Karten ohne Video zeigen den Text wie sonst. Die Schalter gelten pro Gerät. Wie groß das Video auf der Karte ist (klein oder über die ganze Breite), stellt jeder unter „Account“ ein. Geladen wird nur die Szene, nicht die Folge im Voraus. Die Szene der nächsten Karte lädt schon im Hintergrund,
 - für Admins auf der Episodenseite „▶ Watch episode“.
 
 Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token bleibt auf dem Server.
+
+Unter „Server settings“ → „Connections“ → „Media“ → „Scenes“ stellt ein Admin für alle ein, in welcher Qualität Videos laufen (480p, 720p, 1080p oder Originalauflösung, Standard 1080p) und wie viele Sekunden eine Szene vor und nach dem Satz läuft (je 0 bis 10, Standard 2). Über Anfang und Ende des Videos geht sie nie hinaus.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
@@ -374,6 +376,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `POST`, `PUT`, `DELETE` | `/api/push/device` | Erinnerung auf einem Gerät abfragen, einschalten (`endpoint`, `keys`, `time`, `timeZone`), ausschalten |
 | `POST` | `/api/push/test` | Testnachricht an ein Gerät (`endpoint`) |
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`). `prepare=true` mit `mediaUnitId`: nur die nützlichsten Wörter der Folge. `list`: nur die Wörter einer Vokabelliste |
+| `GET` | `/api/review/:progressId/scene?previous=` | Die nächste Videostelle zum Wort der Karte nach der Untertitelzeile `previous`, reihum |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET`, `POST` | `/api/lists` | Eigene Vokabellisten mit Lernstand auflisten / anlegen (`name`, `description`, `author`) |

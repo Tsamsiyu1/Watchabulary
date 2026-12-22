@@ -16,8 +16,12 @@ const props = defineProps<{
   large: boolean;
   /** Text und Bild sind noch verdeckt, der große Player würde beides verraten */
   concealed: boolean;
+  /** Das Wort kommt noch in anderen Szenen vor */
+  hasOther: boolean;
+  /** Die andere Szene wird gerade gesucht */
+  busy: boolean;
 }>();
-const emit = defineEmits<{ failed: [] }>();
+const emit = defineEmits<{ failed: []; other: [] }>();
 
 const video = ref<HTMLVideoElement | null>(null);
 const playing = ref(false);
@@ -95,6 +99,9 @@ defineExpose({ play, playRevealed });
         <template v-if="audioOnly && loading">Preparing audio …</template>
         <template v-else-if="audioOnly && playing">♪ Playing …</template>
         <template v-else>{{ started && !blocked ? "↺ Replay" : "▶ Play audio" }} <kbd>S</kbd></template>
+      </button>
+      <button v-if="hasOther" type="button" class="play" title="Play a different scene with this word" :disabled="busy" @click="emit('other')">
+        ⇄ Other scene <kbd>O</kbd>
       </button>
       <button v-if="!concealed" type="button" class="play" @click="enlarge">{{ audioOnly ? "Watch scene" : "Enlarge" }}</button>
     </div>
