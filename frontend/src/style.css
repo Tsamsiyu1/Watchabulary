@@ -651,6 +651,11 @@ mark {
   top: 5rem;
 }
 
+.server-version {
+  margin: 1rem 0.75rem 0;
+  font-size: 0.8rem;
+}
+
 .server-settings h1 {
   font-size: 1.25rem;
   margin: 0.5rem 0 0.75rem;

@@ -432,6 +432,7 @@ export const api = {
   setUserAdmin: (id: number, isAdmin: boolean) => request<void>(`/api/admin/users/${id}`, json("PATCH", { isAdmin })),
   resetUserPassword: (id: number, newPassword: string) =>
     request<void>(`/api/admin/users/${id}/password`, json("POST", { newPassword })),
+  serverVersion: () => request<{ version: string; commit: string | null }>("/api/admin/version"),
   listWords: (filter: WordFilter, search = "", offset = 0) =>
     request<WordPage>(`/api/admin/words?${new URLSearchParams({ filter, search, offset: String(offset) })}`),
   updateWord: (id: number, change: { reading: string | null; meanings: string[] }) =>

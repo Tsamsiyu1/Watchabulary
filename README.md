@@ -172,7 +172,7 @@ Fehlende Ordner legt Docker an, die Rechte setzt der Container beim Start. Vorha
 
 Für einen schon vorhandenen Postgres-Server reicht `compose.yaml` mit `DATABASE_URL` in `.env`.
 
-Ohne `--build` nimmt Docker das fertige Image `ghcr.io/tsamsiyu1/watchabulary` (für x86-64), das GitHub bei jedem Push auf `main` baut (`.github/workflows/image.yml`). Aktualisieren: `docker compose pull`, dann `docker compose up -d`.
+Ohne `--build` nimmt Docker das fertige Image `ghcr.io/tsamsiyu1/watchabulary` (für x86-64), das GitHub bei jedem Push auf `main` baut (`.github/workflows/image.yml`). Aktualisieren: `docker compose pull`, dann `docker compose up -d`. Welche Version läuft, steht unter „Server settings“ links unten, im fertigen Image samt Commit. Die Nummer kommt aus der `package.json`.
 
 In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES`, `TRUSTED_ORIGINS` und `PASSWORD_LOGIN`, alles andere stellt der Admin in der App ein.
 
@@ -332,6 +332,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
+| `GET` | `/api/admin/version` | Laufende Version, im Docker-Image auch der Commit (nur Admins) |
 | `GET`/`POST` | `/api/admin/users` | Benutzer auflisten / anlegen (nur Admins) |
 | `PATCH`/`DELETE` | `/api/admin/users/:id` | Admin-Rechte ändern (`isAdmin`) / Konto löschen (nur Admins) |
 | `POST` | `/api/admin/users/:id/password` | Neues Passwort setzen (`newPassword`), beendet alle Sitzungen (nur Admins) |

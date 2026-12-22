@@ -11,6 +11,7 @@ import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
 import { SettingsError, type ServerSettings } from "./settings.js";
+import { serverVersion } from "./version.js";
 
 const idSchema = z.coerce.number().int().positive();
 const wordListSchema = z.object({
@@ -147,6 +148,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       return meaning === null ? reply.code(404).send({ error: "Word not found" }) : { meaning };
     }),
   );
+
+  app.get("/api/admin/version", async () => serverVersion());
 
   app.get("/api/admin/users", () => listUsers(db));
 

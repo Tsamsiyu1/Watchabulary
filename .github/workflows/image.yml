@@ -30,6 +30,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           push: true
+          build-args: APP_COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/tsamsiyu1/watchabulary:latest
             ghcr.io/tsamsiyu1/watchabulary:${{ github.sha }}

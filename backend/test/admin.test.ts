@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAuth } from "../src/auth/auth.js";
 import type { Db } from "../src/db/index.js";
@@ -121,6 +121,7 @@ describe("Rechte", () => {
     ["PUT", "/api/admin/settings"],
     ["POST", "/api/admin/jellyfin/login"],
     ["DELETE", "/api/admin/jellyfin/login"],
+    ["GET", "/api/admin/version"],
     ["GET", "/api/admin/users"],
     ["POST", "/api/admin/users"],
     ["PATCH", "/api/admin/users/1"],
@@ -150,6 +151,16 @@ describe("Rechte", () => {
     expect((await call("GET", "/api/admin/users", user)).statusCode).toBe(200);
     await call("PATCH", `/api/admin/users/${annaId}`, admin, { isAdmin: false });
     expect((await call("GET", "/api/admin/users", user)).statusCode).toBe(403);
+  });
+});
+
+describe("Version", () => {
+  it("nennt die Version aus der package.json und den Commit des Images", async () => {
+    const get = async () => (await call("GET", "/api/admin/version", admin)).json();
+    expect(await get()).toEqual({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), commit: null });
+    vi.stubEnv("APP_COMMIT", "abc1234");
+    expect(await get()).toMatchObject({ commit: "abc1234" });
+    vi.unstubAllEnvs();
   });
 });
 

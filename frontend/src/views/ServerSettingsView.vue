@@ -132,6 +132,11 @@ const loadOpenWords = async () => {
   if (page) openWords.value = page.counts.attention;
 };
 
+const version = ref<{ version: string; commit: string | null } | null>(null);
+onMounted(async () => {
+  version.value = await api.serverVersion().catch(() => null);
+});
+
 onMounted(loadOpenWords);
 onMounted(() =>
   run(async () => {
@@ -152,6 +157,10 @@ onMounted(() =>
           <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="`${openWords} words need attention`">{{ openWords }}</span>
         </RouterLink>
       </nav>
+      <p v-if="version" class="muted server-version">
+        Version {{ version.version }}
+        <a v-if="version.commit" :href="`https://github.com/Tsamsiyu1/Watchabulary/commit/${version.commit}`" target="_blank" rel="noopener">({{ version.commit.slice(0, 7) }})</a>
+      </p>
     </aside>
 
     <div class="account">
