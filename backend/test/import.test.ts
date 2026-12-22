@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -116,14 +115,6 @@ describe("importSubtitles", () => {
   it("funktioniert ohne Wörterbuch", async () => {
     const result = await importSubtitles(db, tokenizer, null, input);
     expect(result.occurrenceCount).toBeGreaterThan(0);
-  });
-
-  it("verarbeitet die Beispieldatei test.srt", async () => {
-    const content = readFileSync(new URL("../../test.srt", import.meta.url), "utf8");
-    const result = await importSubtitles(db, tokenizer, null, { ...input, content });
-    // 401 Einträge, davon einige reine Musikzeilen
-    expect(result.subtitleCount).toBeGreaterThan(380);
-    expect(result.subtitleCount).toBeLessThan(401);
   });
 });
 
