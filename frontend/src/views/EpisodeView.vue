@@ -27,10 +27,10 @@ const query = ref("");
 const statusFilter = ref<"open" | "all" | ProgressStatus>("open");
 
 const statusLabels: Record<ProgressStatus, string> = {
-  new: "neu",
-  learning: "lerne ich",
-  known: "kenne ich",
-  ignored: "ignoriert",
+  new: "new",
+  learning: "learning",
+  known: "known",
+  ignored: "ignored",
 };
 
 const filtered = computed(() => {
@@ -89,7 +89,7 @@ async function refreshUnit() {
 async function addAllToDeck() {
   const { added } = await api.addEpisodeToDeck(props.id);
   for (const item of items.value) if (item.status === "new") item.status = "learning";
-  deckMessage.value = `${added} ${added === 1 ? "Vokabel" : "Vokabeln"} im Trainer.`;
+  deckMessage.value = `${added} ${added === 1 ? "word" : "words"} added to the trainer.`;
   await Promise.all([loadReviewCounts(), refreshDueCounts(), refreshUnit()]);
 }
 
@@ -104,23 +104,23 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : '/'"
           class="muted back"
         >
-          ← {{ unit.number !== null ? unit.mediaTitle : "Bibliothek" }}
+          ← {{ unit.number !== null ? unit.mediaTitle : "Library" }}
         </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
-        <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} Untertitelzeilen</p>
+        <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} subtitle lines</p>
         <button
           v-if="unit.jellyfinItemId"
           type="button"
           class="watch-button"
           @click="playScene({ itemId: unit.jellyfinItemId, mediaSourceId: unit.jellyfinMediaSourceId, title: `${unit.mediaTitle} · ${unitLabel(unit)}` })"
         >
-          ▶ Folge ansehen
+          ▶ Watch episode
         </button>
       </div>
       <div class="stat">
         <template v-if="unit.progress">
-          <strong>{{ unit.progress.percent }} %</strong>
-          <span class="muted">{{ unit.progress.learned }} von {{ unit.progress.total - unit.progress.ignored }} gelernt</span>
+          <strong>{{ unit.progress.percent }}%</strong>
+          <span class="muted">{{ unit.progress.learned }} of {{ unit.progress.total - unit.progress.ignored }} learned</span>
           <ProgressBar :progress="unit.progress" />
         </template>
       </div>
@@ -128,35 +128,35 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
 
     <div class="deck-bar card">
       <div>
-        <strong>Vokabeltrainer</strong>
+        <strong>Vocabulary trainer</strong>
         <span v-if="reviewCounts" class="muted">
-          {{ reviewCounts.new }} neu · {{ reviewCounts.learning + reviewCounts.review }} fällig
+          {{ reviewCounts.new }} new · {{ reviewCounts.learning + reviewCounts.review }} due
         </span>
         <span v-if="deckMessage" class="success-text">{{ deckMessage }}</span>
       </div>
       <div class="deck-actions">
-        <button v-if="openCount" type="button" @click="addAllToDeck">Alle {{ openCount }} neuen in den Trainer</button>
+        <button v-if="openCount" type="button" @click="addAllToDeck">Add all {{ openCount }} new to trainer</button>
         <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
-          Diese Episode lernen
+          Study this episode
         </RouterLink>
       </div>
     </div>
 
     <div class="toolbar">
-      <input v-model="query" type="search" placeholder="Suchen (Wort, Lesung, Bedeutung)" />
+      <input v-model="query" type="search" placeholder="Search (word, reading, meaning)" />
       <select v-model="statusFilter">
-        <option value="open">Offen (ohne bekannt/ignoriert)</option>
-        <option value="all">Alle</option>
-        <option value="new">Neu</option>
-        <option value="learning">Lerne ich</option>
-        <option value="known">Kenne ich</option>
-        <option value="ignored">Ignoriert</option>
+        <option value="open">Open (without known/ignored)</option>
+        <option value="all">All</option>
+        <option value="new">New</option>
+        <option value="learning">Learning</option>
+        <option value="known">Known</option>
+        <option value="ignored">Ignored</option>
       </select>
-      <span class="muted">{{ filtered.length }} {{ learningMode === "form" ? "Formen" : "Wörter" }}</span>
+      <span class="muted">{{ filtered.length }} {{ learningMode === "form" ? "forms" : "words" }}</span>
     </div>
 
     <div class="episode-body" :class="{ 'with-panel': selected }">
-      <p v-if="loading" class="muted">Lädt …</p>
+      <p v-if="loading" class="muted">Loading …</p>
       <ol v-else class="vocab-list">
         <li
           v-for="item in filtered"
@@ -173,13 +173,13 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           </div>
           <div class="vocab-meaning">
             <span v-if="item.meanings.length">{{ item.meanings.slice(0, 3).join("; ") }}</span>
-            <span v-else class="muted">keine Bedeutung im Wörterbuch</span>
+            <span v-else class="muted">no meaning in the dictionary</span>
             <span v-if="item.grammar" class="grammar">{{ item.grammar }}</span>
           </div>
           <div class="vocab-meta muted">
             <JlptBadge :level="item.jlpt" />
-            <span title="Vorkommen">{{ item.occurrenceCount }}×</span>
-            <span title="Erstes Vorkommen">{{ formatTime(item.firstStartTime) }}</span>
+            <span title="Occurrences">{{ item.occurrenceCount }}×</span>
+            <span title="First occurrence">{{ formatTime(item.firstStartTime) }}</span>
             <span :class="['badge', `badge-${item.status}`]">{{ statusLabels[item.status] }}</span>
           </div>
         </li>

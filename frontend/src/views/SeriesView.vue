@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { api, unitLabel, type Media, type MediaUnit } from "../api/client";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
+import { currentUser } from "../auth";
 import { learningMode } from "../settings";
 
 const props = defineProps<{ id: number }>();
@@ -36,7 +37,7 @@ const seasons = computed<Season[]>(() => {
     .sort(([a], [b]) => (a ?? 9999) - (b ?? 9999))
     .map(([key, units]) => ({
       key,
-      label: key === null ? "Ohne Staffel" : key === 0 ? "Specials" : `Staffel ${key}`,
+      label: key === null ? "No season" : key === 0 ? "Specials" : `Season ${key}`,
       posterUrl: units.find((u) => u.artwork.seasonPosterUrl)?.artwork.seasonPosterUrl ?? media.value!.artwork.posterUrl,
       units: [...units].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
     }));
@@ -45,14 +46,14 @@ const seasons = computed<Season[]>(() => {
 const currentSeason = computed(
   () => seasons.value.find((s) => s.key === activeSeason.value) ?? seasons.value[0] ?? null,
 );
-const vocabWord = computed(() => (learningMode.value === "form" ? "Formen" : "Wörter"));
+const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
 const heroStyle = computed(() =>
   media.value?.artwork.backdropUrl ? { backgroundImage: `url("${media.value.artwork.backdropUrl}")` } : {},
 );
 
 function episodeName(unit: MediaUnit): string {
   if (unit.number === null) return unitLabel(unit);
-  return unit.title ? `${unit.number}. ${unit.title}` : `Folge ${unit.number}`;
+  return unit.title ? `${unit.number}. ${unit.title}` : `Episode ${unit.number}`;
 }
 
 async function load() {
@@ -77,7 +78,7 @@ async function loadArtwork() {
     const id = Number(tmdbId.value);
     await api.refreshArtwork(media.value.id, Number.isInteger(id) && id > 0 ? { tmdbId: id, type: "tv" } : undefined);
     await load();
-    artworkMessage.value = "Bilder aktualisiert.";
+    artworkMessage.value = "Images updated.";
   } catch (e) {
     artworkMessage.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -94,31 +95,31 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     <header class="series-hero" :style="heroStyle">
       <MediaPoster :src="media.artwork.posterUrl" :title="media.title" />
       <div>
-        <RouterLink to="/" class="back">← Bibliothek</RouterLink>
+        <RouterLink to="/" class="back">← Library</RouterLink>
         <h1>{{ media.title }}</h1>
         <p class="muted">
-          {{ seasons.length }} {{ seasons.length === 1 ? "Staffel" : "Staffeln" }} · {{ media.units.length }}
-          {{ media.units.length === 1 ? "Folge" : "Folgen" }}
+          {{ seasons.length }} {{ seasons.length === 1 ? "season" : "seasons" }} · {{ media.units.length }}
+          {{ media.units.length === 1 ? "episode" : "episodes" }}
         </p>
         <div class="series-stats">
-          <strong>{{ media.progress.percent }} %</strong>
+          <strong>{{ media.progress.percent }}%</strong>
           <span class="muted">
-            {{ media.progress.learned }} von {{ media.progress.total - media.progress.ignored }} {{ vocabWord }} gelernt
+            {{ media.progress.learned }} of {{ media.progress.total - media.progress.ignored }} {{ vocabWord }} learned
           </span>
         </div>
         <ProgressBar :progress="media.progress" />
-        <div v-if="tmdbAvailable" class="series-actions">
+        <div v-if="tmdbAvailable && currentUser?.isAdmin" class="series-actions">
           <button type="button" :disabled="artworkBusy" @click="loadArtwork">
-            {{ artworkBusy ? "Lädt …" : "Bilder von TMDB laden" }}
+            {{ artworkBusy ? "Loading …" : "Load images from TMDB" }}
           </button>
-          <input v-model="tmdbId" type="text" inputmode="numeric" placeholder="TMDB-ID (optional)" />
+          <input v-model="tmdbId" type="text" inputmode="numeric" placeholder="TMDB ID (optional)" />
           <span v-if="artworkMessage" class="muted">{{ artworkMessage }}</span>
         </div>
       </div>
     </header>
 
     <section v-if="seasons.length > 1">
-      <h2 class="section-title">Staffeln</h2>
+      <h2 class="section-title">Seasons</h2>
       <div class="poster-grid season-grid">
         <button
           v-for="season in seasons"
@@ -130,7 +131,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           <MediaPoster
             :src="season.posterUrl"
             :title="season.label"
-            :subtitle="`${season.units.length} ${season.units.length === 1 ? 'Folge' : 'Folgen'}`"
+            :subtitle="`${season.units.length} ${season.units.length === 1 ? 'episode' : 'episodes'}`"
           />
         </button>
       </div>
@@ -151,7 +152,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             :title="episodeName(unit)"
             :subtitle="
               unit.progress
-                ? `${unit.progress.learned} / ${unit.progress.total - unit.progress.ignored} ${vocabWord} gelernt${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
+                ? `${unit.progress.learned} / ${unit.progress.total - unit.progress.ignored} ${vocabWord} learned${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
                 : undefined
             "
             :progress="unit.progress"
@@ -160,5 +161,5 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       </div>
     </section>
   </div>
-  <p v-else class="muted">Lädt …</p>
+  <p v-else class="muted">Loading …</p>
 </template>

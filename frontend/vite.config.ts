@@ -8,6 +8,8 @@ export default defineConfig({
   server: {
     port: 5173,
     // Im Entwicklungsmodus gehen API-Aufrufe an das Backend.
-    proxy: { "/api": "http://localhost:3000" },
+    // changeOrigin: false behält den Host des Browsers, sonst lehnt Better Auth
+    // Anmeldung und Registrierung als fremde Herkunft ab ("Invalid origin").
+    proxy: { "/api": { target: "http://localhost:3000", changeOrigin: false } },
   },
 });

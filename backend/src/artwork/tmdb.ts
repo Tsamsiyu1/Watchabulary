@@ -29,7 +29,7 @@ export function createTmdbClient(
   options: { language?: string; fetch?: typeof fetch } = {},
 ): TmdbClient {
   const doFetch = options.fetch ?? fetch;
-  const language = options.language ?? "de-DE";
+  const language = options.language ?? "en-US";
   // v4-Lesetokens sind lange JWTs, v3-Keys 32 Hex-Zeichen
   const bearer = apiKey.length > 40;
 
@@ -42,11 +42,11 @@ export function createTmdbClient(
         signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
-      throw new TmdbError(`TMDB nicht erreichbar: ${(error as Error).message}`);
+      throw new TmdbError(`TMDB is unreachable: ${(error as Error).message}`);
     }
     if (response.status === 404) return null;
-    if (response.status === 401) throw new TmdbError("TMDB lehnt den API-Key ab");
-    if (!response.ok) throw new TmdbError(`TMDB antwortet mit ${response.status}`);
+    if (response.status === 401) throw new TmdbError("TMDB rejected the API key");
+    if (!response.ok) throw new TmdbError(`TMDB responded with ${response.status}`);
     return (await response.json()) as T;
   }
 

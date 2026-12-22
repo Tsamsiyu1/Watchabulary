@@ -24,7 +24,7 @@ function select(next: Tab) {
 async function submit() {
   error.value = null;
   if (tab.value === "register" && password.value !== passwordRepeat.value) {
-    error.value = "Die Passwörter stimmen nicht überein";
+    error.value = "The passwords do not match";
     return;
   }
 
@@ -45,29 +45,29 @@ async function submit() {
 <template>
   <div class="auth">
     <form class="card auth-card" @submit.prevent="submit">
-      <h1>{{ tab === "register" ? "Konto erstellen" : "Anmelden" }}</h1>
+      <h1>{{ tab === "register" ? "Create account" : "Sign in" }}</h1>
 
       <div class="tabs">
-        <button type="button" :class="{ active: tab === 'login' }" @click="select('login')">Anmelden</button>
+        <button type="button" :class="{ active: tab === 'login' }" @click="select('login')">Sign in</button>
         <button v-if="authConfig.registration" type="button" :class="{ active: tab === 'register' }" @click="select('register')">
-          Registrieren
+          Register
         </button>
         <button v-if="authConfig.jellyfin" type="button" :class="{ active: tab === 'jellyfin' }" @click="select('jellyfin')">
-          Mit Jellyfin
+          With Jellyfin
         </button>
       </div>
 
       <p v-if="tab === 'jellyfin'" class="muted hint">
-        Melde dich mit deinem Konto von <strong>{{ authConfig.jellyfin?.url }}</strong> an. Beim ersten Mal wird
-        automatisch ein Watchabulary-Konto angelegt.
+        Sign in with your account from <strong>{{ authConfig.jellyfin?.url }}</strong>. A Watchabulary account is
+        created automatically the first time.
       </p>
 
       <label>
-        {{ tab === "jellyfin" ? "Jellyfin-Benutzername" : "Benutzername" }}
+        {{ tab === "jellyfin" ? "Jellyfin username" : "Username" }}
         <input v-model="username" autocomplete="username" required />
       </label>
       <label>
-        Passwort
+        Password
         <input
           v-model="password"
           type="password"
@@ -76,14 +76,14 @@ async function submit() {
         />
       </label>
       <label v-if="tab === 'register'">
-        Passwort wiederholen
+        Repeat password
         <input v-model="passwordRepeat" type="password" autocomplete="new-password" required />
       </label>
 
       <p v-if="error" class="error">{{ error }}</p>
 
       <button type="submit" class="primary" :disabled="busy">
-        {{ busy ? "Einen Moment …" : tab === "register" ? "Konto erstellen" : "Anmelden" }}
+        {{ busy ? "One moment …" : tab === "register" ? "Create account" : "Sign in" }}
       </button>
     </form>
   </div>

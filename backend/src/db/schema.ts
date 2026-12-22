@@ -47,12 +47,20 @@ export const users = sqliteTable("users", {
   learningMode: text("learning_mode", { enum: learningModes })
     .notNull()
     .default("form"),
+  /** Administrator: das erste Konto, angelegt bei der Einrichtung */
+  isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   /** Höchstens so viele neue Karten pro Tag im Vokabeltrainer */
   newCardsPerDay: integer("new_cards_per_day").notNull().default(20),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()
     .$defaultFn(() => new Date()),
+});
+
+/** Vom Admin gesetzte Server-Einstellungen (siehe server/settings.ts). */
+export const serverSettings = sqliteTable("server_settings", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).$type<unknown>().notNull(),
 });
 
 /** Angemeldete Sitzungen (Better Auth). */

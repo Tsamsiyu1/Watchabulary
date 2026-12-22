@@ -1,34 +1,49 @@
 import { createRouter, createWebHistory } from "vue-router";
 
 import { onUnauthorized } from "./api/client";
-import { currentUser, loadSession } from "./auth";
+import { authConfig, currentUser, loadSession } from "./auth";
 import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
 import ReviewView from "./views/ReviewView.vue";
 import SeriesView from "./views/SeriesView.vue";
+import ServerSettingsView from "./views/ServerSettingsView.vue";
+import SetupView from "./views/SetupView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", name: "home", component: HomeView },
-    { path: "/serie/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
+    { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
     {
-      path: "/lernen",
+      path: "/review",
       name: "review",
       component: ReviewView,
       props: (route) => ({ episode: route.query.episode ? Number(route.query.episode) : null }),
     },
-    { path: "/konto", name: "account", component: AccountView },
+    { path: "/account", name: "account", component: AccountView },
+    {
+      path: "/settings/:section(users|registration|jellyfin|tmdb)",
+      name: "settings",
+      component: ServerSettingsView,
+      props: true,
+      meta: { admin: true },
+    },
+    { path: "/settings/:rest(.*)?", redirect: "/settings/users" },
+    { path: "/setup", name: "setup", component: SetupView, meta: { public: true } },
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
   ],
 });
 
 router.beforeEach(async (to) => {
   const user = await loadSession();
+  // Erster Start: zuerst das Admin-Konto anlegen
+  if (!user && authConfig.value.setupRequired) return to.name === "setup" ? undefined : { name: "setup" };
+  if (to.name === "setup") return { name: "home" };
   if (!user && !to.meta.public) return { name: "login", query: { redirect: to.fullPath } };
+  if (to.meta.admin && !user?.isAdmin) return { name: "home" };
   if (user && to.name === "login") return { name: "home" };
 });
 

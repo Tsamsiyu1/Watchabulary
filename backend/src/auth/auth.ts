@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { username } from "better-auth/plugins";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { accounts, learningProgress, sessions, users, verifications } from "../db/schema.js";
@@ -30,7 +30,10 @@ export interface AuthOptions {
 }
 
 export function createAuth(options: AuthOptions) {
-  const { db, jellyfin = null, allowRegistration = true } = options;
+  const { db } = options;
+  // Erst bei Bedarf lesen: Der Admin kann beides im laufenden Betrieb ändern
+  const jellyfin = () => options.jellyfin ?? null;
+  const allowRegistration = () => options.allowRegistration ?? true;
 
   return betterAuth({
     appName: "Watchabulary",
@@ -44,7 +47,6 @@ export function createAuth(options: AuthOptions) {
     }),
     emailAndPassword: {
       enabled: true,
-      disableSignUp: !allowRegistration,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       autoSignIn: true,
     },
@@ -59,6 +61,7 @@ export function createAuth(options: AuthOptions) {
     user: {
       additionalFields: {
         learningMode: { type: "string", required: false, input: false, defaultValue: "form" },
+        isAdmin: { type: "boolean", required: false, input: false, defaultValue: false },
       },
     },
     advanced: {
@@ -70,15 +73,22 @@ export function createAuth(options: AuthOptions) {
     telemetry: { enabled: false },
     plugins: [
       username({ minUsernameLength: 3, maxUsernameLength: 32 }),
-      watchabulary({ jellyfin, allowRegistration }),
+      watchabulary({ jellyfin, allowRegistration, setupRequired: () => !hasAdmin(db) }),
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-up/email") return;
+        // Das Admin-Konto lässt sich auch bei abgeschalteter Registrierung anlegen
+        if (!allowRegistration() && hasAdmin(db)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "EMAIL_PASSWORD_SIGN_UP_DISABLED",
+            message: "Registration is disabled",
+          });
+        }
         // Watchabulary registriert nur mit Benutzernamen: E-Mail und Name ergänzen
         const body = ctx.body as Record<string, unknown> | undefined;
         const name = typeof body?.username === "string" ? body.username.trim() : "";
-        if (!body || !name) throw new APIError("BAD_REQUEST", { message: "Benutzername fehlt" });
+        if (!body || !name) throw new APIError("BAD_REQUEST", { message: "Username is missing" });
         body.username = name;
         body.email ||= placeholderEmail(name);
         body.name ||= name;
@@ -87,7 +97,10 @@ export function createAuth(options: AuthOptions) {
     databaseHooks: {
       user: {
         create: {
-          after: async (user) => takeOverLegacyUser(db, Number(user.id)),
+          after: async (user) => {
+            takeOverLegacyUser(db, Number(user.id));
+            promoteFirstUser(db, Number(user.id));
+          },
         },
       },
     },
@@ -95,6 +108,19 @@ export function createAuth(options: AuthOptions) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** Ohne Administrator ist die App noch nicht eingerichtet. */
+export function hasAdmin(db: Db): boolean {
+  return db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).get() !== undefined;
+}
+
+/** Macht das Konto zum Administrator, wenn es noch keinen gibt (ein Statement, also auch bei parallelen Anfragen nur einer). */
+export function promoteFirstUser(db: Db, userId: number) {
+  db.update(users)
+    .set({ isAdmin: true })
+    .where(and(eq(users.id, userId), sql`NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)`))
+    .run();
+}
 
 /**
  * Das erste echte Konto übernimmt den Lernstand und Lernmodus des alten

@@ -28,7 +28,7 @@ async function savePassword() {
   const hadPassword = currentUser.value?.hasPassword;
   await run(
     () => save(hadPassword ? currentPassword.value : undefined, newPassword.value),
-    hadPassword ? "Passwort geändert." : "Passwort festgelegt. Du kannst dich jetzt auch ohne Jellyfin anmelden.",
+    hadPassword ? "Password changed." : "Password set. You can now sign in without Jellyfin, too.",
   );
   currentPassword.value = "";
   newPassword.value = "";
@@ -42,85 +42,86 @@ async function saveTrainer() {
   error.value = null;
   try {
     await saveNewCardsPerDay(Number(newPerDay.value));
-    message.value = "Einstellung gespeichert.";
+    message.value = "Setting saved.";
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
 }
 
 async function link() {
-  await run(() => linkJellyfin(jfUsername.value, jfPassword.value), "Jellyfin-Konto verknüpft.");
+  await run(() => linkJellyfin(jfUsername.value, jfPassword.value), "Jellyfin account linked.");
   jfPassword.value = "";
 }
 
 async function unlink() {
-  await run(() => unlinkJellyfin(), "Jellyfin-Verknüpfung entfernt.");
+  await run(() => unlinkJellyfin(), "Jellyfin account unlinked.");
 }
 </script>
 
 <template>
   <div v-if="currentUser" class="account">
-    <RouterLink to="/" class="muted back">← Bibliothek</RouterLink>
-    <h1>Konto</h1>
+    <RouterLink to="/" class="muted back">← Library</RouterLink>
+    <h1>Account</h1>
     <p class="muted">
-      Angemeldet als <strong>{{ currentUser.displayName }}</strong>
+      Signed in as <strong>{{ currentUser.displayName }}</strong>
       <template v-if="currentUser.displayName.toLowerCase() !== currentUser.username"> ({{ currentUser.username }})</template>
+      <template v-if="currentUser.isAdmin"> · Admin</template>
     </p>
 
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
 
     <section class="card">
-      <h2>{{ currentUser.hasPassword ? "Passwort ändern" : "Passwort festlegen" }}</h2>
+      <h2>{{ currentUser.hasPassword ? "Change password" : "Set password" }}</h2>
       <p v-if="!currentUser.hasPassword" class="muted">
-        Dein Konto nutzt bisher nur Jellyfin. Mit einem eigenen Passwort kannst du dich auch ohne Jellyfin anmelden.
+        Your account only uses Jellyfin so far. With your own password you can also sign in without Jellyfin.
       </p>
       <form class="stack" @submit.prevent="savePassword">
         <label v-if="currentUser.hasPassword">
-          Aktuelles Passwort
+          Current password
           <input v-model="currentPassword" type="password" autocomplete="current-password" required />
         </label>
         <label>
-          Neues Passwort (mindestens 8 Zeichen)
+          New password (at least 8 characters)
           <input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" required />
         </label>
-        <button type="submit">Speichern</button>
+        <button type="submit">Save</button>
       </form>
     </section>
 
     <section class="card">
-      <h2>Vokabeltrainer</h2>
-      <p class="muted">Wie viele neue Wörter pro Tag dazukommen. Fällige Wiederholungen kommen immer.</p>
+      <h2>Vocabulary trainer</h2>
+      <p class="muted">How many new words are added per day. Due reviews are always shown.</p>
       <form class="stack" @submit.prevent="saveTrainer">
         <label>
-          Neue Karten pro Tag
+          New cards per day
           <input v-model.number="newPerDay" type="number" min="0" max="500" required />
         </label>
-        <button type="submit">Speichern</button>
+        <button type="submit">Save</button>
       </form>
     </section>
 
     <section v-if="authConfig.jellyfin" class="card">
       <h2>Jellyfin</h2>
       <template v-if="currentUser.jellyfinLinked">
-        <p>Dein Konto ist mit <strong>{{ authConfig.jellyfin.url }}</strong> verknüpft. Du kannst dich auch mit Jellyfin anmelden.</p>
-        <button type="button" @click="unlink">Verknüpfung entfernen</button>
+        <p>Your account is linked to <strong>{{ authConfig.jellyfin.url }}</strong>. You can also sign in with Jellyfin.</p>
+        <button type="button" @click="unlink">Unlink</button>
       </template>
       <template v-else>
         <p class="muted">
-          Optional: Verknüpfe dein Konto mit {{ authConfig.jellyfin.url }}, um dich mit Jellyfin anzumelden und später
-          Folgen direkt aus deiner Bibliothek zu laden.
+          Optional: link your account to {{ authConfig.jellyfin.url }} to sign in with Jellyfin and watch the
+          scene for every word.
         </p>
         <form class="stack" @submit.prevent="link">
           <label>
-            Jellyfin-Benutzername
+            Jellyfin username
             <input v-model="jfUsername" autocomplete="off" required />
           </label>
           <label>
-            Jellyfin-Passwort
+            Jellyfin password
             <input v-model="jfPassword" type="password" autocomplete="off" />
           </label>
-          <button type="submit">Verknüpfen</button>
+          <button type="submit">Link</button>
         </form>
       </template>
     </section>

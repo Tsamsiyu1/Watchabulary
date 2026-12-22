@@ -14,7 +14,7 @@ export function parseTimestamp(value: string): number {
   const match = value.trim().match(TIMESTAMP);
 
   if (!match) {
-    throw new Error(`Ungültiger Zeitstempel: ${value}`);
+    throw new Error(`Invalid timestamp: ${value}`);
   }
 
   const [, hours = "0", minutes, seconds, fraction = "0"] = match;

@@ -24,7 +24,7 @@ const rows = computed(() =>
         <span :class="['jlpt-badge', `jlpt-n${row.level}`]">N{{ row.level }}</span>
         <div
           class="jlpt-bar"
-          :title="`${row.learned} gelernt · ${row.learning} in Arbeit · ${row.inMedia} kommen in deinen Medien vor · ${row.listTotal} auf der Liste`"
+          :title="`${row.learned} learned · ${row.learning} in progress · ${row.inMedia} appear in your media · ${row.listTotal} on the list`"
         >
           <div class="segment learned" :style="{ width: `${row.learnedPct}%` }" />
           <div class="segment learning" :style="{ width: `${row.learningPct}%` }" />
@@ -36,7 +36,7 @@ const rows = computed(() =>
       </li>
     </ul>
     <p class="muted hint">
-      Gelernt von der jeweiligen JLPT-Liste. Hellgrau: kommt in deinen Medien vor, noch nicht gelernt.
+      Learned from each JLPT list. Light gray: appears in your media, not learned yet.
     </p>
   </div>
 </template>

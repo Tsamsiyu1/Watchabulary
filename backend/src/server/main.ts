@@ -10,9 +10,8 @@ import {
 } from "../lib/japanese/dictionary.js";
 import { Tokenizer } from "../lib/japanese/tokenize.js";
 import { createAuth } from "../auth/auth.js";
-import { createJellyfinClient } from "../jellyfin/client.js";
-import { createTmdbClient } from "../artwork/tmdb.js";
 import { buildApp } from "./app.js";
+import { createServerSettings } from "./settings.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -25,7 +24,7 @@ const closers: { close(): Promise<void> }[] = [];
 
 async function openDictionary(): Promise<Dictionary | null> {
   if (!existsSync(config.jmdict.jsonPath) && !existsSync(config.jmdict.dbPath)) {
-    console.warn(`Kein JMdict gefunden (${config.jmdict.jsonPath}). Import läuft ohne Bedeutungen.`);
+    console.warn(`No JMdict found (${config.jmdict.jsonPath}). Imports will have no meanings.`);
     return null;
   }
 
@@ -39,22 +38,32 @@ async function openDictionary(): Promise<Dictionary | null> {
   return new ChainedDictionary([jmdict, jmnedict]);
 }
 
-const jellyfin = config.jellyfinUrl ? createJellyfinClient(config.jellyfinUrl) : null;
+const settings = createServerSettings(db, { env: config.settingsFromEnv });
 
 const app = await buildApp({
   db,
   tokenizer,
   dictionary: await openDictionary(),
   staticDir: config.staticDir,
-  jellyfin,
-  tmdb: config.tmdbApiKey ? createTmdbClient(config.tmdbApiKey, { language: config.tmdbLanguage }) : null,
+  settings,
+  // Getter: Der Admin kann beides im laufenden Betrieb ändern
+  get jellyfin() {
+    return settings.jellyfin;
+  },
+  get tmdb() {
+    return settings.tmdb;
+  },
   auth: createAuth({
     db,
     secret: config.authSecret,
     baseURL: config.baseUrl,
     trustedOrigins: config.trustedOrigins,
-    jellyfin,
-    allowRegistration: config.allowRegistration,
+    get jellyfin() {
+      return settings.jellyfin;
+    },
+    get allowRegistration() {
+      return settings.values.allowRegistration;
+    },
     secureCookies: config.secureCookies,
   }),
   logger: true,

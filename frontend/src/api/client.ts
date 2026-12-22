@@ -133,6 +133,28 @@ export interface Settings {
   newCardsPerDay: number;
 }
 
+/** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
+export interface ServerSettings {
+  allowRegistration: boolean;
+  jellyfinUrl: string | null;
+  tmdbConfigured: boolean;
+  tmdbLanguage: string;
+  locked: string[];
+}
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  displayName: string;
+  isAdmin: boolean;
+  createdAt: string;
+  lastActiveAt: string | null;
+  /** Wörter mit Lernstand */
+  words: number;
+  hasPassword: boolean;
+  jellyfinLinked: boolean;
+}
+
 /**
  * Beginn des Lerntags wie in Anki: 4 Uhr morgens Ortszeit.
  * Wer nach Mitternacht noch lernt, zählt zum Vortag.
@@ -217,7 +239,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = await response.json().catch(() => ({}));
   if (response.status === 401 && !path.startsWith("/api/auth/")) unauthorizedHandler();
   if (!response.ok) {
-    throw new ApiError(body.error ?? `Fehler ${response.status}`, response.status, body);
+    throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
   }
   return body as T;
 }
@@ -231,6 +253,18 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   getSettings: () => request<Settings>("/api/settings"),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
+
+  serverSettings: () => request<ServerSettings>("/api/admin/settings"),
+  saveServerSettings: (
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage">> & { tmdbApiKey?: string | null },
+  ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
+  listUsers: () => request<AdminUser[]>("/api/admin/users"),
+  createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
+    request<{ id: number }>("/api/admin/users", json("POST", user)),
+  setUserAdmin: (id: number, isAdmin: boolean) => request<void>(`/api/admin/users/${id}`, json("PATCH", { isAdmin })),
+  resetUserPassword: (id: number, newPassword: string) =>
+    request<void>(`/api/admin/users/${id}/password`, json("POST", { newPassword })),
+  deleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: "DELETE" }),
 
   jellyfinLibrary: (search: string) =>
     request<JellyfinItem[]>(`/api/jellyfin/library?search=${encodeURIComponent(search)}`),
@@ -281,8 +315,8 @@ export function formatTime(ms: number): string {
 
 export function unitLabel(unit: Pick<MediaUnit, "season" | "number" | "title" | "type">): string {
   const parts: string[] = [];
-  if (unit.season !== null) parts.push(`Staffel ${unit.season}`);
-  if (unit.number !== null) parts.push(`Folge ${unit.number}`);
-  if (parts.length === 0) parts.push(unit.type === "movie" ? "Film" : "Einzeln");
+  if (unit.season !== null) parts.push(`Season ${unit.season}`);
+  if (unit.number !== null) parts.push(`Episode ${unit.number}`);
+  if (parts.length === 0) parts.push(unit.type === "movie" ? "Movie" : "Single");
   return unit.title ? `${parts.join(", ")}: ${unit.title}` : parts.join(", ");
 }

@@ -161,22 +161,22 @@ function exactIds(db: LevelDb, key: "kanji" | "kana", text: string): Promise<str
 }
 
 const NAME_TYPES: Record<string, string> = {
-  surname: "Nachname",
-  given: "Vorname",
-  fem: "Vorname (weiblich)",
-  masc: "Vorname (männlich)",
-  person: "Person",
-  place: "Ort",
-  station: "Bahnhof",
-  company: "Firma",
-  organization: "Organisation",
-  product: "Produkt",
-  work: "Werk",
-  char: "Figur",
-  group: "Gruppe",
+  surname: "surname",
+  given: "given name",
+  fem: "female given name",
+  masc: "male given name",
+  person: "person",
+  place: "place",
+  station: "station",
+  company: "company",
+  organization: "organization",
+  product: "product",
+  work: "work",
+  char: "character",
+  group: "group",
 };
 
-/** Wählt aus JMnedict-Treffern Lesung und Namen, z. B. "Megure (Nachname)". */
+/** Wählt aus JMnedict-Treffern Lesung und Namen, z. B. "Megure (surname)". */
 export function pickNameEntry(entries: NameEntry[], name: string): DictionaryEntry | null {
   const entry = entries[0];
   if (!entry) return null;

@@ -5,26 +5,26 @@ import type { Token } from "./tokenize.js";
  * gespeichert, die Beschriftungen nur für die Anzeige verwendet.
  */
 export const grammarLabels = {
-  polite: "höflich",
-  negative: "verneint",
-  past: "Vergangenheit",
-  teForm: "te-Form",
-  progressive: "Verlaufsform / Zustand (〜ている)",
-  completive: "abgeschlossen / ungewollt (〜てしまう)",
-  benefactiveReceive: "für mich / uns (〜てくれる)",
-  benefactiveGive: "für jemand anderen (〜てあげる)",
-  benefactiveGet: "machen lassen / bekommen (〜てもらう)",
-  request: "Bitte (〜てください)",
-  try: "ausprobieren (〜てみる)",
-  prepare: "im Voraus / so lassen (〜ておく)",
-  direction: "Richtung / Veränderung (〜ていく / 〜てくる)",
-  passive: "Passiv / Potential (〜れる / 〜られる)",
-  causative: "Kausativ (veranlassen, lassen)",
-  desire: "möchte (〜たい)",
-  volitional: "Volitional (lass uns / wohl)",
-  conditional: "Konditional (〜ば / 〜たら)",
-  imperative: "Imperativ",
-  copula: "Kopula (だ / です)",
+  polite: "polite",
+  negative: "negative",
+  past: "past",
+  teForm: "te-form",
+  progressive: "progressive / state (〜ている)",
+  completive: "completed / unintended (〜てしまう)",
+  benefactiveReceive: "for me / us (〜てくれる)",
+  benefactiveGive: "for someone else (〜てあげる)",
+  benefactiveGet: "have done / receive (〜てもらう)",
+  request: "request (〜てください)",
+  try: "try (〜てみる)",
+  prepare: "in advance / leave as is (〜ておく)",
+  direction: "direction / change (〜ていく / 〜てくる)",
+  passive: "passive / potential (〜れる / 〜られる)",
+  causative: "causative (make / let do)",
+  desire: "want to (〜たい)",
+  volitional: "volitional (let's / probably)",
+  conditional: "conditional (〜ば / 〜たら)",
+  imperative: "imperative",
+  copula: "copula (だ / です)",
 } as const;
 
 export type GrammarTag = keyof typeof grammarLabels;
@@ -133,7 +133,7 @@ export function describeGrammar(tokens: readonly GrammarToken[]): GrammarTag[] {
     }
 
     if (token.pos1 === "助動詞") {
-      // たら ist die Konditionalform von た
+      // たら ist die conditionalform von た
       if (lookup(AUX_TAGS, token) === "past" && token.cForm.startsWith("仮定形")) {
         add("conditional");
       } else {
@@ -151,7 +151,7 @@ export function describeGrammar(tokens: readonly GrammarToken[]): GrammarTag[] {
   return tags;
 }
 
-/** Lesbare Beschreibung, z. B. "höflich · Vergangenheit". */
+/** Lesbare Beschreibung, z. B. "polite · past". */
 export function formatGrammar(tags: readonly string[]): string {
   return tags.map((tag) => grammarLabels[tag as GrammarTag] ?? tag).join(" · ");
 }

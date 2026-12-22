@@ -100,16 +100,43 @@ describe("Lokale Konten", () => {
     expect((await get("/api/settings", cookieOf(response))).json()).toMatchObject({ learningMode: "lemma" });
   });
 
-  it("lässt sich die Registrierung abschalten", async () => {
+  it("macht nur das erste Konto zum Administrator", async () => {
+    const config = async () => (await get("/api/auth/app-config")).json();
+    const isAdmin = async (cookie: string) => (await get("/api/auth/get-session", cookie)).json().user.isAdmin;
+    expect(await config()).toMatchObject({ setupRequired: true });
+
+    const first = cookieOf(await signUp("marcel", "geheim123"));
+    expect(await config()).toMatchObject({ setupRequired: false });
+    const second = cookieOf(await signUp("anna", "geheim123"));
+    expect(await isAdmin(first)).toBe(true);
+    expect(await isAdmin(second)).toBe(false);
+  });
+
+  it("vergibt bei gleichzeitiger Einrichtung nur einen Administrator", async () => {
+    await Promise.all(["marcel", "anna", "ben"].map((name) => signUp(name, "geheim123")));
+    expect(db.select().from(users).all().filter((u) => u.isAdmin)).toHaveLength(1);
+  });
+
+  it("lässt niemanden sich selbst zum Administrator machen", async () => {
+    await signUp("marcel", "geheim123");
+    await post("/api/auth/sign-up/email", { username: "anna", password: "geheim123", isAdmin: true });
+    const cookie = cookieOf(await signUp("ben", "geheim123"));
+    await post("/api/auth/update-user", { isAdmin: true }, cookie);
+    expect(db.select().from(users).all().filter((u) => u.isAdmin).map((u) => u.username)).toEqual(["marcel"]);
+  });
+
+  it("lässt sich die Registrierung abschalten, nur das Admin-Konto geht noch", async () => {
     await setup({ allowRegistration: false });
-    expect((await signUp("marcel", "geheim123")).statusCode).toBe(400);
-    expect((await get("/api/auth/app-config")).json()).toMatchObject({ registration: false });
+    expect((await signUp("marcel", "geheim123")).statusCode).toBe(200);
+    expect((await signUp("anna", "geheim123")).statusCode).toBe(400);
+    expect((await get("/api/auth/app-config")).json()).toMatchObject({ registration: false, setupRequired: false });
   });
 });
 
 describe("Jellyfin (optional)", () => {
   it("meldet die Konfiguration", async () => {
     expect((await get("/api/auth/app-config")).json()).toEqual({
+      setupRequired: true,
       registration: true,
       jellyfin: { url: "https://jellyfin.test" },
     });

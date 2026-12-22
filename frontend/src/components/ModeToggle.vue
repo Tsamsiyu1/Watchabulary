@@ -5,13 +5,13 @@ defineProps<{ modelValue: LearningMode }>();
 defineEmits<{ "update:modelValue": [LearningMode] }>();
 
 const options: { value: LearningMode; label: string; hint: string }[] = [
-  { value: "form", label: "Formen", hint: "Jede Form einzeln, so wie sie im Text steht (食べました)" },
-  { value: "lemma", label: "Grundform", hint: "Alle Formen zählen zur Grundform (食べる)" },
+  { value: "form", label: "Forms", hint: "Each form separately, as it appears in the text (食べました)" },
+  { value: "lemma", label: "Base form", hint: "All forms count towards the base form (食べる)" },
 ];
 </script>
 
 <template>
-  <div class="segmented" role="radiogroup" aria-label="Lernmodus">
+  <div class="segmented" role="radiogroup" aria-label="Learning mode">
     <button
       v-for="option in options"
       :key="option.value"

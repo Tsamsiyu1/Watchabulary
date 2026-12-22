@@ -11,7 +11,7 @@ const series = ref<JellyfinItem | null>(null);
 const episodes = ref<JellyfinItem[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
-/** Item-ID → Status beim Importieren ("läuft", Fehlermeldung oder "ok") */
+/** Item-ID → Status beim Importieren ("running", Fehlermeldung oder "ok") */
 const progress = ref<Record<string, string>>({});
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -51,13 +51,13 @@ async function open(item: JellyfinItem) {
  * Gibt es keine, wird die Folge übersprungen.
  */
 async function importItem(item: JellyfinItem, replace = false): Promise<ImportResult | null> {
-  progress.value = { ...progress.value, [item.id]: "läuft" };
+  progress.value = { ...progress.value, [item.id]: "running" };
   try {
     const sources = await api.jellyfinSources(item.id);
     const source = sources[0];
     const track = source?.subtitles.find((t) => t.textBased && /^(ja|jpn)/i.test(t.language ?? ""));
     if (!source || !track) {
-      progress.value = { ...progress.value, [item.id]: "keine japanischen Text-Untertitel" };
+      progress.value = { ...progress.value, [item.id]: "no Japanese text subtitles" };
       return null;
     }
     const result = await api.jellyfinImport({ itemId: item.id, mediaSourceId: source.id, subtitleIndex: track.index, replace });
@@ -65,7 +65,7 @@ async function importItem(item: JellyfinItem, replace = false): Promise<ImportRe
     item.mediaUnitId = result.mediaUnitId;
     return result;
   } catch (e) {
-    const message = e instanceof ApiError && e.status === 409 ? "schon importiert" : e instanceof Error ? e.message : String(e);
+    const message = e instanceof ApiError && e.status === 409 ? "already imported" : e instanceof Error ? e.message : String(e);
     progress.value = { ...progress.value, [item.id]: message };
     return null;
   }
@@ -94,11 +94,11 @@ onMounted(find);
 
 <template>
   <section class="card jellyfin-import">
-    <h2>Aus Jellyfin importieren</h2>
+    <h2>Import from Jellyfin</h2>
 
     <template v-if="!series">
-      <input v-model="search" type="search" placeholder="Serie oder Film suchen" @input="onSearchInput" />
-      <p v-if="loading" class="muted">Lädt …</p>
+      <input v-model="search" type="search" placeholder="Search series or movie" @input="onSearchInput" />
+      <p v-if="loading" class="muted">Loading …</p>
       <ul class="jf-results">
         <li v-for="item in results" :key="item.id">
           <button type="button" class="jf-item" @click="open(item)">
@@ -106,27 +106,27 @@ onMounted(find);
             <span v-else class="jf-placeholder" />
             <span>
               <strong>{{ item.name }}</strong>
-              <span class="muted">{{ item.type === "Movie" ? "Film" : "Serie" }}<template v-if="item.year"> · {{ item.year }}</template></span>
-              <span v-if="progress[item.id]" class="muted">{{ progress[item.id] === "ok" ? "importiert" : progress[item.id] }}</span>
+              <span class="muted">{{ item.type === "Movie" ? "Movie" : "Series" }}<template v-if="item.year"> · {{ item.year }}</template></span>
+              <span v-if="progress[item.id]" class="muted">{{ progress[item.id] === "ok" ? "imported" : progress[item.id] }}</span>
             </span>
           </button>
         </li>
       </ul>
-      <p v-if="!loading && results.length === 0" class="muted">Nichts gefunden.</p>
+      <p v-if="!loading && results.length === 0" class="muted">Nothing found.</p>
     </template>
 
     <template v-else>
-      <button type="button" class="link back-link" @click="series = null">← Suche</button>
+      <button type="button" class="link back-link" @click="series = null">← Search</button>
       <h3>{{ series.name }}</h3>
-      <button type="button" class="primary" :disabled="loading" @click="importAll">Alle neuen Folgen importieren</button>
+      <button type="button" class="primary" :disabled="loading" @click="importAll">Import all new episodes</button>
       <ul class="jf-episodes">
         <li v-for="episode in episodes" :key="episode.id">
           <span class="jf-episode-label">{{ episodeLabel(episode) }}</span>
           <span class="jf-episode-name">{{ episode.name }}</span>
-          <RouterLink v-if="episode.mediaUnitId" :to="{ name: 'episode', params: { id: episode.mediaUnitId } }">öffnen</RouterLink>
-          <span v-else-if="progress[episode.id] === 'läuft'" class="muted">läuft …</span>
-          <button v-else type="button" @click="importOne(episode)">Importieren</button>
-          <span v-if="progress[episode.id] && !['läuft', 'ok'].includes(progress[episode.id])" class="jf-episode-error">
+          <RouterLink v-if="episode.mediaUnitId" :to="{ name: 'episode', params: { id: episode.mediaUnitId } }">open</RouterLink>
+          <span v-else-if="progress[episode.id] === 'running'" class="muted">running …</span>
+          <button v-else type="button" @click="importOne(episode)">Import</button>
+          <span v-if="progress[episode.id] && !['running', 'ok'].includes(progress[episode.id])" class="jf-episode-error">
             {{ progress[episode.id] }}
           </span>
         </li>

@@ -57,7 +57,7 @@ export function getEpisodeVocabulary(
   mediaUnitId: number,
   options: EpisodeVocabularyOptions,
 ): EpisodeVocabularyItem[] {
-  const { mode, userId, language = "ger", includeFunctionWords = false } = options;
+  const { mode, userId, language = "eng", includeFunctionWords = false } = options;
 
   const rows = db
     .select({

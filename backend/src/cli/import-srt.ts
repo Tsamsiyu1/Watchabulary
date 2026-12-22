@@ -35,7 +35,7 @@ const { values, positionals } = parseArgs({
 
 const [file] = positionals;
 if (!file || !values.title) {
-  console.error('Aufruf: import-srt <datei> --title "<Titel>" [--season N] [--episode N] [--replace]');
+  console.error('Usage: import-srt <file> --title "<title>" [--season N] [--episode N] [--replace]');
   process.exit(1);
 }
 
@@ -59,7 +59,7 @@ async function openDictionary(): Promise<Dictionary> {
 
     // JMnedict ist optional: nur nutzen, wenn Datei oder Index vorhanden sind.
     if (!existsSync(config.jmnedict.jsonPath) && !existsSync(config.jmnedict.dbPath)) {
-      console.log(`Kein JMnedict gefunden (${config.jmnedict.jsonPath}), Namen ohne Lesung aus dem Wörterbuch.`);
+      console.log(`No JMnedict found (${config.jmnedict.jsonPath}), names will have no dictionary reading.`);
       return jmdict;
     }
 
@@ -68,9 +68,9 @@ async function openDictionary(): Promise<Dictionary> {
     return new ChainedDictionary([jmdict, jmnedict]);
   } catch (error) {
     console.error(
-      `JMdict konnte nicht geöffnet werden (${(error as Error).message}).\n` +
-        `Lege die JSON-Datei unter ${config.jmdict.jsonPath} ab (oder setze JMDICT_JSON_PATH) ` +
-        `oder importiere ohne Bedeutungen mit --no-dictionary.`,
+      `JMdict could not be opened (${(error as Error).message}).\n` +
+        `Put the JSON file at ${config.jmdict.jsonPath} (or set JMDICT_JSON_PATH) ` +
+        `or import without meanings using --no-dictionary.`,
     );
     tokenizer.close();
     process.exit(1);
@@ -91,8 +91,8 @@ try {
   });
 
   console.log(
-    `Fertig: ${result.subtitleCount} Untertitel, ${result.occurrenceCount} Vorkommen, ` +
-      `${result.formCount} Formen, ${result.newLemmaCount} neue Grundformen.`,
+    `Done: ${result.subtitleCount} subtitles, ${result.occurrenceCount} occurrences, ` +
+      `${result.formCount} forms, ${result.newLemmaCount} new base forms.`,
   );
 } catch (error) {
   if (error instanceof ImportConflictError) {

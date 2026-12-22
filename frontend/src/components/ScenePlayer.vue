@@ -14,7 +14,7 @@ const LEAD_OUT_MS = 1000;
 const video = ref<HTMLVideoElement | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(true);
-/** Nach "Weiter ansehen" läuft das Video über das Szenenende hinaus. */
+/** Nach "Keep watching" läuft das Video über das Szenenende hinaus. */
 const unlimited = ref(false);
 let hls: Hls | null = null;
 
@@ -62,8 +62,8 @@ async function load() {
       if (data.fatal) {
         error.value =
           data.response?.code === 403
-            ? "Kein Zugriff auf Jellyfin. Ist dein Konto noch verknüpft?"
-            : "Das Video konnte nicht geladen werden.";
+            ? "No access to Jellyfin. Is your account still linked?"
+            : "The video could not be loaded.";
         loading.value = false;
       }
     });
@@ -74,7 +74,7 @@ async function load() {
     el.src = url;
     el.addEventListener("loadedmetadata", () => (el.currentTime = start), { once: true });
   } else {
-    error.value = "Dieser Browser kann das Video nicht abspielen.";
+    error.value = "This browser cannot play the video.";
     loading.value = false;
     return;
   }
@@ -120,26 +120,26 @@ watch(() => props.scene, load);
 
 <template>
   <div class="scene-backdrop" @click.self="closeScene">
-    <div class="scene card" role="dialog" aria-label="Szene">
+    <div class="scene card" role="dialog" aria-label="Scene">
       <header class="scene-head">
         <div>
           <strong>{{ scene.title }}</strong>
           <span v-if="scene.startTime !== undefined" class="muted"> · {{ formatTime(scene.startTime) }}</span>
         </div>
-        <button type="button" class="close" aria-label="Schließen" @click="closeScene">×</button>
+        <button type="button" class="close" aria-label="Close" @click="closeScene">×</button>
       </header>
 
       <div class="scene-video">
         <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @playing="loading = false" />
-        <p v-if="loading && !error" class="scene-status">Video wird vorbereitet …</p>
+        <p v-if="loading && !error" class="scene-status">Preparing video …</p>
         <p v-if="error" class="scene-status error">{{ error }}</p>
       </div>
 
       <p v-if="scene.text" class="scene-text" lang="ja">{{ scene.text }}</p>
 
       <div class="scene-actions">
-        <button v-if="scene.startTime !== undefined" type="button" @click="replay">↺ Szene nochmal</button>
-        <button v-if="!unlimited" type="button" @click="keepWatching">Weiter ansehen</button>
+        <button v-if="scene.startTime !== undefined" type="button" @click="replay">↺ Replay scene</button>
+        <button v-if="!unlimited" type="button" @click="keepWatching">Keep watching</button>
       </div>
     </div>
   </div>

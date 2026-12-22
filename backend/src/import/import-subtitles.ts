@@ -40,8 +40,8 @@ export interface ImportSubtitlesResult {
 export class ImportConflictError extends Error {
   constructor(readonly mediaUnitId: number) {
     super(
-      `Diese Episode wurde bereits importiert (media_unit ${mediaUnitId}). ` +
-        `Mit "replace" wird sie neu importiert.`,
+      `This episode has already been imported (media_unit ${mediaUnitId}). ` +
+        `Use "replace" to import it again.`,
     );
   }
 }

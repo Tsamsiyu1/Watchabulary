@@ -10,13 +10,13 @@ export function getLearningMode(db: Db, userId: number): LearningMode {
     .where(eq(users.id, userId))
     .get();
 
-  if (!row) throw new Error(`Nutzer ${userId} nicht gefunden`);
+  if (!row) throw new Error(`User ${userId} not found`);
   return row.learningMode;
 }
 
 export function setLearningMode(db: Db, userId: number, mode: LearningMode) {
   if (!learningModes.includes(mode)) {
-    throw new Error(`Unbekannter Lernmodus: ${mode}`);
+    throw new Error(`Unknown learning mode: ${mode}`);
   }
 
   db.update(users).set({ learningMode: mode }).where(eq(users.id, userId)).run();
@@ -30,7 +30,7 @@ export function getNewCardsPerDay(db: Db, userId: number): number {
 
 export function setNewCardsPerDay(db: Db, userId: number, value: number) {
   if (!Number.isInteger(value) || value < 0 || value > MAX_NEW_CARDS_PER_DAY) {
-    throw new Error(`Neue Karten pro Tag: 0 bis ${MAX_NEW_CARDS_PER_DAY}`);
+    throw new Error(`New cards per day: 0 to ${MAX_NEW_CARDS_PER_DAY}`);
   }
   db.update(users).set({ newCardsPerDay: value }).where(eq(users.id, userId)).run();
 }

@@ -19,7 +19,7 @@ const srt = `1
 const dictionary: Dictionary = {
   async lookup(baseForm) {
     return baseForm === "食べる"
-      ? { jmdictId: "1", reading: "たべる", meanings: [{ language: "ger", text: "essen" }] }
+      ? { jmdictId: "1", reading: "たべる", meanings: [{ language: "eng", text: "essen" }] }
       : null;
   },
 };

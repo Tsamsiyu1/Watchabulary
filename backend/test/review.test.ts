@@ -17,7 +17,7 @@ const dictionary: Dictionary = {
   async lookup(baseForm) {
     const meanings: Record<string, string> = { 食べる: "essen", パン: "Brot", 猫: "Katze", 見る: "sehen" };
     return meanings[baseForm]
-      ? { jmdictId: baseForm, reading: null, meanings: [{ language: "ger", text: meanings[baseForm] }] }
+      ? { jmdictId: baseForm, reading: null, meanings: [{ language: "eng", text: meanings[baseForm] }] }
       : null;
   },
 };
@@ -142,7 +142,7 @@ describe("Vokabeltrainer", () => {
   it("lehnt fremde oder nicht aufgenommene Karten ab", () => {
     setProgress(db, userId, "form", formId("パン"), "known");
     const row = db.select().from(learningProgress).get()!;
-    expect(() => answerCard(db, userId, row.id, ratings.good)).toThrow(/nicht im Trainer/);
-    expect(() => answerCard(db, userId + 1, row.id, ratings.good)).toThrow(/nicht gefunden/);
+    expect(() => answerCard(db, userId, row.id, ratings.good)).toThrow(/not in the trainer/);
+    expect(() => answerCard(db, userId + 1, row.id, ratings.good)).toThrow(/not found/);
   });
 });

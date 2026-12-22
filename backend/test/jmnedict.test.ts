@@ -46,7 +46,7 @@ describe("JmnedictDictionary", () => {
     expect(await names.lookup("目暮", "NOUN")).toEqual({
       jmdictId: "name:5000001",
       reading: "めぐれ",
-      meanings: [{ language: "eng", text: "Megure (Nachname)" }],
+      meanings: [{ language: "eng", text: "Megure (surname)" }],
     });
   });
 

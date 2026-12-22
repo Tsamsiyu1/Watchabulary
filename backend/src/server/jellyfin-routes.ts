@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from "fastify";
 
 import type { Db } from "../db/index.js";
 import { ImportConflictError, importSubtitles } from "../import/import-subtitles.js";
@@ -15,7 +15,10 @@ export interface JellyfinRouteDeps {
   db: Db;
   tokenizer: Tokenizer;
   dictionary: Dictionary | null;
-  jellyfin: JellyfinClient | null;
+  /** Bei jeder Anfrage neu lesen, der Admin kann den Server ändern */
+  readonly jellyfin: JellyfinClient | null;
+  /** Hook für Routen, die die gemeinsame Bibliothek ändern */
+  requireAdmin: onRequestAsyncHookHandler;
 }
 
 /** Jellyfin-IDs sind 32 Hex-Zeichen (mit oder ohne Bindestriche). */
@@ -31,17 +34,18 @@ const VIDEO_PATH = /^(master\.m3u8|main\.m3u8|hls1\/[\w-]+\/[\w-]+\.(ts|mp4|m4s)
 const MAX_STREAMING_BITRATE = 8_000_000;
 
 export async function registerJellyfinRoutes(app: FastifyInstance, deps: JellyfinRouteDeps) {
-  const { db, tokenizer, dictionary, jellyfin } = deps;
+  const { db, tokenizer, dictionary, requireAdmin } = deps;
 
   /** Jellyfin-Zugang des angemeldeten Nutzers oder eine passende Fehlermeldung. */
   function session(request: FastifyRequest, reply: FastifyReply): { client: JellyfinClient; session: JellyfinSession } | null {
+    const { jellyfin } = deps;
     if (!jellyfin) {
-      reply.code(404).send({ error: "Kein Jellyfin-Server eingerichtet" });
+      reply.code(404).send({ error: "No Jellyfin server configured" });
       return null;
     }
     const jfSession = getJellyfinSession(db, request.userId);
     if (!jfSession) {
-      reply.code(403).send({ error: "Verknüpfe dein Konto zuerst mit Jellyfin (unter „Konto“)" });
+      reply.code(403).send({ error: "Link your account to Jellyfin first (under “Account”)" });
       return null;
     }
     return { client: jellyfin, session: jfSession };
@@ -49,7 +53,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
 
   const validId = (id: string, reply: FastifyReply) => {
     if (ITEM_ID.test(id)) return true;
-    reply.code(400).send({ error: "Ungültige Jellyfin-ID" });
+    reply.code(400).send({ error: "Invalid Jellyfin ID" });
     return false;
   };
 
@@ -85,7 +89,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
     const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";
     const response = await jf.client.fetchRaw(jf.session, `/Items/${request.params.id}/Images/${type}?${size}&quality=85`);
-    if (!response.ok || !response.body) return reply.code(404).send({ error: "Kein Bild" });
+    if (!response.ok || !response.body) return reply.code(404).send({ error: "No image" });
     reply.header("content-type", response.headers.get("content-type") ?? "image/jpeg");
     reply.header("cache-control", "private, max-age=86400");
     return reply.send(Readable.fromWeb(response.body as WebReadableStream));
@@ -98,7 +102,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
    */
   app.post<{
     Body: { itemId?: string; mediaSourceId?: string; subtitleIndex?: number; type?: string; replace?: boolean };
-  }>("/api/jellyfin/import", async (request, reply) => {
+  }>("/api/jellyfin/import", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(request, reply);
     if (!jf) return reply;
     const { itemId = "", subtitleIndex, type = "anime", replace = false } = request.body ?? {};
@@ -106,14 +110,14 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
 
     const item = await jf.client.item(jf.session, itemId);
     if (!item || !["Episode", "Movie"].includes(item.type)) {
-      return reply.code(404).send({ error: "Folge oder Film nicht gefunden" });
+      return reply.code(404).send({ error: "Episode or movie not found" });
     }
     const sources = await jf.client.mediaSources(jf.session, itemId);
     const source = sources.find((s) => s.id === request.body?.mediaSourceId) ?? sources[0];
     const track = source?.subtitles.find((t) => t.index === subtitleIndex) ?? source?.subtitles.find((t) => t.textBased);
-    if (!source || !track) return reply.code(400).send({ error: "Diese Folge hat keine lesbare Untertitelspur" });
+    if (!source || !track) return reply.code(400).send({ error: "This episode has no readable subtitle track" });
     if (!track.textBased) {
-      return reply.code(400).send({ error: "Bild-Untertitel (z. B. PGS) können nicht als Text gelesen werden" });
+      return reply.code(400).send({ error: "Image subtitles (e.g. PGS) cannot be read as text" });
     }
 
     const content = await jf.client.subtitle(jf.session, itemId, source.id, track);
@@ -148,10 +152,11 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   /** Bestehende Episode nachträglich mit einem Jellyfin-Video verknüpfen (oder lösen). */
   app.put<{ Params: { id: string }; Body: { itemId?: string | null; mediaSourceId?: string | null } }>(
     "/api/media-units/:id/jellyfin",
+    { onRequest: requireAdmin },
     async (request, reply) => {
       const unitId = Number(request.params.id);
       if (!Number.isInteger(unitId) || !getMediaUnit(db, unitId)) {
-        return reply.code(404).send({ error: "Episode nicht gefunden" });
+        return reply.code(404).send({ error: "Episode not found" });
       }
       const itemId = request.body?.itemId ?? null;
       if (itemId !== null && !validId(itemId, reply)) return reply;
@@ -170,7 +175,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       const jf = session(request, reply);
       if (!jf || !validId(request.params.itemId, reply)) return reply;
       const rest = request.params["*"];
-      if (!VIDEO_PATH.test(rest)) return reply.code(400).send({ error: "Ungültiger Pfad" });
+      if (!VIDEO_PATH.test(rest)) return reply.code(400).send({ error: "Invalid path" });
 
       const query = new URLSearchParams(request.query);
       query.delete("api_key");

@@ -59,16 +59,16 @@ function play(o: Occurrence) {
 }
 
 const actions: { status: ProgressStatus; label: string }[] = [
-  { status: "known", label: "Kenne ich" },
-  { status: "learning", label: "Lernen" },
-  { status: "ignored", label: "Ignorieren" },
-  { status: "new", label: "Zurücksetzen" },
+  { status: "known", label: "Known" },
+  { status: "learning", label: "Learn" },
+  { status: "ignored", label: "Ignore" },
+  { status: "new", label: "Reset" },
 ];
 </script>
 
 <template>
   <aside class="card panel">
-    <button type="button" class="close" aria-label="Schließen" @click="$emit('close')">×</button>
+    <button type="button" class="close" aria-label="Close" @click="$emit('close')">×</button>
 
     <h2 lang="ja" class="panel-word">
       <FuriganaText :text="item.baseForm" :reading="item.reading" />
@@ -82,10 +82,10 @@ const actions: { status: ProgressStatus; label: string }[] = [
     <ul v-if="item.meanings.length" class="meanings">
       <li v-for="meaning in item.meanings" :key="meaning">{{ meaning }}</li>
     </ul>
-    <p v-else class="muted">Keine Bedeutung im Wörterbuch.</p>
+    <p v-else class="muted">No meaning in the dictionary.</p>
 
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
-      Formen in dieser Folge: {{ item.forms.join("、") }}
+      Forms in this episode: {{ item.forms.join("、") }}
     </p>
 
     <div class="actions">
@@ -100,14 +100,14 @@ const actions: { status: ProgressStatus; label: string }[] = [
       </button>
     </div>
 
-    <h3>Vorkommen ({{ occurrences.length }})</h3>
+    <h3>Occurrences ({{ occurrences.length }})</h3>
     <ul class="occurrences">
       <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
         <div class="occurrence-buttons">
-          <button type="button" class="time" title="Kontext anzeigen" @click="toggleContext(o.subtitleId)">
+          <button type="button" class="time" title="Show context" @click="toggleContext(o.subtitleId)">
             {{ formatTime(o.startTime) }}
           </button>
-          <button v-if="unit.jellyfinItemId" type="button" class="play" title="Szene ansehen" @click="play(o)">▶</button>
+          <button v-if="unit.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
         </div>
         <div lang="ja">
           <template v-if="context[o.subtitleId]">

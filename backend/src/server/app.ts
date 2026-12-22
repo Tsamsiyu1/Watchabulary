@@ -1,6 +1,6 @@
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type onRequestAsyncHookHandler } from "fastify";
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
@@ -16,7 +16,9 @@ import type { Auth } from "../auth/auth.js";
 import type { JellyfinClient } from "../jellyfin/client.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
+import { registerAdminRoutes } from "./admin-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
+import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
   getLearningMode,
@@ -43,6 +45,8 @@ export interface AppDependencies {
   jellyfin?: JellyfinClient | null;
   /** Optional: TMDB für Poster von Medien ohne Jellyfin */
   tmdb?: TmdbClient | null;
+  /** Vom Admin änderbare Einstellungen */
+  settings?: ServerSettings;
   logger?: boolean;
 }
 
@@ -50,6 +54,7 @@ declare module "fastify" {
   interface FastifyRequest {
     /** Angemeldeter Nutzer, gesetzt vom Auth-Hook */
     userId: number;
+    isAdmin: boolean;
   }
 }
 
@@ -81,7 +86,6 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const app = Fastify({ logger: deps.logger ?? false });
 
   const { auth } = deps;
-  const tmdb = deps.tmdb ?? null;
 
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
@@ -112,15 +116,25 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   });
 
   app.decorateRequest("userId", 0);
+  app.decorateRequest("isAdmin", false);
 
   app.addHook("onRequest", async (request, reply) => {
-    const path = request.url.split("?")[0];
-    if (!path.startsWith("/api/") || path.startsWith("/api/auth/") || PUBLIC_ROUTES.has(path)) return;
+    // Muster der getroffenen Route statt request.url: Der Router dekodiert den
+    // Pfad, "/%61pi/media" käme sonst an der Prüfung vorbei.
+    const path = request.routeOptions.url;
+    if (!path?.startsWith("/api/") || path.startsWith("/api/auth/") || PUBLIC_ROUTES.has(path)) return;
 
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-    if (!session) return reply.code(401).send({ error: "Nicht angemeldet" });
+    if (!session) return reply.code(401).send({ error: "Not signed in" });
     request.userId = Number(session.user.id);
+    request.isAdmin = session.user.isAdmin === true;
+    if (path.startsWith("/api/admin/") && !request.isAdmin) return reply.code(403).send({ error: "Admins only" });
   });
+
+  /** Für Routen, die die gemeinsame Bibliothek ändern (läuft nach der Anmeldeprüfung). */
+  const requireAdmin: onRequestAsyncHookHandler = async (request, reply) => {
+    if (!request.isAdmin) return reply.code(403).send({ error: "Admins only" });
+  };
 
   app.get("/api/health", async () => ({ ok: true }));
 
@@ -138,13 +152,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.put<{ Body: { learningMode?: string; newCardsPerDay?: number } }>("/api/settings", async (request, reply) => {
     const { learningMode: mode, newCardsPerDay } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
-      return reply.code(400).send({ error: `learningMode muss ${learningModes.join(" oder ")} sein` });
+      return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
     if (
       newCardsPerDay !== undefined &&
       (!Number.isInteger(newCardsPerDay) || newCardsPerDay < 0 || newCardsPerDay > MAX_NEW_CARDS_PER_DAY)
     ) {
-      return reply.code(400).send({ error: `newCardsPerDay muss zwischen 0 und ${MAX_NEW_CARDS_PER_DAY} liegen` });
+      return reply.code(400).send({ error: `newCardsPerDay must be between 0 and ${MAX_NEW_CARDS_PER_DAY}` });
     }
     if (mode !== undefined) setLearningMode(db, request.userId, mode);
     if (newCardsPerDay !== undefined) setNewCardsPerDay(db, request.userId, newCardsPerDay);
@@ -164,7 +178,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       mode: getLearningMode(db, request.userId),
       mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
-      language: request.query.lang ?? "ger",
+      language: request.query.lang ?? "eng",
     };
   };
 
@@ -186,7 +200,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const progressId = toId(request.params.progressId);
       const rating = request.body?.rating;
       if (!progressId || !rating || !(rating in ratings)) {
-        return reply.code(400).send({ error: `rating muss ${Object.keys(ratings).join(", ")} sein` });
+        return reply.code(400).send({ error: `rating must be one of ${Object.keys(ratings).join(", ")}` });
       }
       try {
         return answerCard(db, request.userId, progressId, ratings[rating as keyof typeof ratings]);
@@ -199,7 +213,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.post<{ Params: { id: string } }>("/api/media-units/:id/deck", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
     const added = addEpisodeToDeck(db, request.userId, id, getLearningMode(db, request.userId));
     return { added };
   });
@@ -222,7 +236,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {
     const id = toId(request.params.id);
     const entry = id && getMedia(db, id);
-    if (!entry) return reply.code(404).send({ error: "Nicht gefunden" });
+    if (!entry) return reply.code(404).send({ error: "Not found" });
     const mode = getLearningMode(db, request.userId);
     const byUnit = getProgress(db, request.userId, mode, "unit");
     return {
@@ -232,21 +246,23 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
   });
 
-  app.get("/api/features", async () => ({ tmdb: Boolean(tmdb), jellyfin: Boolean(deps.jellyfin) }));
+  app.get("/api/features", async () => ({ tmdb: Boolean(deps.tmdb), jellyfin: Boolean(deps.jellyfin) }));
 
   /** Bilder von TMDB (neu) laden, optional mit fester TMDB-ID, falls die Suche danebenlag. */
   app.post<{ Params: { id: string }; Body: { tmdbId?: number; type?: string } }>(
     "/api/media/:id/artwork",
+    { onRequest: requireAdmin },
     async (request, reply) => {
-      if (!tmdb) return reply.code(404).send({ error: "Kein TMDB-API-Key eingerichtet (TMDB_API_KEY)" });
+      const { tmdb } = deps;
+      if (!tmdb) return reply.code(404).send({ error: "No TMDB API key configured (TMDB_API_KEY)" });
       const id = toId(request.params.id);
-      if (!id || !getMedia(db, id)) return reply.code(404).send({ error: "Nicht gefunden" });
+      if (!id || !getMedia(db, id)) return reply.code(404).send({ error: "Not found" });
       const { tmdbId, type } = request.body ?? {};
       const override =
         Number.isInteger(tmdbId) && (type === "tv" || type === "movie") ? { tmdbId: tmdbId as number, type } : undefined;
       try {
         const found = await refreshTmdbArtwork(db, tmdb, id, override);
-        if (!found) return reply.code(404).send({ error: "Bei TMDB nichts gefunden" });
+        if (!found) return reply.code(404).send({ error: "Nothing found on TMDB" });
       } catch (error) {
         if (error instanceof TmdbError) return reply.code(502).send({ error: error.message });
         throw error;
@@ -265,14 +281,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
     const id = toId(request.params.id);
     const unit = id && getMediaUnit(db, id);
-    if (!unit) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    if (!unit) return reply.code(404).send({ error: "Episode not found" });
     const progress = getProgress(db, request.userId, getLearningMode(db, request.userId), "unit", unit.id).get(unit.id);
     return { ...unit, progress: progress ?? emptyProgress() };
   });
 
-  app.delete<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
+  app.delete<{ Params: { id: string } }>("/api/media-units/:id", { onRequest: requireAdmin }, async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !deleteMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    if (!id || !deleteMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
     return reply.code(204).send();
   });
 
@@ -283,13 +299,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     Querystring: { mode?: string; lang?: string; functionWords?: string };
   }>("/api/media-units/:id/vocabulary", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode nicht gefunden" });
+    if (!id || !getMediaUnit(db, id)) return reply.code(404).send({ error: "Episode not found" });
 
     const mode = isMode(request.query.mode) ? request.query.mode : getLearningMode(db, request.userId);
     const items = getEpisodeVocabulary(db, id, {
       mode,
       userId: request.userId,
-      language: request.query.lang ?? "ger",
+      language: request.query.lang ?? "eng",
       includeFunctionWords: request.query.functionWords === "true",
     });
     return { mode, items };
@@ -301,7 +317,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const id = toId(request.params.id);
       const itemId = toId(request.params.itemId);
       const { kind } = request.params;
-      if (!id || !itemId || !isMode(kind)) return reply.code(400).send({ error: "Ungültige Anfrage" });
+      if (!id || !itemId || !isMode(kind)) return reply.code(400).send({ error: "Invalid request" });
       return getOccurrences(db, id, kind, itemId);
     },
   );
@@ -313,7 +329,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const before = Math.min(Number(request.query.before ?? 5), 60) * 1000;
       const after = Math.min(Number(request.query.after ?? 5), 60) * 1000;
       const context = id && getSubtitleContext(db, id, before, after);
-      if (!context) return reply.code(404).send({ error: "Untertitel nicht gefunden" });
+      if (!context) return reply.code(404).send({ error: "Subtitle not found" });
       return context;
     },
   );
@@ -325,7 +341,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const { kind } = request.params;
       const status = request.body?.status;
       if (!itemId || !isMode(kind) || !isStatus(status)) {
-        return reply.code(400).send({ error: `status muss ${progressStatuses.join(", ")} sein` });
+        return reply.code(400).send({ error: `status must be one of ${progressStatuses.join(", ")}` });
       }
       setProgress(db, request.userId, kind, itemId, status);
       return { kind, id: itemId, status };
@@ -334,9 +350,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Import ----------------------------------------------------------
 
-  app.post("/api/import", async (request, reply) => {
+  app.post("/api/import", { onRequest: requireAdmin }, async (request, reply) => {
+    const { tmdb } = deps;
     const file = await request.file();
-    if (!file) return reply.code(400).send({ error: "Keine Datei hochgeladen" });
+    if (!file) return reply.code(400).send({ error: "No file uploaded" });
 
     const content = (await file.toBuffer()).toString("utf8");
     const field = (name: string) => {
@@ -345,7 +362,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
 
     const title = field("title")?.trim();
-    if (!title) return reply.code(400).send({ error: "Titel fehlt" });
+    if (!title) return reply.code(400).send({ error: "Title is missing" });
 
     const season = optionalNumber(field("season"));
     const number = optionalNumber(field("episode"));
@@ -365,7 +382,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       // Poster im Hintergrund von TMDB holen, falls noch keins da ist
       const entry = getMedia(db, result.mediaId);
       if (tmdb && entry && !entry.artwork.posterUrl) {
-        refreshTmdbArtwork(db, tmdb, entry.id).catch((error) => request.log.warn({ error }, "TMDB-Bilder fehlgeschlagen"));
+        refreshTmdbArtwork(db, tmdb, entry.id).catch((error) => request.log.warn({ error }, "Loading TMDB images failed"));
       }
       return reply.code(201).send(result);
     } catch (error) {
@@ -378,7 +395,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Jellyfin -------------------------------------------------------
 
-  await registerJellyfinRoutes(app, { db, tokenizer, dictionary, jellyfin: deps.jellyfin ?? null });
+  await registerJellyfinRoutes(app, {
+    db,
+    tokenizer,
+    dictionary,
+    requireAdmin,
+    get jellyfin() {
+      return deps.jellyfin ?? null;
+    },
+  });
+
+  // --- Administration -------------------------------------------------
+
+  registerAdminRoutes(app, { db, auth, settings: deps.settings ?? null });
 
   // --- Frontend --------------------------------------------------------
 
@@ -389,7 +418,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const path = request.url.split("?")[0];
       // API-Aufrufe und fehlende Dateien (z. B. alte Assets) bekommen ein echtes 404
       if (path.startsWith("/api/") || /\.[a-z0-9]+$/i.test(path)) {
-        return reply.code(404).send({ error: "Nicht gefunden" });
+        return reply.code(404).send({ error: "Not found" });
       }
       return reply.sendFile("index.html");
     });

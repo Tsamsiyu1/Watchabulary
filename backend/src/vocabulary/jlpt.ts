@@ -14,7 +14,7 @@ export const JLPT_LEVELS = [5, 4, 3, 2, 1] as const;
  * die Datei inzwischen mehr/weniger Einträge hat (z. B. nach einem Update).
  */
 export function syncJlptWords(db: Db, file = JLPT_FILE) {
-  const lines = readFileSync(file, "utf8").trim().split("\n").slice(1);
+  const lines = readFileSync(file, "utf8").trim().split(/\r?\n/).slice(1);
   const current = db.get<{ count: number }>(sql`SELECT count(*) AS count FROM jlpt_words`)?.count ?? 0;
   if (current === lines.length) return;
 

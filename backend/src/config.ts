@@ -65,16 +65,18 @@ export const config = {
     ),
   },
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */
-  meaningLanguages: (process.env.MEANING_LANGUAGES ?? "ger,eng").split(",").map((l) => l.trim()),
+  meaningLanguages: (process.env.MEANING_LANGUAGES ?? "eng,ger").split(",").map((l) => l.trim()),
   migrationsFolder: resolve(repoRoot, "backend/drizzle"),
-  /** Optionaler Jellyfin-Server für Anmeldung und Bibliothek */
-  jellyfinUrl: process.env.JELLYFIN_URL?.trim() || null,
-  /** Optional: TMDB-API-Key (v3) oder Lesetoken (v4) für Poster und Standbilder */
-  tmdbApiKey: process.env.TMDB_API_KEY?.trim() || null,
-  /** Sprache der TMDB-Abfragen (beeinflusst, welches Poster gewählt wird) */
-  tmdbLanguage: process.env.TMDB_LANGUAGE?.trim() || "de-DE",
-  /** Dürfen sich neue Nutzer selbst registrieren? */
-  allowRegistration: process.env.ALLOW_REGISTRATION !== "false",
+  /**
+   * Einstellungen, die sonst der Admin in der App setzt (server/settings.ts).
+   * Eine gesetzte Umgebungsvariable hat Vorrang.
+   */
+  settingsFromEnv: {
+    jellyfinUrl: process.env.JELLYFIN_URL?.trim() || undefined,
+    tmdbApiKey: process.env.TMDB_API_KEY?.trim() || undefined,
+    tmdbLanguage: process.env.TMDB_LANGUAGE?.trim() || undefined,
+    allowRegistration: process.env.ALLOW_REGISTRATION?.trim() ? process.env.ALLOW_REGISTRATION.trim() !== "false" : undefined,
+  },
   /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */
   baseUrl: process.env.BASE_URL?.trim() || undefined,
   /** Weitere erlaubte Herkunftsadressen für Anmeldeanfragen, kommagetrennt */

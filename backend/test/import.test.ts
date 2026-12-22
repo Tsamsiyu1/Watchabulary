@@ -134,10 +134,10 @@ describe("Lernmodus", () => {
     const byForm = getEpisodeVocabulary(db, mediaUnitId, { mode: "form" });
     const formItems = byForm.filter((i) => i.baseForm === "食べる");
     expect(formItems.map((i) => [i.text, i.grammar, i.occurrenceCount])).toEqual([
-      ["食べました", "höflich · Vergangenheit", 2],
-      ["食べません", "höflich · verneint", 1],
+      ["食べました", "polite · past", 2],
+      ["食べません", "polite · negative", 1],
     ]);
-    expect(formItems[0].meanings).toEqual(["essen"]);
+    expect(formItems[0].meanings).toEqual(["to eat"]);
     expect(formItems[0].firstStartTime).toBe(1000);
 
     const byLemma = getEpisodeVocabulary(db, mediaUnitId, { mode: "lemma" });

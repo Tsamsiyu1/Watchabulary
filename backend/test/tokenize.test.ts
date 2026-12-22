@@ -18,31 +18,31 @@ const single = (text: string) => {
 
 describe("Tokenizer: Formen und Grammatik", () => {
   it.each([
-    ["食べません", "食べる", "höflich · verneint"],
-    ["食べました", "食べる", "höflich · Vergangenheit"],
-    ["飲まなかった", "飲む", "verneint · Vergangenheit"],
-    ["書いています", "書く", "Verlaufsform / Zustand (〜ている) · höflich"],
-    ["行ってしまった", "行く", "abgeschlossen / ungewollt (〜てしまう) · Vergangenheit"],
-    ["見られませんでした", "見る", "Passiv / Potential (〜れる / 〜られる) · höflich · verneint · Vergangenheit"],
-    ["食べさせられた", "食べる", "Kausativ (veranlassen, lassen) · Passiv / Potential (〜れる / 〜られる) · Vergangenheit"],
-    ["行きたくない", "行く", "möchte (〜たい) · verneint"],
-    ["高くなかった", "高い", "verneint · Vergangenheit"],
-    ["食べれば", "食べる", "Konditional (〜ば / 〜たら)"],
-    ["食べたら", "食べる", "Konditional (〜ば / 〜たら)"],
-    ["食べよう", "食べる", "Volitional (lass uns / wohl)"],
-    ["調べてみて", "調べる", "ausprobieren (〜てみる) · te-Form"],
-    ["待ってください", "待つ", "Bitte (〜てください)"],
-    ["怪しまれず", "怪しむ", "Passiv / Potential (〜れる / 〜られる) · verneint"],
-    ["食べろ", "食べる", "Imperativ"],
+    ["食べません", "食べる", "polite · negative"],
+    ["食べました", "食べる", "polite · past"],
+    ["飲まなかった", "飲む", "negative · past"],
+    ["書いています", "書く", "progressive / state (〜ている) · polite"],
+    ["行ってしまった", "行く", "completed / unintended (〜てしまう) · past"],
+    ["見られませんでした", "見る", "passive / potential (〜れる / 〜られる) · polite · negative · past"],
+    ["食べさせられた", "食べる", "causative (make / let do) · passive / potential (〜れる / 〜られる) · past"],
+    ["行きたくない", "行く", "want to (〜たい) · negative"],
+    ["高くなかった", "高い", "negative · past"],
+    ["食べれば", "食べる", "conditional (〜ば / 〜たら)"],
+    ["食べたら", "食べる", "conditional (〜ば / 〜たら)"],
+    ["食べよう", "食べる", "volitional (let's / probably)"],
+    ["調べてみて", "調べる", "try (〜てみる) · te-form"],
+    ["待ってください", "待つ", "request (〜てください)"],
+    ["怪しまれず", "怪しむ", "passive / potential (〜れる / 〜られる) · negative"],
+    ["食べろ", "食べる", "imperative"],
   ])("%s → %s (%s)", (text, baseForm, grammar) => {
     expect(single(text)).toEqual([[text, baseForm, grammar]]);
   });
 
-  it("erkennt te-Form und 〜てくれる", () => {
+  it("erkennt te-form und 〜てくれる", () => {
     expect(single("してくれませんか")[0]).toEqual([
       "してくれません",
       "する",
-      "für mich / uns (〜てくれる) · höflich · verneint",
+      "for me / us (〜てくれる) · polite · negative",
     ]);
   });
 

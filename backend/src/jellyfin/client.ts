@@ -140,15 +140,15 @@ export function createJellyfinClient(
         headers: { ...(init.headers as Record<string, string>), Authorization: authorizationHeader(deviceId, session.accessToken) },
       });
     } catch (error) {
-      throw new JellyfinError(`Jellyfin nicht erreichbar: ${(error as Error).message}`);
+      throw new JellyfinError(`Jellyfin is unreachable: ${(error as Error).message}`);
     }
     return response;
   }
 
   async function json<T>(session: JellyfinSession, path: string): Promise<T> {
     const response = await call(session, path, { signal: AbortSignal.timeout(15_000) });
-    if (response.status === 401) throw new JellyfinError("Jellyfin-Anmeldung abgelaufen. Verknüpfe dein Konto neu.");
-    if (!response.ok) throw new JellyfinError(`Jellyfin antwortet mit ${response.status}`);
+    if (response.status === 401) throw new JellyfinError("Jellyfin sign-in expired. Link your account again.");
+    if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
     return (await response.json()) as T;
   }
 
@@ -186,7 +186,7 @@ export function createJellyfinClient(
     async item(session, itemId) {
       const response = await call(session, `/Items/${encodeURIComponent(itemId)}?${query({ userId: session.userId })}`);
       if (response.status === 404) return null;
-      if (!response.ok) throw new JellyfinError(`Jellyfin antwortet mit ${response.status}`);
+      if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
       return toItem((await response.json()) as RawItem);
     },
 
@@ -207,7 +207,7 @@ export function createJellyfinClient(
             .map((s) => ({
               index: s.Index,
               language: s.Language ?? null,
-              title: s.DisplayTitle ?? s.Title ?? `Spur ${s.Index}`,
+              title: s.DisplayTitle ?? s.Title ?? `Track ${s.Index}`,
               codec: (s.Codec ?? "").toLowerCase(),
               external: Boolean(s.IsExternal),
               isDefault: Boolean(s.IsDefault),
@@ -220,12 +220,12 @@ export function createJellyfinClient(
     },
 
     async subtitle(session, itemId, mediaSourceId, track) {
-      if (!track.textBased) throw new JellyfinError("Bild-Untertitel (z. B. PGS) können nicht gelesen werden");
+      if (!track.textBased) throw new JellyfinError("Image subtitles (e.g. PGS) cannot be read");
       // ASS bleibt ASS (Schilder und Liedtexte lassen sich so erkennen), alles andere als SRT
       const format = track.codec === "ass" || track.codec === "ssa" ? "ass" : "srt";
       const path = `/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${track.index}/Stream.${format}`;
       const response = await call(session, path, { signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new JellyfinError(`Untertitel konnten nicht geladen werden (${response.status})`);
+      if (!response.ok) throw new JellyfinError(`Subtitles could not be loaded (${response.status})`);
       return response.text();
     },
 
@@ -247,17 +247,17 @@ export function createJellyfinClient(
           signal: AbortSignal.timeout(10_000),
         });
       } catch (error) {
-        throw new JellyfinError(`Jellyfin nicht erreichbar: ${(error as Error).message}`);
+        throw new JellyfinError(`Jellyfin is unreachable: ${(error as Error).message}`);
       }
 
       if (response.status === 401 || response.status === 403) return null;
-      if (!response.ok) throw new JellyfinError(`Jellyfin antwortet mit ${response.status}`);
+      if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
 
       const body = (await response.json()) as {
         User?: { Id?: string; Name?: string };
         AccessToken?: string;
       };
-      if (!body.User?.Id || !body.AccessToken) throw new JellyfinError("Unerwartete Antwort von Jellyfin");
+      if (!body.User?.Id || !body.AccessToken) throw new JellyfinError("Unexpected response from Jellyfin");
 
       return { userId: body.User.Id, userName: body.User.Name ?? username, accessToken: body.AccessToken };
     },

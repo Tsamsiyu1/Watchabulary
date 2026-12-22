@@ -25,32 +25,37 @@ export const placeholderEmail = (username: string) => `${username.toLowerCase()}
  * - POST /jellyfin/unlink    Verknüpfung lösen (nur wenn ein Passwort existiert)
  */
 export function watchabulary(options: {
-  jellyfin: JellyfinClient | null;
-  allowRegistration: boolean;
+  jellyfin: () => JellyfinClient | null;
+  allowRegistration: () => boolean;
+  /** Fehlt noch das Admin-Konto? */
+  setupRequired: () => boolean;
 }): BetterAuthPlugin {
-  const { jellyfin, allowRegistration } = options;
+  const { allowRegistration, setupRequired } = options;
 
   async function authenticate(username: string, password: string): Promise<JellyfinAuthResult> {
-    if (!jellyfin) throw new APIError("NOT_FOUND", { message: "Kein Jellyfin-Server eingerichtet" });
+    const jellyfin = options.jellyfin();
+    if (!jellyfin) throw new APIError("NOT_FOUND", { message: "No Jellyfin server configured" });
     let result: JellyfinAuthResult | null;
     try {
       result = await jellyfin.authenticate(username, password);
     } catch (error) {
       throw new APIError("BAD_GATEWAY", { message: (error as Error).message });
     }
-    if (!result) throw new APIError("UNAUTHORIZED", { message: "Jellyfin-Anmeldung fehlgeschlagen" });
+    if (!result) throw new APIError("UNAUTHORIZED", { message: "Jellyfin sign-in failed" });
     return result;
   }
 
   return {
     id: "watchabulary",
     endpoints: {
-      appConfig: createAuthEndpoint("/app-config", { method: "GET" }, async (ctx) =>
-        ctx.json({
-          registration: allowRegistration,
+      appConfig: createAuthEndpoint("/app-config", { method: "GET" }, async (ctx) => {
+        const jellyfin = options.jellyfin();
+        return ctx.json({
+          setupRequired: setupRequired(),
+          registration: allowRegistration(),
           jellyfin: jellyfin ? { url: jellyfin.url } : null,
-        }),
-      ),
+        });
+      }),
 
       signInJellyfin: createAuthEndpoint(
         "/sign-in/jellyfin",
@@ -79,7 +84,7 @@ export function watchabulary(options: {
           }
 
           const user = await adapter.findUserById(account.userId);
-          if (!user) throw new APIError("INTERNAL_SERVER_ERROR", { message: "Konto nicht gefunden" });
+          if (!user) throw new APIError("INTERNAL_SERVER_ERROR", { message: "Account not found" });
           const session = await adapter.createSession(user.id);
           await setSessionCookie(ctx, { session, user });
           return ctx.json({ token: session.token, user });
@@ -98,12 +103,12 @@ export function watchabulary(options: {
           const existing = await adapter.findAccountByKey(key);
           if (existing && String(existing.userId) !== String(userId)) {
             throw new APIError("CONFLICT", {
-              message: "Dieses Jellyfin-Konto ist schon mit einem anderen Konto verknüpft",
+              message: "This Jellyfin account is already linked to another account",
             });
           }
           const own = (await adapter.findAccounts(userId)).find((a) => a.providerId === JELLYFIN_PROVIDER);
           if (own && own.accountId !== result.userId) {
-            throw new APIError("CONFLICT", { message: "Löse zuerst die bestehende Jellyfin-Verknüpfung" });
+            throw new APIError("CONFLICT", { message: "Unlink the existing Jellyfin account first" });
           }
 
           if (existing) await adapter.updateAccount(existing.id, { accessToken: result.accessToken });
@@ -119,10 +124,10 @@ export function watchabulary(options: {
           const adapter = ctx.context.internalAdapter;
           const own = await adapter.findAccounts(ctx.context.session.user.id);
           const jellyfinAccount = own.find((a) => a.providerId === JELLYFIN_PROVIDER);
-          if (!jellyfinAccount) throw new APIError("BAD_REQUEST", { message: "Kein Jellyfin-Konto verknüpft" });
+          if (!jellyfinAccount) throw new APIError("BAD_REQUEST", { message: "No Jellyfin account linked" });
           if (own.length === 1) {
             throw new APIError("BAD_REQUEST", {
-              message: "Lege zuerst ein Passwort fest, sonst kannst du dich nicht mehr anmelden",
+              message: "Set a password first, otherwise you will not be able to sign in anymore",
             });
           }
           await adapter.deleteAccount(jellyfinAccount.id);
@@ -137,15 +142,15 @@ export function watchabulary(options: {
           const { newPassword } = ctx.body;
           const { minPasswordLength, maxPasswordLength } = ctx.context.password.config;
           if (newPassword.length < minPasswordLength) {
-            throw new APIError("BAD_REQUEST", { message: `Passwort: mindestens ${minPasswordLength} Zeichen` });
+            throw new APIError("BAD_REQUEST", { message: `Password: at least ${minPasswordLength} characters` });
           }
           if (newPassword.length > maxPasswordLength) {
-            throw new APIError("BAD_REQUEST", { message: `Passwort: höchstens ${maxPasswordLength} Zeichen` });
+            throw new APIError("BAD_REQUEST", { message: `Password: at most ${maxPasswordLength} characters` });
           }
           const adapter = ctx.context.internalAdapter;
           const userId = ctx.context.session.user.id;
           if (await adapter.findCredentialAccount(userId)) {
-            throw new APIError("BAD_REQUEST", { message: "Du hast schon ein Passwort. Ändere es mit dem aktuellen Passwort." });
+            throw new APIError("BAD_REQUEST", { message: "You already have a password. Change it using your current password." });
           }
           await adapter.linkAccount({
             providerId: "credential",

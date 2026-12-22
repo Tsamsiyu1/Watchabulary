@@ -616,6 +616,147 @@ mark {
   border-radius: 8px;
 }
 
+/* Server-Einstellungen */
+@media (max-width: 720px) {
+  .topbar,
+  .topbar-setting {
+    flex-wrap: wrap;
+  }
+}
+
+.icon-link {
+  display: inline-flex;
+  padding: 0.35rem;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.icon-link:hover,
+.icon-link.router-link-active {
+  color: var(--text);
+  background: var(--bg);
+}
+
+.server-settings {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.server-settings aside {
+  position: sticky;
+  top: 5rem;
+}
+
+.server-settings h1 {
+  font-size: 1.25rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.server-settings nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.server-settings nav a {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+}
+
+.server-settings nav a:hover {
+  background: var(--line);
+}
+
+.server-settings nav a.router-link-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.server-settings .account {
+  max-width: 760px;
+}
+
+@media (max-width: 720px) {
+  .server-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .server-settings aside {
+    position: static;
+  }
+
+  .server-settings nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+.server-settings h3 {
+  margin-bottom: 0;
+}
+
+.stack label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.stack label.check input {
+  width: auto;
+}
+
+.server-settings .hint {
+  font-size: 0.85rem;
+}
+
+.server-settings .card > .hint {
+  margin-top: 0.5rem;
+}
+
+.user-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.user-list li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.user-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.user-row .badge {
+  margin-left: 0.4rem;
+}
+
+.user-row p {
+  font-size: 0.85rem;
+}
+
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+button.danger {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
 .user-link {
   font-weight: 600;
   margin-left: 0.75rem;

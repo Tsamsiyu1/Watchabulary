@@ -19,17 +19,17 @@ const episodeTitle = ref<string | null>(null);
 const reviewedThisSession = ref(0);
 
 const buttons: { rating: Rating; label: string; key: string }[] = [
-  { rating: "again", label: "Nochmal", key: "1" },
-  { rating: "hard", label: "Schwer", key: "2" },
-  { rating: "good", label: "Gut", key: "3" },
-  { rating: "easy", label: "Einfach", key: "4" },
+  { rating: "again", label: "Again", key: "1" },
+  { rating: "hard", label: "Hard", key: "2" },
+  { rating: "good", label: "Good", key: "3" },
+  { rating: "easy", label: "Easy", key: "4" },
 ];
 
 const stateLabels: Record<ReviewCard["state"], string> = {
-  new: "Neu",
-  learning: "Lernen",
-  review: "Wiederholung",
-  relearning: "Neu lernen",
+  new: "New",
+  learning: "Learning",
+  review: "Review",
+  relearning: "Relearning",
 };
 
 async function loadNext() {
@@ -60,16 +60,16 @@ async function answer(rating: Rating) {
   }
 }
 
-/** Abstand bis zur nächsten Fälligkeit, kurz wie in Anki: "1 Min", "10 Min", "4 T", "2 Mon". */
+/** Abstand bis zur nächsten Fälligkeit, kurz wie in Anki: "1 min", "10 min", "4 d", "2 mo". */
 function formatInterval(iso: string): string {
   const minutes = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60_000));
-  if (minutes < 60) return `${minutes} Min`;
+  if (minutes < 60) return `${minutes} min`;
   const hours = minutes / 60;
-  if (hours < 24) return `${Math.round(hours)} Std`;
+  if (hours < 24) return `${Math.round(hours)} h`;
   const days = hours / 24;
-  if (days < 30) return `${Math.round(days)} T`;
-  if (days < 365) return `${Math.round(days / 30)} Mon`;
-  return `${(days / 365).toFixed(1).replace(".", ",")} J`;
+  if (days < 30) return `${Math.round(days)} d`;
+  if (days < 365) return `${Math.round(days / 30)} mo`;
+  return `${(days / 365).toFixed(1)} y`;
 }
 
 const nextDue = computed(() => {
@@ -78,8 +78,8 @@ const nextDue = computed(() => {
   const date = new Date(at);
   const sameDay = date.toDateString() === new Date().toDateString();
   return sameDay
-    ? `heute um ${date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`
-    : date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+    ? `today at ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+    : `on ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
 });
 
 /** Satz in drei Teile, damit das gelernte Wort hervorgehoben werden kann. */
@@ -149,14 +149,14 @@ watch(
     <div class="review-head">
       <div>
         <RouterLink :to="episode ? { name: 'episode', params: { id: episode } } : '/'" class="muted back">
-          ← {{ episode ? "Episode" : "Bibliothek" }}
+          ← {{ episode ? "Episode" : "Library" }}
         </RouterLink>
-        <h1>Lernen</h1>
+        <h1>Review</h1>
         <p class="muted">
-          {{ episodeTitle ?? "Alle Vokabeln" }} · {{ learningMode === "form" ? "jede Form einzeln" : "nach Grundform" }}
+          {{ episodeTitle ?? "All words" }} · {{ learningMode === "form" ? "each form separately" : "by base form" }}
         </p>
       </div>
-      <div v-if="counts" class="review-counts" title="Neu · Lernen · Wiederholen">
+      <div v-if="counts" class="review-counts" title="New · Learning · Review">
         <span class="count-new">{{ counts.new }}</span>
         <span class="count-learning">{{ counts.learning }}</span>
         <span class="count-review">{{ counts.review }}</span>
@@ -164,14 +164,14 @@ watch(
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="loading" class="muted">Lädt …</p>
+    <p v-if="loading" class="muted">Loading …</p>
 
     <div v-else-if="!card" class="card review-done">
-      <h2>{{ reviewedThisSession ? "Geschafft für jetzt!" : "Gerade nichts zu lernen" }}</h2>
-      <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} Karten in dieser Runde.</p>
-      <p v-if="nextDue" class="muted">Die nächste Karte ist {{ nextDue }} fällig.</p>
+      <h2>{{ reviewedThisSession ? "Done for now!" : "Nothing to study right now" }}</h2>
+      <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
+      <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
       <p v-else class="muted">
-        Markiere in einer Episode Wörter mit „Lerne ich“ oder nimm mit „Alle in den Trainer“ die ganze Episode auf.
+        In an episode, mark words with “Learn”, or add the whole episode with “Add all new to trainer”.
       </p>
     </div>
 
@@ -200,20 +200,20 @@ watch(
           {{ card.examples[0].source }} · {{ formatTime(card.examples[0].startTime) }}
         </RouterLink>
         <button v-if="card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
-          ▶ Szene ansehen <kbd>S</kbd>
+          ▶ Watch scene <kbd>S</kbd>
         </button>
       </div>
 
       <div v-if="revealed" class="flash-back">
         <p v-if="card.kind === 'form' && (card.text !== card.baseForm || card.reading)" class="flash-base" lang="ja">
-          <template v-if="card.text !== card.baseForm">Grundform </template>
+          <template v-if="card.text !== card.baseForm">Base form </template>
           <FuriganaText :text="card.baseForm" :reading="card.reading" />
         </p>
         <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
         <ol v-if="card.meanings.length" class="flash-meanings">
           <li v-for="meaning in card.meanings.slice(0, 5)" :key="meaning">{{ meaning }}</li>
         </ol>
-        <p v-else class="muted">Keine Bedeutung im Wörterbuch.</p>
+        <p v-else class="muted">No meaning in the dictionary.</p>
 
         <ul v-if="card.examples.length > 1" class="flash-examples">
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
@@ -225,14 +225,14 @@ watch(
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
               {{ example.source }} · {{ formatTime(example.startTime) }}
             </RouterLink>
-            <button v-if="example.jellyfinItemId" type="button" class="play" title="Szene ansehen" @click="play(example)">▶</button>
+            <button v-if="example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
           </li>
         </ul>
       </div>
 
       <div class="flash-actions">
         <button v-if="!revealed" type="button" class="primary show-answer" @click="revealed = true">
-          Antwort zeigen <kbd>Leertaste</kbd>
+          Show answer <kbd>Space</kbd>
         </button>
         <template v-else>
           <button

@@ -20,7 +20,7 @@ const jlpt = ref<JlptLevelStats[]>([]);
 const titles = computed(() => media.value.map((m) => m.title));
 const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
 const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
-const vocabWord = computed(() => (learningMode.value === "form" ? "Formen" : "Wörter"));
+const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
 
 async function load() {
   [media.value, overall.value, jlpt.value] = await Promise.all([
@@ -44,32 +44,34 @@ onMounted(load);
 <template>
   <div class="home">
     <section>
-      <h1>Bibliothek</h1>
-      <p v-if="loading" class="muted">Lädt …</p>
+      <h1>Library</h1>
+      <p v-if="loading" class="muted">Loading …</p>
       <div v-else-if="media.length === 0" class="card empty">
-        <p>Noch nichts importiert.</p>
-        <p class="muted">Lade rechts eine Untertiteldatei hoch, um loszulegen.</p>
+        <p>Nothing imported yet.</p>
+        <p class="muted">
+          {{ currentUser?.isAdmin ? "Upload a subtitle file to get started." : "An admin can import series and movies." }}
+        </p>
       </div>
 
       <template v-else>
         <div v-if="overall" class="card overall">
           <div class="overall-percent">
-            <strong>{{ overall.percent }} %</strong>
-            <span class="muted">aller {{ vocabWord }} gelernt</span>
+            <strong>{{ overall.percent }}%</strong>
+            <span class="muted">of all {{ vocabWord }} learned</span>
           </div>
           <ProgressBar :progress="overall" />
           <dl class="overall-stats">
-            <div><dt>Kenne ich</dt><dd>{{ overall.known }}</dd></div>
-            <div><dt>Im Trainer gelernt</dt><dd>{{ overall.mastered }}</dd></div>
-            <div><dt>In Arbeit</dt><dd>{{ overall.learning }}</dd></div>
-            <div><dt>Neu</dt><dd>{{ overall.new }}</dd></div>
+            <div><dt>Known</dt><dd>{{ overall.known }}</dd></div>
+            <div><dt>Learned in trainer</dt><dd>{{ overall.mastered }}</dd></div>
+            <div><dt>In progress</dt><dd>{{ overall.learning }}</dd></div>
+            <div><dt>New</dt><dd>{{ overall.new }}</dd></div>
           </dl>
           <p class="muted hint">
-            Gelernt ist gelernt: Ein Wort zählt in jeder Folge und jedem Film, in dem es vorkommt.
+            Once learned, always learned: a word counts in every episode and movie it appears in.
           </p>
         </div>
 
-        <h2 v-if="series.length" class="section-title">Serien</h2>
+        <h2 v-if="series.length" class="section-title">Series</h2>
         <div v-if="series.length" class="poster-grid">
           <RouterLink
             v-for="entry in series"
@@ -80,13 +82,13 @@ onMounted(load);
             <MediaPoster
               :src="entry.artwork.posterUrl"
               :title="entry.title"
-              :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'Folge' : 'Folgen'}`"
+              :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'episode' : 'episodes'}`"
               :progress="entry.progress"
             />
           </RouterLink>
         </div>
 
-        <h2 v-if="movies.length" class="section-title">Filme</h2>
+        <h2 v-if="movies.length" class="section-title">Movies</h2>
         <div v-if="movies.length" class="poster-grid">
           <RouterLink
             v-for="entry in movies"
@@ -106,32 +108,32 @@ onMounted(load);
     </section>
     <aside>
       <div v-if="dueCounts" class="card due-card">
-        <h2>Heute lernen</h2>
+        <h2>Today</h2>
         <div class="review-counts">
-          <span class="count-new" title="Neu">{{ dueCounts.new }}</span>
-          <span class="count-learning" title="Lernen">{{ dueCounts.learning }}</span>
-          <span class="count-review" title="Wiederholen">{{ dueCounts.review }}</span>
+          <span class="count-new" title="New">{{ dueCounts.new }}</span>
+          <span class="count-learning" title="Learning">{{ dueCounts.learning }}</span>
+          <span class="count-review" title="Review">{{ dueCounts.review }}</span>
         </div>
         <RouterLink
           v-if="dueCounts.new + dueCounts.learning + dueCounts.review"
           :to="{ name: 'review' }"
           class="button primary"
         >
-          Lernen starten
+          Start review
         </RouterLink>
-        <p v-else class="muted">Gerade nichts fällig.</p>
+        <p v-else class="muted">Nothing due right now.</p>
       </div>
       <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
       <JellyfinImport
-        v-if="authConfig.jellyfin && currentUser?.jellyfinLinked"
+        v-if="currentUser?.isAdmin && authConfig.jellyfin && currentUser.jellyfinLinked"
         @imported="onImported"
         @changed="load"
       />
-      <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
-        Verknüpfe unter <RouterLink to="/konto">Konto</RouterLink> dein Jellyfin, um Folgen direkt aus deiner Bibliothek
-        zu importieren und zu jeder Vokabel die Szene anzusehen.
+      <p v-else-if="authConfig.jellyfin && !currentUser?.jellyfinLinked" class="card muted jf-hint">
+        Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to
+        {{ currentUser?.isAdmin ? "import episodes directly from your library and " : "" }}watch the scene for every word.
       </p>
-      <ImportForm :known-titles="titles" @imported="onImported" />
+      <ImportForm v-if="currentUser?.isAdmin" :known-titles="titles" @imported="onImported" />
     </aside>
   </div>
 </template>

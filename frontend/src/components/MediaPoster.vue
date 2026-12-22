@@ -32,7 +32,7 @@ const hue = computed(() => [...props.title].reduce((sum, ch) => sum + ch.codePoi
       <div v-else class="poster-placeholder" :style="{ '--hue': hue }">
         <span>{{ initials }}</span>
       </div>
-      <span v-if="progress" class="poster-percent">{{ progress.percent }} %</span>
+      <span v-if="progress" class="poster-percent">{{ progress.percent }}%</span>
       <ProgressBar v-if="progress" :progress="progress" compact class="poster-progress" />
     </div>
     <figcaption>

@@ -60,18 +60,18 @@ async function submit(replace = false) {
 
 <template>
   <form class="card import-form" @submit.prevent="submit()">
-    <h2>Untertitel importieren</h2>
-    <p class="muted">SRT, ASS oder VTT. Das Format wird automatisch erkannt.</p>
+    <h2>Import subtitles</h2>
+    <p class="muted">SRT, ASS or VTT. The format is detected automatically.</p>
 
     <label class="file-drop">
       <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" @change="onFile" />
-      <span>{{ file ? file.name : "Datei auswählen …" }}</span>
+      <span>{{ file ? file.name : "Choose file …" }}</span>
     </label>
 
     <div class="form-grid">
       <label class="span-2">
-        Titel
-        <input v-model="title" list="known-titles" placeholder="z. B. Detektiv Conan" required />
+        Title
+        <input v-model="title" list="known-titles" placeholder="e.g. Detective Conan" required />
         <datalist id="known-titles">
           <option v-for="known in props.knownTitles" :key="known" :value="known" />
         </datalist>
@@ -79,23 +79,23 @@ async function submit(replace = false) {
 
       <label class="checkbox span-2">
         <input v-model="isMovie" type="checkbox" />
-        Film (keine Staffel/Folge)
+        Movie (no season/episode)
       </label>
 
       <template v-if="!isMovie">
         <label>
-          Staffel
+          Season
           <input v-model.number="season" type="number" min="0" />
         </label>
         <label>
-          Folge
+          Episode
           <input v-model.number="episode" type="number" min="0" />
         </label>
         <label class="span-2">
-          Art
+          Type
           <select v-model="type">
             <option value="anime">Anime</option>
-            <option value="series">Serie</option>
+            <option value="series">Series</option>
             <option value="drama">Drama</option>
           </select>
         </label>
@@ -104,11 +104,11 @@ async function submit(replace = false) {
 
     <p v-if="error" class="error">
       {{ error }}
-      <button v-if="conflictUnitId" type="button" class="link" @click="submit(true)">Neu importieren</button>
+      <button v-if="conflictUnitId" type="button" class="link" @click="submit(true)">Import again</button>
     </p>
 
     <button type="submit" class="primary" :disabled="!canSubmit">
-      {{ busy ? "Wird analysiert …" : "Importieren" }}
+      {{ busy ? "Analyzing …" : "Import" }}
     </button>
   </form>
 </template>

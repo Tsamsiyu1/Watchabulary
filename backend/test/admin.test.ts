@@ -1,0 +1,226 @@
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { createAuth } from "../src/auth/auth.js";
+import { createDb, runMigrations, type Db } from "../src/db/index.js";
+import { learningProgress, lemmas, serverSettings, users } from "../src/db/schema.js";
+import { Tokenizer } from "../src/lib/japanese/tokenize.js";
+import { buildApp } from "../src/server/app.js";
+import { createServerSettings, type ServerSettingsValues } from "../src/server/settings.js";
+import { setAdmin } from "../src/users/admin.js";
+import { cookieOf, ORIGIN } from "./helpers/auth.js";
+
+let tokenizer: Tokenizer;
+let db: Db;
+let app: FastifyInstance;
+let admin: string;
+let user: string;
+
+/** Attrappe: Jellyfin unter jellyfin.test, TMDB akzeptiert nur "good-key". */
+const fakeFetch = (async (input: string | URL | Request) => {
+  const url = new URL(String(input));
+  if (url.host === "jellyfin.test" && url.pathname === "/System/Info/Public") return Response.json({ Id: "server" });
+  if (url.host === "api.themoviedb.org") {
+    return url.searchParams.get("api_key") === "good-key" ? Response.json({ results: [] }) : new Response("", { status: 401 });
+  }
+  throw new Error("unreachable");
+}) as typeof fetch;
+
+async function setup(env: Partial<ServerSettingsValues> = {}) {
+  db = createDb(":memory:");
+  runMigrations(db);
+  const settings = createServerSettings(db, { env, fetch: fakeFetch });
+  const auth = createAuth({
+    db,
+    secret: "watchabulary-test-secret-0123456789abcdef",
+    baseURL: ORIGIN,
+    rateLimit: false,
+    get jellyfin() {
+      return settings.jellyfin;
+    },
+    get allowRegistration() {
+      return settings.values.allowRegistration;
+    },
+  });
+  app = await buildApp({
+    db,
+    tokenizer,
+    dictionary: null,
+    auth,
+    settings,
+    get jellyfin() {
+      return settings.jellyfin;
+    },
+    get tmdb() {
+      return settings.tmdb;
+    },
+  });
+  admin = cookieOf(await signUp("marcel"));
+  user = cookieOf(await signUp("anna"));
+}
+
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
+const signUp = (username: string) => call("POST", "/api/auth/sign-up/email", "", { username, password: "geheim123" });
+const signIn = (username: string, password: string) => call("POST", "/api/auth/sign-in/username", "", { username, password });
+const idOf = (username: string) => db.select().from(users).all().find((u) => u.username === username)!.id;
+
+beforeAll(async () => {
+  tokenizer = await Tokenizer.create();
+});
+afterAll(() => tokenizer.close());
+beforeEach(() => setup());
+
+describe("Rechte", () => {
+  const adminRoutes: [Method, string][] = [
+    ["POST", "/api/import"],
+    ["POST", "/api/jellyfin/import"],
+    ["PUT", "/api/media-units/1/jellyfin"],
+    ["DELETE", "/api/media-units/1"],
+    ["POST", "/api/media/1/artwork"],
+    ["GET", "/api/admin/settings"],
+    ["PUT", "/api/admin/settings"],
+    ["GET", "/api/admin/users"],
+    ["POST", "/api/admin/users"],
+    ["PATCH", "/api/admin/users/1"],
+    ["POST", "/api/admin/users/1/password"],
+    ["DELETE", "/api/admin/users/1"],
+  ];
+
+  it.each(adminRoutes)("%s %s nur für Admins", async (method, url) => {
+    const body = method === "GET" || method === "DELETE" ? undefined : {};
+    expect((await call(method, url, "", body)).statusCode).toBe(401);
+    expect((await call(method, url, user, body)).statusCode).toBe(403);
+    expect((await call(method, url, admin, body)).statusCode).not.toBe(403);
+  });
+
+  it("lässt sich nicht mit kodierten Pfaden umgehen", async () => {
+    for (const url of ["/%61pi/media", "/api/%61dmin/users", "/%61pi/admin/users"]) {
+      expect((await call("GET", url, "")).statusCode).toBe(401);
+    }
+    for (const url of ["/api/%61dmin/users", "/%61pi/admin/users"]) {
+      expect((await call("GET", url, user)).statusCode).toBe(403);
+    }
+  });
+
+  it("entzieht Rechte sofort, auch bei offener Sitzung", async () => {
+    const annaId = idOf("anna");
+    expect((await call("PATCH", `/api/admin/users/${annaId}`, admin, { isAdmin: true })).statusCode).toBe(204);
+    expect((await call("GET", "/api/admin/users", user)).statusCode).toBe(200);
+    await call("PATCH", `/api/admin/users/${annaId}`, admin, { isAdmin: false });
+    expect((await call("GET", "/api/admin/users", user)).statusCode).toBe(403);
+  });
+});
+
+describe("Benutzerverwaltung", () => {
+  it("listet Konten ohne Geheimnisse", async () => {
+    const response = await call("GET", "/api/admin/users", admin);
+    expect(response.json()).toMatchObject([
+      { username: "marcel", isAdmin: true, hasPassword: true, jellyfinLinked: false, words: 0 },
+      { username: "anna", isAdmin: false },
+    ]);
+    expect(new Date(response.json()[0].lastActiveAt).getFullYear()).toBe(new Date().getFullYear());
+    expect(response.body).not.toMatch(/token|"password"/i);
+  });
+
+  it("zählt Wörter und letzte Aktivität je Konto", async () => {
+    await call("POST", "/api/admin/users", admin, { username: "ben", password: "geheim123" });
+    const added = db.insert(lemmas).values(["猫", "犬"].map((baseForm) => ({ baseForm, pos: "NOUN" }))).returning().all();
+    db.insert(learningProgress).values(added.map((lemma) => ({ userId: idOf("anna"), lemmaId: lemma.id, status: "known" as const }))).run();
+    const list = (await call("GET", "/api/admin/users", admin)).json() as { words: number; lastActiveAt: string | null }[];
+    expect(list.map((u) => u.words)).toEqual([0, 2, 0]);
+    expect(list.map((u) => u.lastActiveAt !== null)).toEqual([true, true, false]);
+  });
+
+  it("legt Konten an, auch bei abgeschalteter Registrierung", async () => {
+    await call("PUT", "/api/admin/settings", admin, { allowRegistration: false });
+    expect((await signUp("ben")).statusCode).toBe(400);
+    const create = (username: string, password = "geheim123") => call("POST", "/api/admin/users", admin, { username, password });
+    expect((await create("Ben")).statusCode).toBe(201);
+    expect((await signIn("ben", "geheim123")).statusCode).toBe(200);
+    expect((await create("ben")).statusCode).toBe(409);
+    expect((await create("mit leerzeichen")).statusCode).toBe(400);
+    expect((await create("clara", "kurz")).statusCode).toBe(400);
+  });
+
+  it("setzt ein Passwort zurück und beendet die Sitzungen", async () => {
+    const url = `/api/admin/users/${idOf("anna")}/password`;
+    expect((await call("POST", url, admin, { newPassword: "kurz" })).statusCode).toBe(400);
+    expect((await call("GET", "/api/media", user)).statusCode).toBe(200);
+    expect((await call("POST", url, admin, { newPassword: "neuesPasswort1" })).statusCode).toBe(204);
+    expect((await call("GET", "/api/media", user)).statusCode).toBe(401);
+    expect((await signIn("anna", "geheim123")).statusCode).toBe(401);
+    expect((await signIn("anna", "neuesPasswort1")).statusCode).toBe(200);
+  });
+
+  it("löscht ein Konto samt Lernstand", async () => {
+    const [lemma] = db.insert(lemmas).values({ baseForm: "猫", pos: "NOUN" }).returning().all();
+    db.insert(learningProgress).values([
+      { userId: idOf("anna"), lemmaId: lemma.id, status: "known" },
+      { userId: idOf("marcel"), lemmaId: lemma.id, status: "known" },
+    ]).run();
+    expect((await call("DELETE", `/api/admin/users/${idOf("anna")}`, admin)).statusCode).toBe(204);
+    expect(db.select().from(users).all().map((u) => u.username)).toEqual(["marcel"]);
+    expect(db.select().from(learningProgress).all()).toMatchObject([{ userId: idOf("marcel") }]);
+    expect((await call("GET", "/api/media", user)).statusCode).toBe(401);
+    expect((await call("DELETE", "/api/admin/users/999", admin)).statusCode).toBe(404);
+  });
+
+  it("behält immer einen Admin", async () => {
+    const own = `/api/admin/users/${idOf("marcel")}`;
+    expect((await call("PATCH", own, admin, { isAdmin: false })).statusCode).toBe(400);
+    expect((await call("DELETE", own, admin)).statusCode).toBe(400);
+
+    // Zwei Admins entziehen sich gegenseitig die Rechte: nur der erste kommt durch
+    setAdmin(db, idOf("marcel"), idOf("anna"), true);
+    setAdmin(db, idOf("marcel"), idOf("anna"), false);
+    expect(() => setAdmin(db, idOf("anna"), idOf("marcel"), false)).toThrow(/Admins only/);
+  });
+});
+
+describe("Server-Einstellungen", () => {
+  const put = (payload: object) => call("PUT", "/api/admin/settings", admin, payload);
+
+  it("wirkt ohne Neustart und gibt den TMDB-Schlüssel nicht heraus", async () => {
+    const response = await put({ allowRegistration: false, jellyfinUrl: "https://jellyfin.test/", tmdbApiKey: "good-key" });
+    expect(response.json()).toEqual({
+      allowRegistration: false,
+      jellyfinUrl: "https://jellyfin.test",
+      tmdbLanguage: "en-US",
+      tmdbConfigured: true,
+      locked: [],
+    });
+    expect((await call("GET", "/api/admin/settings", admin)).body).not.toContain("good-key");
+    expect((await call("GET", "/api/auth/app-config", "")).json()).toMatchObject({
+      registration: false,
+      jellyfin: { url: "https://jellyfin.test" },
+    });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true });
+    // Bleibt gespeichert
+    expect(createServerSettings(db).values).toMatchObject({ allowRegistration: false, tmdbApiKey: "good-key" });
+
+    await put({ jellyfinUrl: "", tmdbApiKey: null });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false });
+  });
+
+  it("lehnt falsche Werte ab und speichert dann nichts", async () => {
+    const bad = [
+      { jellyfinUrl: "ftp://jellyfin.test" },
+      { jellyfinUrl: "https://nirgends.test" },
+      { tmdbApiKey: "falsch" },
+      { tmdbLanguage: "deutsch" },
+      { allowRegistration: "nein" },
+      { unbekannt: 1 },
+      { allowRegistration: false, tmdbApiKey: "falsch" },
+    ];
+    for (const payload of bad) expect((await put(payload)).statusCode).toBe(400);
+    expect(db.select().from(serverSettings).all()).toEqual([]);
+  });
+
+  it("gibt Umgebungsvariablen den Vorrang", async () => {
+    await setup({ tmdbLanguage: "ja-JP" });
+    expect((await call("GET", "/api/admin/settings", admin)).json()).toMatchObject({ tmdbLanguage: "ja-JP", locked: ["tmdbLanguage"] });
+    expect((await put({ tmdbLanguage: "de-DE" })).json().error).toMatch(/environment variable/);
+  });
+});

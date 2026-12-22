@@ -245,7 +245,7 @@ function describeCard(
   if (!lemma) return null;
   const form = progress.formId != null ? db.select().from(wordForms).where(eq(wordForms.id, progress.formId)).get() : undefined;
 
-  const language = options.language ?? "ger";
+  const language = options.language ?? "eng";
   const allMeanings = db
     .select({ language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
     .from(lemmaMeanings)
@@ -311,7 +311,7 @@ function findExamples(db: Db, kind: LearningMode, id: number, mediaUnitId?: numb
 
   return rows.map(({ title, season, number, ...row }) => ({
     ...row,
-    source: [title, number != null ? (season != null ? `S${season}E${number}` : `Folge ${number}`) : null]
+    source: [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null]
       .filter(Boolean)
       .join(" · "),
   }));
@@ -326,8 +326,8 @@ export function answerCard(db: Db, userId: number, progressId: number, rating: G
     .from(learningProgress)
     .where(and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId)))
     .get();
-  if (!progress) throw new ReviewError("Karte nicht gefunden");
-  if (progress.status !== "learning") throw new ReviewError("Wort ist nicht im Trainer");
+  if (!progress) throw new ReviewError("Card not found");
+  if (progress.status !== "learning") throw new ReviewError("Word is not in the trainer");
 
   const before = progress.card ? reviveCard(progress.card) : scheduler.newCard({ now });
   const { card, revlog } = scheduler.review({ card: before, grade: rating, now });
