@@ -54,6 +54,7 @@ export async function listUsers(db: Db) {
         words: words.get(user.id) ?? 0,
         hasPassword: own.includes("credential"),
         jellyfinLinked: own.includes("jellyfin"),
+        oidcLinked: own.includes("oidc"),
       };
     });
 }

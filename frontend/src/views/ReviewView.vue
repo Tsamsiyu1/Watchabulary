@@ -7,7 +7,7 @@ import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import SceneClip from "../components/SceneClip.vue";
 import SentenceText from "../components/SentenceText.vue";
-import { authConfig, currentUser } from "../auth";
+import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { playback } from "../playback";
 import { currentScene, playScene } from "../scene";
@@ -132,7 +132,7 @@ function play(example: ReviewExample) {
   if (scene) playScene(scene);
 }
 
-const canPlay = computed(() => Boolean(authConfig.value.jellyfin && currentUser.value?.jellyfinLinked));
+const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
 const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly));
 const cardScene = computed(() => sceneOf(card.value?.examples[0]));

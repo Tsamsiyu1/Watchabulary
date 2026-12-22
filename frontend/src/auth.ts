@@ -13,7 +13,7 @@ export interface User {
   username: string;
   displayName: string;
   hasPassword: boolean;
-  jellyfinLinked: boolean;
+  oidcLinked: boolean;
   isAdmin: boolean;
 }
 
@@ -21,12 +21,17 @@ export interface AuthConfig {
   /** Erster Start: Es gibt noch kein Admin-Konto */
   setupRequired: boolean;
   registration: boolean;
-  jellyfin: { url: string } | null;
+  /** connected: Ein Admin hat das Jellyfin-Konto angemeldet, über das alle Szenen laufen */
+  jellyfin: { url: string; connected: boolean } | null;
+  /** Anmeldung über OpenID Connect. `url`: Adresse, zu der der Anbieter zurückleitet */
+  oidc: { name: string; url: string | null } | null;
+  /** false: Anmeldung nur über OIDC (PASSWORD_LOGIN) */
+  passwordLogin: boolean;
 }
 
 /** Angemeldeter Nutzer, `null` wenn abgemeldet, `undefined` solange unbekannt. */
 export const currentUser = ref<User | null | undefined>(undefined);
-export const authConfig = ref<AuthConfig>({ setupRequired: false, registration: true, jellyfin: null });
+export const authConfig = ref<AuthConfig>({ setupRequired: false, registration: true, jellyfin: null, oidc: null, passwordLogin: true });
 
 /** Eigene Fehlermeldungen zu den Codes von Better Auth. */
 const messages: Record<string, string> = {
@@ -68,7 +73,7 @@ export async function refreshUser(): Promise<User | null> {
     username: user.username ?? "",
     displayName: user.displayUsername || user.name || user.username || "",
     hasPassword: accounts.some((a) => a.providerId === "credential"),
-    jellyfinLinked: accounts.some((a) => a.providerId === "jellyfin"),
+    oidcLinked: accounts.some((a) => a.providerId === "oidc"),
     isAdmin: user.isAdmin === true,
   };
   return currentUser.value;
@@ -109,19 +114,41 @@ export async function logout() {
   currentUser.value = null;
 }
 
+/** Fehler, mit denen die OIDC-Anmeldung zurückkommt (?error=…). */
+const oidcErrors: Record<string, string> = {
+  access_denied: "Access was denied by the sign-in provider.",
+  signup_disabled: "There is no Watchabulary account with your username yet. Please ask an admin.",
+  account_already_linked_to_different_user: "This account is already linked to another Watchabulary user.",
+  state_mismatch: "The sign-in expired or was started at another address. Please try again.",
+};
+export const oidcError = (code: unknown) =>
+  typeof code === "string" && code ? (oidcErrors[code] ?? `Sign-in failed (${code}). Please try again or ask an admin.`) : null;
+
+/** Der Anbieter leitet nur zu einer Adresse zurück, das Cookie der Anmeldung muss auch dort liegen. */
+export function oidcOtherAddress(): string | null {
+  const url = authConfig.value.oidc?.url;
+  return url && url !== window.location.origin ? url : null;
+}
+
+/** Geht zum OIDC-Anbieter, angemeldet oder verknüpft wird nach der Rückkehr. */
+export async function startOidc(action: "sign-in" | "link", callbackURL: string, errorCallbackURL: string) {
+  const { url } = await post<{ url: string }>(action === "link" ? "/link-social" : "/sign-in/social", {
+    provider: "oidc",
+    callbackURL,
+    errorCallbackURL,
+    disableRedirect: true,
+  });
+  window.location.assign(url);
+}
+
+export async function unlinkOidc() {
+  await post("/oidc/unlink", {});
+  return refreshUser();
+}
+
 /** Passwort ändern, oder bei Nur-Jellyfin-Konten erstmals festlegen. */
 export async function savePassword(currentPassword: string | undefined, newPassword: string) {
   if (currentPassword === undefined) await post("/set-password", { newPassword });
   else await unwrap(authClient.changePassword({ currentPassword, newPassword }));
-  return refreshUser();
-}
-
-export async function linkJellyfin(username: string, password: string) {
-  await post("/jellyfin/link", { username, password });
-  return refreshUser();
-}
-
-export async function unlinkJellyfin() {
-  await post("/jellyfin/unlink", {});
   return refreshUser();
 }

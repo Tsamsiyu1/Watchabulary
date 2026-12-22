@@ -38,6 +38,9 @@ const app = await buildApp({
   get jellyfin() {
     return settings.jellyfin;
   },
+  get jellyfinSession() {
+    return settings.jellyfinSession;
+  },
   get tmdb() {
     return settings.tmdb;
   },
@@ -55,9 +58,16 @@ const app = await buildApp({
     get jellyfin() {
       return settings.jellyfin;
     },
+    get jellyfinConnected() {
+      return settings.jellyfinSession !== null;
+    },
     get allowRegistration() {
       return settings.values.allowRegistration;
     },
+    get oidc() {
+      return settings.oidc;
+    },
+    passwordLogin: config.passwordLogin,
     secureCookies: config.secureCookies,
     onSetup: () => dictionary.installIfMissing(),
   }),

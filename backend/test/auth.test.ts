@@ -170,7 +170,9 @@ describe("Jellyfin (optional)", () => {
     expect((await get("/api/auth/app-config")).json()).toEqual({
       setupRequired: true,
       registration: true,
-      jellyfin: { url: "https://jellyfin.test" },
+      jellyfin: { url: "https://jellyfin.test", connected: false },
+      oidc: null,
+      passwordLogin: true,
     });
     await setup({ jellyfin: null });
     expect((await get("/api/auth/app-config")).json().jellyfin).toBeNull();
@@ -183,6 +185,8 @@ describe("Jellyfin (optional)", () => {
     expect(first.json().user).toMatchObject({ name: "anna", username: "jf_anna" });
     const cookie = cookieOf(first);
     expect(await providers(cookie)).toEqual(["jellyfin"]);
+    // Das Token braucht nur das gemeinsame Konto
+    expect((await db.select().from(accounts).get())?.accessToken).toBeNull();
     expect((await get("/api/media", cookie)).statusCode).toBe(200);
 
     const second = await jellyfinLogin();
@@ -192,37 +196,20 @@ describe("Jellyfin (optional)", () => {
     expect((await jellyfinLogin("falsch")).statusCode).toBe(401);
   });
 
-  it("verknüpft ein lokales Konto mit Jellyfin und löst es wieder", async () => {
-    const cookie = cookieOf(await signUp("marcel", "geheim123"));
-
-    const linked = await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" }, cookie);
-    expect(linked.statusCode).toBe(200);
-    expect(await providers(cookie)).toEqual(["credential", "jellyfin"]);
-    expect((await db.select().from(accounts).all()).find((a) => a.providerId === "jellyfin")?.accessToken).toBe("token-anna");
-
-    // Jellyfin-Login landet jetzt im verknüpften Konto
+  it("nutzt eine früher angelegte Verknüpfung weiter zur Anmeldung", async () => {
+    await signUp("marcel", "geheim123");
+    const { id } = (await db.select().from(users).get())!;
+    await db.insert(accounts).values({ userId: id, providerId: "jellyfin", accountId: "jf-anna-id", updatedAt: new Date() }).run();
     expect((await jellyfinLogin()).json().user.username).toBe("marcel");
-
-    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(200);
-    expect(await providers(cookie)).toEqual(["credential"]);
   });
 
-  it("verknüpft ein Jellyfin-Konto nicht mit zwei Nutzern", async () => {
-    await jellyfinLogin();
-    const cookie = cookieOf(await signUp("marcel", "geheim123"));
-    expect((await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" }, cookie)).statusCode).toBe(409);
-  });
-
-  it("verhindert, dass sich ein Nur-Jellyfin-Konto aussperrt, und erlaubt ein Passwort", async () => {
+  it("erlaubt einem Nur-Jellyfin-Konto ein eigenes Passwort", async () => {
     const cookie = cookieOf(await jellyfinLogin());
-    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(400);
-
     expect((await post("/api/auth/set-password", { newPassword: "kurz" }, cookie)).statusCode).toBe(400);
     expect((await post("/api/auth/set-password", { newPassword: "eigenes123" }, cookie)).statusCode).toBe(200);
     expect((await post("/api/auth/set-password", { newPassword: "nochmal123" }, cookie)).statusCode).toBe(400);
     expect(await providers(cookie)).toEqual(["credential", "jellyfin"]);
     expect((await post("/api/auth/sign-in/username", { username: "jf_anna", password: "eigenes123" })).statusCode).toBe(200);
-    expect((await post("/api/auth/jellyfin/unlink", {}, cookie)).statusCode).toBe(200);
   });
 });
 

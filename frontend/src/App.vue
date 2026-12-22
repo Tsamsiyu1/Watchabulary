@@ -38,8 +38,6 @@ async function signOut() {
       </RouterLink>
       <span class="muted">Learn by</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
-      <RouterLink to="/account" class="user-link">{{ currentUser.displayName }}</RouterLink>
-      <button type="button" class="link" @click="signOut">Sign out</button>
       <RouterLink v-if="currentUser.isAdmin" to="/settings" class="icon-link" title="Server settings" aria-label="Server settings">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
@@ -48,6 +46,8 @@ async function signOut() {
           />
         </svg>
       </RouterLink>
+      <RouterLink to="/account" class="user-link">{{ currentUser.displayName }}</RouterLink>
+      <button type="button" class="link" @click="signOut">Sign out</button>
     </div>
   </header>
   <main class="container">

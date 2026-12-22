@@ -11,7 +11,7 @@ import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { getMedia } from "../src/media/media.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
-import { createFakeJellyfin, EPISODE_ID, SERIES_ID } from "./helpers/fake-jellyfin.js";
+import { createFakeJellyfin, EPISODE_ID, SERIES_ID, SHARED_SESSION } from "./helpers/fake-jellyfin.js";
 
 /** Kennt jedes Wort, sonst gäbe es nichts zu lernen */
 const dictionary: Dictionary = {
@@ -99,13 +99,12 @@ describe("Jellyfin-Bilder", () => {
   let app: FastifyInstance;
   it("übernimmt Serie und Staffel beim Import aus Jellyfin", async () => {
     const fake = createFakeJellyfin();
-    app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client });
+    app = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client, jellyfinSession: SHARED_SESSION });
     const headers = { origin: ORIGIN };
     const cookie = cookieOf(
       await app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers, payload: { username: "marcel", password: "geheim123" } }),
     );
     const post = (url: string, payload: object) => app.inject({ method: "POST", url, payload, headers: { ...headers, cookie } });
-    await post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" });
     const { mediaId } = (await post("/api/jellyfin/import", { itemId: EPISODE_ID })).json();
 
     const entry = (await app.inject({ url: `/api/media/${mediaId}`, headers: { cookie } })).json();

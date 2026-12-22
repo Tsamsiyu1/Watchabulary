@@ -9,7 +9,7 @@ import { createJimakuClient } from "../src/subtitle-providers/jimaku.js";
 import { createOpenSubtitlesClient } from "../src/subtitle-providers/opensubtitles.js";
 import type { SubtitleQuery } from "../src/subtitle-providers/provider.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
-import { createFakeJellyfin, EPISODE_ID } from "./helpers/fake-jellyfin.js";
+import { createFakeJellyfin, EPISODE_ID, SHARED_SESSION } from "./helpers/fake-jellyfin.js";
 
 interface Call {
   method: string;
@@ -215,10 +215,9 @@ describe("Suche beim Import", () => {
     const { client: jellyfin } = createFakeJellyfin();
     api = fakeApi(respond);
     const subtitleProviders = [createOpenSubtitlesClient({ apiKey: "key", fetch: api.fetch })];
-    app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, jellyfin }), jellyfin, subtitleProviders });
+    app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, jellyfin }), jellyfin, jellyfinSession: SHARED_SESSION, subtitleProviders });
     cookie = "";
     cookie = cookieOf(await send("POST", "/api/auth/sign-up/email", { username: "marcel", password: "geheim123" }));
-    await send("POST", "/api/auth/jellyfin/link", { username: "anna", password: "jellypass" });
   }
 
   beforeAll(async () => {

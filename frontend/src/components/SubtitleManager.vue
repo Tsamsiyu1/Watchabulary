@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import { api, unitLabel, type ImportResult, type Media, type MediaUnit } from "../api/client";
-import { authConfig, currentUser } from "../auth";
+import { authConfig } from "../auth";
 import SubtitleSearch from "./SubtitleSearch.vue";
 
 /** Importierte Untertitel in den Server-Einstellungen: ändern oder löschen. */
@@ -14,7 +14,7 @@ const error = ref<string | null>(null);
 /** Folge, für die gerade andere Untertitel ausgesucht werden */
 const changing = ref<number | null>(null);
 
-const canSearch = computed(() => authConfig.value.jellyfin && Boolean(currentUser.value?.jellyfinLinked));
+const canSearch = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 const lines = (count: number) => `${count.toLocaleString("en-US")} subtitle ${count === 1 ? "line" : "lines"}`;
 const nameOf = (entry: Media, unit: MediaUnit) => (unit.number === null ? entry.title : `${entry.title}, ${unitLabel(unit)}`);
 
@@ -121,7 +121,7 @@ onMounted(async () => {
                 @close="changing = null"
               />
               <p v-else class="muted">
-                {{ unit.jellyfinItemId ? "Link your Jellyfin under Account to search for subtitles." : "The search needs an episode imported from Jellyfin." }}
+                {{ unit.jellyfinItemId ? "Sign in to Jellyfin under Connections to search for subtitles." : "The search needs an episode imported from Jellyfin." }}
               </p>
               <label class="file-drop">
                 <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" :disabled="busy" @change="onFile(entry, unit, $event)" />

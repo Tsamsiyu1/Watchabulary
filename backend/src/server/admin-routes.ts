@@ -22,6 +22,7 @@ const wordSchema = z.object({
   meanings: z.array(z.string().max(500)).max(100),
 });
 const removeWordsSchema = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), removed: z.boolean() });
+const jellyfinLoginSchema = z.object({ username: z.string().trim().min(1).max(200), password: z.string().max(1000) });
 const newUserSchema = z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().default(false) });
 
 /**
@@ -58,6 +59,20 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     app.put("/api/admin/settings", (request, reply) =>
       run(reply, async () => {
         await settings.update(request.body);
+        return settings.describe();
+      }),
+    );
+    /** Jellyfin-Konto für alle Nutzer an- und abmelden */
+    app.post("/api/admin/jellyfin/login", (request, reply) =>
+      run(reply, async () => {
+        const { username, password } = jellyfinLoginSchema.parse(request.body);
+        await settings.signInJellyfin(username, password);
+        return settings.describe();
+      }),
+    );
+    app.delete("/api/admin/jellyfin/login", (_request, reply) =>
+      run(reply, async () => {
+        await settings.signOutJellyfin();
         return settings.describe();
       }),
     );

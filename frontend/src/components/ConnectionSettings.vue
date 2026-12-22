@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
 import { api, type ServerSettings } from "../api/client";
+import { authConfig } from "../auth";
 import { connectionTabs, type ConnectionTab } from "../connections";
 
 /** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Tabs verteilt. */
@@ -11,15 +12,28 @@ const props = defineProps<{
   settings: ServerSettings;
   busy: boolean;
   save: (patch: Patch, success: string) => Promise<boolean>;
+  update: (action: () => Promise<ServerSettings>, success: string) => Promise<boolean>;
 }>();
 
 const jellyfinUrl = ref(props.settings.jellyfinUrl ?? "");
+const jellyfinLogin = reactive({ username: "", password: "" });
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
 const deeplApiKey = ref("");
 const deeplUsage = ref<{ used: number; limit: number } | null>(null);
 const openSubtitles = reactive({ apiKey: "", username: props.settings.openSubtitlesUsername ?? "", password: "" });
+const oidcFields = ({ settings } = props) => ({
+  issuer: settings.oidcIssuer ?? "",
+  clientId: settings.oidcClientId ?? "",
+  clientSecret: "",
+  name: settings.oidcName,
+  allowSignUp: settings.oidcAllowSignUp,
+  publicUrl: settings.publicUrl ?? window.location.origin,
+});
+const oidc = reactive(oidcFields());
+/** Diese Adresse muss beim Anbieter eingetragen sein. */
+const callbackUrl = computed(() => (URL.canParse(oidc.publicUrl) ? `${new URL(oidc.publicUrl).origin}/api/auth/callback/oidc` : ""));
 
 const isLocked = (key: string) => props.settings.locked.includes(key);
 
@@ -32,6 +46,7 @@ async function store(patch: Patch, success: string) {
   if ("tmdbLanguage" in patch) tmdbLanguage.value = settings.tmdbLanguage;
   if ("jimakuApiKey" in patch) jimakuApiKey.value = "";
   if ("deeplApiKey" in patch) deeplApiKey.value = "";
+  if (Object.keys(patch).some((key) => key.startsWith("oidc"))) Object.assign(oidc, oidcFields());
   if (Object.keys(patch).some((key) => key.startsWith("openSubtitles"))) {
     Object.assign(openSubtitles, { apiKey: "", username: settings.openSubtitlesUsername ?? "", password: "" });
   }
@@ -44,6 +59,14 @@ watch(
   },
   { immediate: true },
 );
+
+async function signInJellyfin() {
+  const { username, password } = jellyfinLogin;
+  const done = await props.update(() => api.signInJellyfin(username, password), "Signed in to Jellyfin.");
+  Object.assign(jellyfinLogin, { username: done ? "" : username, password: "" });
+}
+
+const signOutJellyfin = () => props.update(() => api.signOutJellyfin(), "Signed out of Jellyfin.");
 
 const saveTmdb = () =>
   store(
@@ -70,6 +93,27 @@ function saveOpenSubtitles() {
 
 const removeOpenSubtitles = () =>
   store({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null }, "OpenSubtitles removed.");
+
+const oidcLocked = computed(() => props.settings.locked.some((key) => key.startsWith("oidc")));
+
+function saveOidc() {
+  const patch: Patch = {
+    oidcIssuer: oidc.issuer,
+    oidcClientId: oidc.clientId,
+    ...(oidc.clientSecret.trim() ? { oidcClientSecret: oidc.clientSecret } : {}),
+    oidcName: oidc.name,
+    oidcAllowSignUp: oidc.allowSignUp,
+    publicUrl: oidc.publicUrl,
+  };
+  const open = Object.entries(patch).filter(([key]) => !isLocked(key));
+  return store(Object.fromEntries(open) as Patch, "Sign-in settings saved.");
+}
+
+const removeOidc = () =>
+  store(
+    { oidcIssuer: null, oidcClientId: null, oidcClientSecret: null, oidcName: null, oidcAllowSignUp: null, ...(isLocked("publicUrl") ? {} : { publicUrl: null }) },
+    "Sign-in provider removed.",
+  );
 </script>
 
 <template>
@@ -82,7 +126,7 @@ const removeOpenSubtitles = () =>
   <template v-if="tab === 'media'">
     <section class="card">
       <h2>Jellyfin</h2>
-      <p class="muted">Sign in with Jellyfin, import episodes and watch scenes. Leave empty to turn it off.</p>
+      <p class="muted">Import episodes, watch scenes and sign in with Jellyfin. Leave empty to turn it off.</p>
       <form class="stack" @submit.prevent="store({ jellyfinUrl }, 'Jellyfin settings saved.')">
         <label>
           Server URL
@@ -91,6 +135,33 @@ const removeOpenSubtitles = () =>
         <p v-if="isLocked('jellyfinUrl')" class="muted hint">Set by the environment variable JELLYFIN_URL.</p>
         <button v-else type="submit" :disabled="busy">Save</button>
       </form>
+
+      <template v-if="settings.jellyfinUrl">
+        <h3>Jellyfin account</h3>
+        <template v-if="settings.jellyfinAccount">
+          <p>
+            Signed in as <strong>{{ settings.jellyfinAccount }}</strong>. Everyone watches scenes through this account.
+          </p>
+          <button type="button" :disabled="busy" @click="signOutJellyfin">Sign out</button>
+        </template>
+        <template v-else>
+          <p class="muted">
+            Imports, images and scenes use this account for everyone. A separate Jellyfin user that only sees your anime
+            library is a good choice. The password is not saved.
+          </p>
+          <form class="stack" @submit.prevent="signInJellyfin">
+            <label>
+              Jellyfin username
+              <input v-model="jellyfinLogin.username" autocomplete="off" required />
+            </label>
+            <label>
+              Jellyfin password
+              <input v-model="jellyfinLogin.password" type="password" autocomplete="off" />
+            </label>
+            <button type="submit" :disabled="busy">Sign in</button>
+          </form>
+        </template>
+      </template>
     </section>
 
     <section class="card">
@@ -210,6 +281,62 @@ const removeOpenSubtitles = () =>
           >
             Remove
           </button>
+        </div>
+      </form>
+    </section>
+  </template>
+
+  <template v-else-if="tab === 'sign-in'">
+    <section class="card">
+      <h2>OpenID Connect</h2>
+      <p class="muted">
+        Sign in with your own provider, e.g. Authentik, Keycloak or Authelia.
+        {{ settings.oidcConfigured ? "A provider is set up." : "No provider set up." }}
+        <template v-if="authConfig.passwordLogin">Passwords keep working unless you set the environment variable PASSWORD_LOGIN=false.</template>
+        <template v-else>Password sign-in is turned off by the environment variable PASSWORD_LOGIN.</template>
+      </p>
+      <form class="stack" @submit.prevent="saveOidc">
+        <label>
+          Watchabulary URL
+          <input v-model="oidc.publicUrl" type="url" required :disabled="isLocked('publicUrl')" />
+        </label>
+        <p v-if="isLocked('publicUrl')" class="muted hint">Set by the environment variable BASE_URL.</p>
+        <p class="muted hint">The address you use to open Watchabulary. Enter this redirect URI in your provider: <code>{{ callbackUrl }}</code></p>
+        <label>
+          Issuer or configuration URL
+          <input v-model="oidc.issuer" type="url" placeholder="https://auth.example.org/application/o/watchabulary/" required :disabled="isLocked('oidcIssuer')" />
+        </label>
+        <label>
+          Client ID
+          <input v-model="oidc.clientId" autocomplete="off" required :disabled="isLocked('oidcClientId')" />
+        </label>
+        <label>
+          Client secret
+          <input
+            v-model="oidc.clientSecret"
+            type="password"
+            autocomplete="new-password"
+            :required="!settings.oidcClientSecretSet"
+            :placeholder="settings.oidcClientSecretSet ? 'Leave empty to keep the current secret' : ''"
+            :disabled="isLocked('oidcClientSecret')"
+          />
+        </label>
+        <label>
+          Name on the sign-in button
+          <input v-model="oidc.name" placeholder="Authentik" maxlength="50" :disabled="isLocked('oidcName')" />
+        </label>
+        <label class="check">
+          <input v-model="oidc.allowSignUp" type="checkbox" :disabled="isLocked('oidcAllowSignUp')" />
+          Create an account at first sign-in
+        </label>
+        <p class="muted hint">
+          This also applies when registration is closed. An existing account with the same username is always linked
+          automatically, including admins. Users should not be able to change their username in the provider themselves.
+        </p>
+        <p v-if="oidcLocked" class="muted hint">Disabled fields are set by environment variables (OIDC_…).</p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy">Save</button>
+          <button v-if="settings.oidcConfigured && !oidcLocked" type="button" :disabled="busy" @click="removeOidc">Remove</button>
         </div>
       </form>
     </section>

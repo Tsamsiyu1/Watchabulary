@@ -193,7 +193,7 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
         if (!data.fatal) return;
         fail(
           data.response?.code === 403
-            ? "No access to Jellyfin. Is your account still linked?"
+            ? "No access to Jellyfin. An admin may have to sign in to it again."
             : "The video could not be loaded.",
         );
       });

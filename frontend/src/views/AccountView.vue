@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
 import { newCardsPerDay, saveNewCardsPerDay } from "../settings";
 
-import { authConfig, currentUser, linkJellyfin, savePassword as save, unlinkJellyfin, type User } from "../auth";
+import {
+  authConfig,
+  currentUser,
+  oidcError,
+  oidcOtherAddress,
+  savePassword as save,
+  startOidc,
+  unlinkOidc,
+  type User,
+} from "../auth";
 
 const message = ref<string | null>(null);
-const error = ref<string | null>(null);
+const error = ref<string | null>(oidcError(useRoute().query.error));
 
 const currentPassword = ref("");
 const newPassword = ref("");
-const jfUsername = ref("");
-const jfPassword = ref("");
 
 async function run(action: () => Promise<User | null>, success: string) {
   message.value = null;
@@ -28,7 +36,7 @@ async function savePassword() {
   const hadPassword = currentUser.value?.hasPassword;
   await run(
     () => save(hadPassword ? currentPassword.value : undefined, newPassword.value),
-    hadPassword ? "Password changed." : "Password set. You can now sign in without Jellyfin, too.",
+    hadPassword ? "Password changed." : "Password set. You can now sign in with it, too.",
   );
   currentPassword.value = "";
   newPassword.value = "";
@@ -48,13 +56,14 @@ async function saveTrainer() {
   }
 }
 
-async function link() {
-  await run(() => linkJellyfin(jfUsername.value, jfPassword.value), "Jellyfin account linked.");
-  jfPassword.value = "";
-}
-
-async function unlink() {
-  await run(() => unlinkJellyfin(), "Jellyfin account unlinked.");
+async function linkOidc() {
+  message.value = null;
+  error.value = null;
+  try {
+    await startOidc("link", "/account", "/account");
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
 }
 </script>
 
@@ -71,10 +80,10 @@ async function unlink() {
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
 
-    <section class="card">
+    <section v-if="authConfig.passwordLogin" class="card">
       <h2>{{ currentUser.hasPassword ? "Change password" : "Set password" }}</h2>
       <p v-if="!currentUser.hasPassword" class="muted">
-        Your account only uses Jellyfin so far. With your own password you can also sign in without Jellyfin.
+        Your account has no password of its own yet. With one you can also sign in directly.
       </p>
       <form class="stack" @submit.prevent="savePassword">
         <label v-if="currentUser.hasPassword">
@@ -101,28 +110,18 @@ async function unlink() {
       </form>
     </section>
 
-    <section v-if="authConfig.jellyfin" class="card">
-      <h2>Jellyfin</h2>
-      <template v-if="currentUser.jellyfinLinked">
-        <p>Your account is linked to <strong>{{ authConfig.jellyfin.url }}</strong>. You can also sign in with Jellyfin.</p>
-        <button type="button" @click="unlink">Unlink</button>
+    <section v-if="authConfig.oidc" class="card">
+      <h2>{{ authConfig.oidc.name }}</h2>
+      <template v-if="currentUser.oidcLinked">
+        <p>Your account is linked. You can sign in with {{ authConfig.oidc.name }}.</p>
+        <button v-if="authConfig.passwordLogin" type="button" @click="run(unlinkOidc, `${authConfig.oidc.name} unlinked.`)">Unlink</button>
       </template>
+      <p v-else-if="oidcOtherAddress()" class="muted">
+        To link your account, open Watchabulary at <a :href="`${authConfig.oidc.url}/account`">{{ authConfig.oidc.url }}</a>.
+      </p>
       <template v-else>
-        <p class="muted">
-          Optional: link your account to {{ authConfig.jellyfin.url }} to sign in with Jellyfin and watch the
-          scene for every word.
-        </p>
-        <form class="stack" @submit.prevent="link">
-          <label>
-            Jellyfin username
-            <input v-model="jfUsername" autocomplete="off" required />
-          </label>
-          <label>
-            Jellyfin password
-            <input v-model="jfPassword" type="password" autocomplete="off" />
-          </label>
-          <button type="submit">Link</button>
-        </form>
+        <p class="muted">Link your account to sign in with {{ authConfig.oidc.name }} and keep your learning progress.</p>
+        <button type="button" @click="linkOidc">Link</button>
       </template>
     </section>
   </div>

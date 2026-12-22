@@ -20,13 +20,18 @@ export const placeholderEmail = (username: string) => `${username.toLowerCase()}
  * Better-Auth-Plugin für Watchabulary:
  * - GET  /app-config        was die Login-Seite anbieten soll
  * - POST /sign-in/jellyfin  Anmeldung mit Jellyfin-Zugangsdaten
- * - POST /jellyfin/link     angemeldetes Konto mit Jellyfin verknüpfen
  * - POST /set-password      Passwort für ein Nur-Jellyfin-Konto festlegen
- * - POST /jellyfin/unlink    Verknüpfung lösen (nur wenn ein Passwort existiert)
+ *
+ * Szenen, Bilder und Importe laufen nicht über diese Konten, sondern über das gemeinsame (server/settings.ts).
  */
 export function watchabulary(options: {
   jellyfin: () => JellyfinClient | null;
+  jellyfinConnected: () => boolean;
   allowRegistration: () => boolean;
+  /** Anmeldung mit Passwort oder Jellyfin erlaubt? */
+  passwordLogin: boolean;
+  /** Name und Adresse für die OIDC-Anmeldung, null ohne Anbieter */
+  oidc: { name: string; url: string | null } | null;
   /** Fehlt noch das Admin-Konto? */
   setupRequired: () => Promise<boolean>;
 }): BetterAuthPlugin {
@@ -53,7 +58,9 @@ export function watchabulary(options: {
         return ctx.json({
           setupRequired: await setupRequired(),
           registration: allowRegistration(),
-          jellyfin: jellyfin ? { url: jellyfin.url } : null,
+          jellyfin: jellyfin ? { url: jellyfin.url, connected: options.jellyfinConnected() } : null,
+          oidc: options.oidc,
+          passwordLogin: options.passwordLogin,
         });
       }),
 
@@ -66,11 +73,12 @@ export function watchabulary(options: {
           const key = { providerId: JELLYFIN_PROVIDER, accountId: result.userId };
 
           let account = await adapter.findAccountByKey(key);
-          if (account) {
-            await adapter.updateAccount(account.id, { accessToken: result.accessToken });
-          } else {
+          if (!account) {
             // Erste Anmeldung: Konto ohne eigenes Passwort anlegen
-            const username = await uniqueUsername(ctx, `jf-${result.userName}`);
+            const username = await uniqueUsername(
+              async (name) => (await ctx.context.adapter.findOne({ model: "user", where: [{ field: "username", value: name }] })) !== null,
+              `jf-${result.userName}`,
+            );
             const user = await adapter.createUser(
               {
                 name: result.userName,
@@ -80,7 +88,7 @@ export function watchabulary(options: {
               },
               { method: "jellyfin" },
             );
-            account = await adapter.linkAccount({ ...key, userId: user.id, accessToken: result.accessToken });
+            account = await adapter.linkAccount({ ...key, userId: user.id });
           }
 
           const user = await adapter.findUserById(account.userId);
@@ -88,50 +96,6 @@ export function watchabulary(options: {
           const session = await adapter.createSession(user.id);
           await setSessionCookie(ctx, { session, user });
           return ctx.json({ token: session.token, user });
-        },
-      ),
-
-      linkJellyfin: createAuthEndpoint(
-        "/jellyfin/link",
-        { method: "POST", body: credentialsBody, use: [sessionMiddleware] },
-        async (ctx) => {
-          const result = await authenticate(ctx.body.username, ctx.body.password);
-          const adapter = ctx.context.internalAdapter;
-          const userId = ctx.context.session.user.id;
-          const key = { providerId: JELLYFIN_PROVIDER, accountId: result.userId };
-
-          const existing = await adapter.findAccountByKey(key);
-          if (existing && String(existing.userId) !== String(userId)) {
-            throw new APIError("CONFLICT", {
-              message: "This Jellyfin account is already linked to another account",
-            });
-          }
-          const own = (await adapter.findAccounts(userId)).find((a) => a.providerId === JELLYFIN_PROVIDER);
-          if (own && own.accountId !== result.userId) {
-            throw new APIError("CONFLICT", { message: "Unlink the existing Jellyfin account first" });
-          }
-
-          if (existing) await adapter.updateAccount(existing.id, { accessToken: result.accessToken });
-          else await adapter.linkAccount({ ...key, userId, accessToken: result.accessToken });
-          return ctx.json({ linked: true });
-        },
-      ),
-
-      unlinkJellyfin: createAuthEndpoint(
-        "/jellyfin/unlink",
-        { method: "POST", use: [sessionMiddleware] },
-        async (ctx) => {
-          const adapter = ctx.context.internalAdapter;
-          const own = await adapter.findAccounts(ctx.context.session.user.id);
-          const jellyfinAccount = own.find((a) => a.providerId === JELLYFIN_PROVIDER);
-          if (!jellyfinAccount) throw new APIError("BAD_REQUEST", { message: "No Jellyfin account linked" });
-          if (own.length === 1) {
-            throw new APIError("BAD_REQUEST", {
-              message: "Set a password first, otherwise you will not be able to sign in anymore",
-            });
-          }
-          await adapter.deleteAccount(jellyfinAccount.id);
-          return ctx.json({ linked: false });
         },
       ),
 
@@ -165,14 +129,12 @@ export function watchabulary(options: {
   } satisfies BetterAuthPlugin;
 }
 
-async function uniqueUsername(
-  ctx: { context: { adapter: { findOne: (args: { model: string; where: { field: string; value: string }[] }) => Promise<unknown> } } },
-  wanted: string,
-): Promise<string> {
-  const base = wanted.toLowerCase().replace(/[^a-z0-9_.]/g, "_").slice(0, 28);
+/** Gültiger, noch freier Benutzername, möglichst nah am gewünschten. */
+export async function uniqueUsername(isTaken: (name: string) => Promise<boolean>, wanted: string): Promise<string> {
+  const cleaned = wanted.toLowerCase().replace(/[^a-z0-9_.]/g, "_").slice(0, 28);
+  const base = cleaned.length >= 3 && /[a-z0-9]/.test(cleaned) ? cleaned : "user";
   for (let i = 0; ; i++) {
     const candidate = i === 0 ? base : `${base}_${i}`;
-    const taken = await ctx.context.adapter.findOne({ model: "user", where: [{ field: "username", value: candidate }] });
-    if (!taken) return candidate;
+    if (!(await isTaken(candidate))) return candidate;
   }
 }

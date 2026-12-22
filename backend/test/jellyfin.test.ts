@@ -6,14 +6,15 @@ import { createTestDb } from "./helpers/db.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
-import { createJellyfinClient } from "../src/jellyfin/client.js";
-import { createFakeJellyfin, EPISODE_ID, REMOTE_SUBTITLE, REMOTE_SUBTITLE_ENGLISH, SERIES_ID } from "./helpers/fake-jellyfin.js";
+import { createJellyfinClient, type JellyfinSession } from "../src/jellyfin/client.js";
+import { createFakeJellyfin, EPISODE_ID, REMOTE_SUBTITLE, REMOTE_SUBTITLE_ENGLISH, SERIES_ID, SHARED_SESSION } from "./helpers/fake-jellyfin.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
 let app: FastifyInstance;
 let fake: ReturnType<typeof createFakeJellyfin>;
 let cookie: string;
+let shared: JellyfinSession | null;
 
 const get = (url: string) => app.inject({ url, headers: { cookie } });
 const post = (url: string, payload: object) =>
@@ -27,7 +28,17 @@ afterAll(() => tokenizer.close());
 beforeEach(async () => {
   db = await createTestDb();
   fake = createFakeJellyfin();
-  app = await buildApp({ db, tokenizer, dictionary: null, auth: testAuth({ db, jellyfin: fake.client }), jellyfin: fake.client });
+  shared = null;
+  app = await buildApp({
+    db,
+    tokenizer,
+    dictionary: null,
+    auth: testAuth({ db, jellyfin: fake.client }),
+    jellyfin: fake.client,
+    get jellyfinSession() {
+      return shared;
+    },
+  });
   cookie = cookieOf(
     await app.inject({
       method: "POST",
@@ -38,17 +49,17 @@ beforeEach(async () => {
   );
 });
 
-const link = () => post("/api/auth/jellyfin/link", { username: "anna", password: "jellypass" });
+const link = () => (shared = SHARED_SESSION);
 
 describe("Jellyfin-Bibliothek", () => {
-  it("verlangt eine Jellyfin-Verknüpfung", async () => {
+  it("verlangt das gemeinsame Jellyfin-Konto", async () => {
     expect((await get("/api/jellyfin/library")).statusCode).toBe(403);
-    await link();
+    link();
     expect((await get("/api/jellyfin/library?search=Conan")).json()).toMatchObject([{ id: SERIES_ID, type: "Series" }]);
   });
 
   it("importiert Untertitel einer Folge und verknüpft das Video", async () => {
-    await link();
+    link();
     const episodes = (await get(`/api/jellyfin/series/${SERIES_ID}/episodes`)).json();
     expect(episodes).toMatchObject([{ id: EPISODE_ID, season: 1, episode: 3, mediaUnitId: null }]);
 
@@ -72,7 +83,7 @@ describe("Jellyfin-Bibliothek", () => {
   });
 
   it("lehnt Bild-Untertitel und unbekannte Folgen ab", async () => {
-    await link();
+    link();
     expect((await post("/api/jellyfin/import", { itemId: EPISODE_ID, subtitleIndex: 4 })).statusCode).toBe(400);
     expect((await post("/api/jellyfin/import", { itemId: "d".repeat(32) })).statusCode).toBe(404);
     expect((await post("/api/jellyfin/import", { itemId: "../etc" })).statusCode).toBe(400);
@@ -81,7 +92,7 @@ describe("Jellyfin-Bibliothek", () => {
 
 describe("Untertitelsuche", () => {
   it("findet Untertitel im Netz und importiert den gewählten", async () => {
-    await link();
+    link();
     const found = (await get(`/api/jellyfin/items/${EPISODE_ID}/subtitle-search`)).json();
     expect(found).toMatchObject({ results: [{ id: REMOTE_SUBTITLE, provider: "Open Subtitles" }], providers: null, configured: true });
 
@@ -95,7 +106,7 @@ describe("Untertitelsuche", () => {
   });
 
   it("lehnt Untertitel ohne Japanisch und ungültige IDs ab", async () => {
-    await link();
+    link();
     const wrong = await post("/api/jellyfin/import", { itemId: EPISODE_ID, remoteSubtitleId: REMOTE_SUBTITLE_ENGLISH });
     expect(wrong.statusCode).toBe(422);
     for (const remoteSubtitleId of ["", "..", "../System/Info", null]) {
@@ -175,7 +186,7 @@ describe("Untertitelsuche", () => {
 
 describe("Video-Proxy", () => {
   it("reicht HLS durch und hält das Token auf dem Server", async () => {
-    await link();
+    link();
     const master = await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8?mediaSourceId=${EPISODE_ID}&audioStreamIndex=1&api_key=boese`);
     expect(master.statusCode).toBe(200);
     expect(master.body).toContain("main.m3u8");
@@ -195,7 +206,7 @@ describe("Video-Proxy", () => {
   });
 
   it("beendet die Umwandlung in Jellyfin nach der Wiedergabe", async () => {
-    await link();
+    link();
     const id = "0123456789abcdef0123456789abcdef";
     await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8?playSessionId=${id}`);
     const started = new URLSearchParams(fake.rawCalls.at(-1)!.path.split("?")[1]);
@@ -213,6 +224,30 @@ describe("Video-Proxy", () => {
     expect((await stop("x")).statusCode).toBe(400);
     await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8?playSessionId=x`);
     expect(fake.rawCalls.at(-1)!.path).not.toContain("PlaySessionId=x");
+  });
+
+  it("zeigt Nutzern ohne Admin-Rechte nur importierte Videos", async () => {
+    link();
+    const admin = cookie;
+    const user = cookieOf(
+      await app.inject({
+        method: "POST",
+        url: "/api/auth/sign-up/email",
+        headers: { origin: ORIGIN },
+        payload: { username: "berta", password: "geheim123" },
+      }),
+    );
+    const paths = [`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8`, `/api/jellyfin/items/${EPISODE_ID}/sources`];
+    cookie = user;
+    for (const path of paths) expect((await get(path)).statusCode).toBe(404);
+    expect(fake.rawCalls).toEqual([]);
+    expect((await get("/api/jellyfin/library")).statusCode).toBe(403);
+    expect((await get(`/api/jellyfin/series/${SERIES_ID}/episodes`)).statusCode).toBe(403);
+
+    cookie = admin;
+    await post("/api/jellyfin/import", { itemId: EPISODE_ID });
+    cookie = user;
+    for (const path of paths) expect((await get(path)).statusCode).toBe(200);
   });
 
   it("braucht eine Anmeldung", async () => {

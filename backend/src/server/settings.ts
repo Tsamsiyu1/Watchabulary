@@ -2,9 +2,10 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { createTmdbClient, TmdbError, type TmdbClient } from "../artwork/tmdb.js";
+import { checkOidcIssuer, normalizeIssuer, type OidcSettings } from "../auth/oidc.js";
 import type { Db } from "../db/index.js";
 import { serverSettings } from "../db/schema.js";
-import { createJellyfinClient, type JellyfinClient } from "../jellyfin/client.js";
+import { createJellyfinClient, JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 import { createJimakuClient } from "../subtitle-providers/jimaku.js";
 import { createOpenSubtitlesClient } from "../subtitle-providers/opensubtitles.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
@@ -24,6 +25,16 @@ export interface ServerSettingsValues {
   openSubtitlesPassword: string | null;
   /** DeepL: übersetzt Sätze und Wörter auf den Lernkarten */
   deeplApiKey: string | null;
+  /** OpenID Connect, z. B. Authentik */
+  oidcIssuer: string | null;
+  oidcClientId: string | null;
+  oidcClientSecret: string | null;
+  /** Beschriftung auf der Anmeldeseite */
+  oidcName: string;
+  /** Legt die erste Anmeldung über OIDC ein Konto an, auch bei geschlossener Registrierung? */
+  oidcAllowSignUp: boolean;
+  /** Adresse, unter der Nutzer die App aufrufen, für die Rückkehr vom OIDC-Anbieter */
+  publicUrl: string | null;
 }
 
 const KEYS = [
@@ -36,6 +47,12 @@ const KEYS = [
   "openSubtitlesUsername",
   "openSubtitlesPassword",
   "deeplApiKey",
+  "oidcIssuer",
+  "oidcClientId",
+  "oidcClientSecret",
+  "oidcName",
+  "oidcAllowSignUp",
+  "publicUrl",
 ] as const;
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
@@ -47,7 +64,27 @@ const DEFAULTS: ServerSettingsValues = {
   openSubtitlesUsername: null,
   openSubtitlesPassword: null,
   deeplApiKey: null,
+  oidcIssuer: null,
+  oidcClientId: null,
+  oidcClientSecret: null,
+  oidcName: "Single sign-on",
+  oidcAllowSignUp: true,
+  publicUrl: null,
 };
+
+/** Eigener Eintrag, weil ihn nicht die Einstellungen setzen, sondern eine Anmeldung bei Jellyfin */
+const JELLYFIN_LOGIN = "jellyfinLogin";
+/** Eigenes Gerät, damit sich jemand mit demselben Konto anmelden kann, ohne diesen Zugang zu beenden */
+const JELLYFIN_DEVICE = "watchabulary-shared";
+
+/** Jellyfin-Konto, über das alle Nutzer Szenen, Bilder und Untertitel bekommen */
+interface JellyfinLogin {
+  /** Server, für den das Token gilt */
+  url: string;
+  userId: string;
+  userName: string;
+  accessToken: string;
+}
 
 const emptyToNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
 
@@ -67,6 +104,16 @@ const patchSchema = z.strictObject({
   openSubtitlesUsername: z.preprocess(emptyToNull, z.string().trim().max(200).nullable()).optional(),
   openSubtitlesPassword: z.preprocess(emptyToNull, z.string().max(1000).nullable()).optional(),
   deeplApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
+  oidcIssuer: z
+    .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Issuer URL must start with http:// or https://" }).nullable())
+    .optional(),
+  oidcClientId: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
+  oidcClientSecret: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
+  oidcName: z.preprocess(emptyToNull, z.string().trim().max(50, "Button label: at most 50 characters").nullable()).optional(),
+  oidcAllowSignUp: z.boolean().nullable().optional(),
+  publicUrl: z
+    .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Watchabulary URL must start with http:// or https://" }).nullable())
+    .optional(),
 });
 
 /** Eingabefehler, die der Admin sehen soll. */
@@ -91,9 +138,11 @@ export async function createServerSettings(
 
   let values: ServerSettingsValues;
   let jellyfin: JellyfinClient | null;
+  let jellyfinLogin: JellyfinLogin | null;
   let tmdb: TmdbClient | null;
   let subtitleProviders: SubtitleProvider[];
   let deepl: DeeplClient | null;
+  let oidc: OidcSettings | null;
 
   const tmdbClient = (key: string, language: string) => createTmdbClient(key, { language, fetch: doFetch });
 
@@ -121,14 +170,47 @@ export async function createServerSettings(
   }
 
   async function load() {
-    const rows = await db.select().from(serverSettings).where(inArray(serverSettings.key, [...KEYS])).all();
-    values = { ...DEFAULTS, ...Object.fromEntries(rows.map((row) => [row.key, row.value])), ...env };
+    const rows = await db.select().from(serverSettings).where(inArray(serverSettings.key, [...KEYS, JELLYFIN_LOGIN])).all();
+    values = { ...DEFAULTS, ...Object.fromEntries(rows.filter((row) => row.key !== JELLYFIN_LOGIN).map((row) => [row.key, row.value])), ...env };
     jellyfin = values.jellyfinUrl ? createJellyfinClient(values.jellyfinUrl, { fetch: doFetch }) : null;
+    const login = rows.find((row) => row.key === JELLYFIN_LOGIN)?.value as JellyfinLogin | undefined;
+    // Das Token darf an keinen anderen Server gehen, auch wenn JELLYFIN_URL geändert wurde
+    jellyfinLogin = login && login.url === jellyfin?.url ? login : null;
     tmdb = values.tmdbApiKey ? tmdbClient(values.tmdbApiKey, values.tmdbLanguage) : null;
     subtitleProviders = [jimakuClient(values), openSubtitlesClient(values)].filter((provider) => provider !== null);
     deepl = values.deeplApiKey ? deeplClient(values.deeplApiKey) : null;
+    const { oidcIssuer, oidcClientId, oidcClientSecret } = values;
+    oidc =
+      oidcIssuer && oidcClientId && oidcClientSecret
+        ? {
+            issuer: normalizeIssuer(oidcIssuer),
+            clientId: oidcClientId,
+            clientSecret: oidcClientSecret,
+            name: values.oidcName,
+            allowSignUp: values.oidcAllowSignUp,
+            publicUrl: values.publicUrl,
+          }
+        : null;
   }
   await load();
+
+  /** Token in Jellyfin ungültig machen. Klappt das nicht, wird es trotzdem vergessen. */
+  async function revoke(client: JellyfinClient | null, session: JellyfinSession | null) {
+    if (client && session) {
+      await client.fetchRaw(session, "/Sessions/Logout", { method: "POST", signal: AbortSignal.timeout(5_000) }).catch(() => {});
+    }
+  }
+
+  const sessionOf = (login: JellyfinLogin | null): JellyfinSession | null =>
+    login && { userId: login.userId, accessToken: login.accessToken, deviceId: JELLYFIN_DEVICE };
+
+  async function storeJellyfinLogin(login: JellyfinLogin | null) {
+    await db.transaction(async (tx) => {
+      await tx.delete(serverSettings).where(eq(serverSettings.key, JELLYFIN_LOGIN)).run();
+      if (login) await tx.insert(serverSettings).values({ key: JELLYFIN_LOGIN, value: login }).run();
+    });
+    await load();
+  }
 
   async function checkJellyfin(url: string) {
     let info: { Id?: string } | null = null;
@@ -148,6 +230,10 @@ export async function createServerSettings(
     get jellyfin() {
       return jellyfin;
     },
+    /** Zugang des gemeinsamen Jellyfin-Kontos, null solange kein Admin angemeldet hat */
+    get jellyfinSession() {
+      return sessionOf(jellyfinLogin);
+    },
     get tmdb() {
       return tmdb;
     },
@@ -157,19 +243,48 @@ export async function createServerSettings(
     get deepl() {
       return deepl;
     },
+    get oidc() {
+      return oidc;
+    },
 
     /** Für die Einstellungsseite. Schlüssel und Passwort verlassen den Server nicht. */
     describe() {
-      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, ...rest } = values;
+      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, oidcClientSecret, ...rest } = values;
       return {
         ...rest,
+        jellyfinAccount: jellyfinLogin?.userName ?? null,
         tmdbConfigured: tmdbApiKey !== null,
         jimakuConfigured: jimakuApiKey !== null,
         openSubtitlesConfigured: openSubtitlesApiKey !== null,
         openSubtitlesPasswordSet: openSubtitlesPassword !== null,
         deeplConfigured: deeplApiKey !== null,
+        oidcClientSecretSet: oidcClientSecret !== null,
+        oidcConfigured: oidc !== null,
         locked: KEYS.filter((key) => key in env),
       };
+    },
+
+    /** Meldet das gemeinsame Jellyfin-Konto an. Gespeichert wird nur das Token, nicht das Passwort. */
+    async signInJellyfin(username: string, password: string) {
+      const client = jellyfin;
+      if (!client) throw new SettingsError("Save the Jellyfin server URL first");
+      let result;
+      try {
+        result = await client.authenticate(username, password, JELLYFIN_DEVICE);
+      } catch (error) {
+        throw error instanceof JellyfinError ? new SettingsError(error.message) : error;
+      }
+      if (!result) throw new SettingsError("Wrong Jellyfin username or password");
+      const previous = jellyfinLogin;
+      await storeJellyfinLogin({ url: client.url, ...result });
+      // Beim selben Konto hat Jellyfin die alte Anmeldung schon ersetzt
+      if (previous && previous.userId !== result.userId) await revoke(client, sessionOf(previous));
+    },
+
+    async signOutJellyfin() {
+      const [client, previous] = [jellyfin, jellyfinLogin];
+      await storeJellyfinLogin(null);
+      await revoke(client, sessionOf(previous));
     },
 
     /** Prüft und speichert die übergebenen Einstellungen, alle oder keine. */
@@ -178,6 +293,8 @@ export async function createServerSettings(
       if (!parsed.success) throw new SettingsError(parsed.error.issues[0]?.message ?? "Invalid settings");
       const patch = parsed.data;
       if (patch.jellyfinUrl) patch.jellyfinUrl = patch.jellyfinUrl.trim().replace(/\/+$/, "");
+      if (patch.oidcIssuer) patch.oidcIssuer = normalizeIssuer(patch.oidcIssuer);
+      if (patch.publicUrl) patch.publicUrl = new URL(patch.publicUrl).origin;
 
       const entries = KEYS.filter((key) => patch[key] !== undefined).map((key) => ({ key, value: patch[key] as unknown }));
       const locked = entries.find(({ key }) => key in env);
@@ -210,7 +327,20 @@ export async function createServerSettings(
         await verify(openSubtitlesClient(next));
       }
 
+      if (entries.some(({ key, value }) => key.startsWith("oidc") && value !== null)) {
+        const next = { ...values, ...patch };
+        if (!next.oidcIssuer || !next.oidcClientId || !next.oidcClientSecret) {
+          throw new SettingsError("Enter the issuer URL, client ID and client secret");
+        }
+        const problem = await checkOidcIssuer(normalizeIssuer(next.oidcIssuer), doFetch);
+        if (problem) throw new SettingsError(problem);
+      }
+
+      const [oldJellyfin, oldLogin] = [jellyfin, jellyfinLogin];
+      const newServer = patch.jellyfinUrl !== undefined && patch.jellyfinUrl !== values.jellyfinUrl;
       await db.transaction(async (tx) => {
+        // Die Anmeldung gilt nur für den bisherigen Server
+        if (newServer) await tx.delete(serverSettings).where(eq(serverSettings.key, JELLYFIN_LOGIN)).run();
         for (const { key, value } of entries) {
           // null = zurück auf den Standard
           await tx.delete(serverSettings).where(eq(serverSettings.key, key)).run();
@@ -218,6 +348,7 @@ export async function createServerSettings(
         }
       });
       await load();
+      if (newServer) await revoke(oldJellyfin, sessionOf(oldLogin));
     },
   };
 }

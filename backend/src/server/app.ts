@@ -15,7 +15,7 @@ import { deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/med
 import { fromNodeHeaders } from "better-auth/node";
 
 import { CLIENT_IP_HEADER, type Auth } from "../auth/auth.js";
-import type { JellyfinClient } from "../jellyfin/client.js";
+import type { JellyfinClient, JellyfinSession } from "../jellyfin/client.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { SubtitleProvider } from "../subtitle-providers/provider.js";
@@ -51,6 +51,8 @@ export interface AppDependencies {
   auth: Auth;
   /** Optionaler Jellyfin-Server (Import, Szenen) */
   jellyfin?: JellyfinClient | null;
+  /** Das Jellyfin-Konto, das der Admin für alle angemeldet hat */
+  jellyfinSession?: JellyfinSession | null;
   /** Optional: TMDB für Poster von Medien ohne Jellyfin */
   tmdb?: TmdbClient | null;
   /** Optional: Untertitelsuche im Netz (Jimaku, OpenSubtitles) */
@@ -495,6 +497,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     requireAdmin,
     get jellyfin() {
       return deps.jellyfin ?? null;
+    },
+    get jellyfinSession() {
+      return deps.jellyfinSession ?? null;
     },
     get subtitleProviders() {
       return deps.subtitleProviders ?? [];

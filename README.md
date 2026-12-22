@@ -172,7 +172,7 @@ Für einen schon vorhandenen Postgres-Server reicht `compose.yaml` mit `DATABASE
 
 Ohne `--build` nimmt Docker das fertige Image `ghcr.io/tsamsiyu1/watchabulary` (für x86-64), das GitHub bei jedem Push auf `main` baut (`.github/workflows/image.yml`). Aktualisieren: `docker compose pull`, dann `docker compose up -d`.
 
-In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES` und `TRUSTED_ORIGINS`, alles andere stellt der Admin in der App ein.
+In Portainer: neuer Stack aus dem Git-Repository, Compose-Pfad `compose.yaml`, zusätzlicher Pfad `compose.postgres.yaml`, `POSTGRES_PASSWORD` als Umgebungsvariable. Dort wirken auch `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES`, `TRUSTED_ORIGINS` und `PASSWORD_LOGIN`, alles andere stellt der Admin in der App ein.
 
 Daten aus dem Ordner `data` der Entwicklungsumgebung mitnehmen (App vorher beenden, vor dem ersten Start des Containers):
 
@@ -210,27 +210,41 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
 
-Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Dann kann man
+Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ meldet ein Admin dafür ein Jellyfin-Konto an. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Gespeichert wird nur das Token, nicht das Passwort. Am besten eignet sich ein eigener Jellyfin-Benutzer, der nur die Anime-Bibliothek sieht. Nutzer ohne Admin-Rechte können nur importierte Folgen abspielen.
 
-- sich direkt mit dem Jellyfin-Konto anmelden (beim ersten Mal wird ein Konto angelegt), oder
-- ein bestehendes Konto unter „Account“ mit Jellyfin verknüpfen.
+Jellyfin muss nur für den Watchabulary-Server erreichbar sein, nicht für den Browser. Wer ein Jellyfin-Konto hat, kann sich damit auch bei Watchabulary anmelden (beim ersten Mal wird ein Konto angelegt).
 
 Ohne `JELLYFIN_URL` gibt es nur eigene Konten. Wer bisher ohne Konto gearbeitet hat: Das erste registrierte Konto übernimmt den bisherigen Lernstand.
 
+#### Anmeldung über einen eigenen OIDC-Anbieter (Authentik, Keycloak, Authelia …)
+
+Einzurichten unter „Server settings“ → „Connections“ → „Sign-in“, zusätzlich zur Anmeldung mit Passwort. In Authentik:
+
+1. Eine Anwendung mit einem OAuth2/OpenID-Provider anlegen, Client-Typ „Confidential“.
+2. Als Redirect-URI (Strict) die Adresse eintragen, die Watchabulary auf der Seite anzeigt, z. B. `https://watchabulary.example.org/api/auth/callback/oidc`.
+3. Einen Signing Key auswählen. Ohne ihn lehnt Watchabulary den Anbieter ab.
+4. Client-ID, Client-Secret und die „OpenID Configuration URL“ (oder den Issuer) in Watchabulary eintragen.
+
+Der Watchabulary-Server muss den Anbieter selbst erreichen, auch aus dem Container heraus. Die Anmeldung geht nur über die eingetragene Watchabulary-Adresse. Client-ID und -Secret gehen im Formular an den Token-Endpunkt (`client_secret_post`), das muss z. B. Authelia ausdrücklich erlauben.
+
+Bei der ersten Anmeldung entsteht ein Konto, auch bei geschlossener Registrierung (abschaltbar). Gibt es schon ein Konto mit demselben Benutzernamen (`preferred_username`), wird es verknüpft und behält Lernstand und Admin-Rechte. Deshalb sollten Nutzer ihren Benutzernamen beim Anbieter nicht selbst ändern können. Die E-Mail spielt keine Rolle. Bei abweichendem Namen verknüpft man das Konto unter „Account“. Nach der ersten Anmeldung zählt die Kennung des Anbieters, nicht mehr der Name.
+
+`PASSWORD_LOGIN=false` schaltet die Anmeldung mit Passwort und mit Jellyfin sowie die Registrierung ab. Das gilt erst, wenn ein OIDC-Anbieter eingerichtet ist. Fällt der Anbieter aus, die Variable entfernen und neu starten.
+
 #### Folgen aus Jellyfin und Szenen zu jeder Vokabel
 
-Importiert wird unter „Server settings“ → „Import“ (nur Admins). Mit verknüpftem Jellyfin-Konto gibt es dort „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+Importiert wird unter „Server settings“ → „Import“ (nur Admins). Ist Jellyfin angemeldet, gibt es dort „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
 
 Separate Untertiteldateien (z. B. `Folge.ja.srt` neben dem Video) funktionieren genauso, sobald Jellyfin sie der Folge zuordnet. Spuren ohne Sprachangabe werden importiert, wenn sie Japanisch enthalten.
 
 Hat eine Folge oder ein Film keine japanischen Text-Untertitel, erscheint nach dem Importversuch „Search subtitles“. Dort wählt man die Quelle, gesucht wird nur in dieser:
 
-- **Jellyfin**: alle Spuren, die Jellyfin zur Folge kennt, und die Suche über Jellyfins Untertitel-Plugins. Dafür braucht das verknüpfte Jellyfin-Konto das Recht zur Untertitelverwaltung.
+- **Jellyfin**: alle Spuren, die Jellyfin zur Folge kennt, und die Suche über Jellyfins Untertitel-Plugins. Dafür braucht das angemeldete Jellyfin-Konto das Recht zur Untertitelverwaltung.
 - **OpenSubtitles**: OpenSubtitles.com, mit kostenlosem API-Key. Ein Konto ist optional und erhöht das Download-Limit pro Tag.
 - **Jimaku**: [jimaku.cc](https://jimaku.cc), japanische Untertitel vor allem für Anime, mit kostenlosem API-Key.
 
@@ -244,12 +258,16 @@ Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 - im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät. Geladen wird nur die Szene, nicht die Folge im Voraus,
 - auf der Episodenseite „▶ Watch episode“.
 
-Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token des Nutzers bleibt auf dem Server.
+Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token bleibt auf dem Server.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `JELLYFIN_URL` | leer | z. B. `https://jellyfin.example.org` |
 | `ALLOW_REGISTRATION` | `true` | `false` verhindert neue Konten (Jellyfin-Login geht weiter) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | leer | Optional: Anmeldung über OpenID Connect |
+| `OIDC_NAME` | `Single sign-on` | Beschriftung auf der Anmeldeseite, z. B. `Authentik` |
+| `OIDC_ALLOW_SIGN_UP` | `true` | `false`: über OIDC melden sich nur Nutzer mit vorhandenem Konto an |
+| `PASSWORD_LOGIN` | `true` | `false`: Anmeldung nur noch über OIDC, sobald ein Anbieter eingerichtet ist |
 | `SECURE_COOKIES` | `false` | `true` hinter HTTPS (Reverse-Proxy) |
 | `BETTER_AUTH_SECRET` | wird erzeugt | Geheimnis für die Sitzungen. Ohne Angabe beim ersten Start erzeugt und in `DATA_DIR/auth-secret` gespeichert |
 | `BASE_URL` | aus der Anfrage | Öffentliche Adresse, z. B. `https://watchabulary.example.org`. Die Anmeldung geht auch ohne, solange die Seite direkt oder über einen Reverse-Proxy aufgerufen wird |
@@ -297,7 +315,10 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Einrichtung nötig (`setupRequired`)? Registrierung offen? Jellyfin eingerichtet? |
 | `POST` | `/api/auth/sign-in/jellyfin` | Anmeldung mit Jellyfin-Konto |
-| `POST` | `/api/auth/jellyfin/link`, `/api/auth/jellyfin/unlink` | Konto mit Jellyfin verknüpfen / lösen |
+| `POST` | `/api/auth/sign-in/social`, `/api/auth/link-social` | Anmeldung über OIDC starten / Konto verknüpfen (`provider`: `oidc`) |
+| `GET` | `/api/auth/callback/oidc` | Rückkehr vom OIDC-Anbieter |
+| `POST` | `/api/auth/oidc/unlink` | OIDC-Verknüpfung lösen |
+| `POST`, `DELETE` | `/api/admin/jellyfin/login` | Jellyfin-Konto für alle an- und abmelden (nur Admins) |
 | `POST` | `/api/auth/set-password` | Passwort für ein Nur-Jellyfin-Konto festlegen |
 | `GET`/`PUT` | `/api/admin/settings` | Server-Einstellungen (nur Admins) |
 | `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |

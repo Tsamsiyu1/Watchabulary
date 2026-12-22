@@ -48,6 +48,14 @@ function loadDatabaseUrl(): string | undefined {
   return url;
 }
 
+/** Nur Protokoll und Host, ein Schrägstrich am Ende würde die Callback-Adresse verfälschen. */
+const originOf = (value: string | undefined) => {
+  const url = value?.trim();
+  return url && URL.canParse(url) ? new URL(url).origin : undefined;
+};
+
+const flag = (value: string | undefined) => (value?.trim() ? value.trim() !== "false" : undefined);
+
 const list = (value: string | undefined) =>
   (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
 
@@ -93,7 +101,13 @@ export const config = {
     openSubtitlesUsername: process.env.OPENSUBTITLES_USERNAME?.trim() || undefined,
     openSubtitlesPassword: process.env.OPENSUBTITLES_PASSWORD || undefined,
     deeplApiKey: process.env.DEEPL_API_KEY?.trim() || undefined,
-    allowRegistration: process.env.ALLOW_REGISTRATION?.trim() ? process.env.ALLOW_REGISTRATION.trim() !== "false" : undefined,
+    allowRegistration: flag(process.env.ALLOW_REGISTRATION),
+    oidcIssuer: process.env.OIDC_ISSUER?.trim() || undefined,
+    oidcClientId: process.env.OIDC_CLIENT_ID?.trim() || undefined,
+    oidcClientSecret: process.env.OIDC_CLIENT_SECRET?.trim() || undefined,
+    oidcName: process.env.OIDC_NAME?.trim() || undefined,
+    oidcAllowSignUp: flag(process.env.OIDC_ALLOW_SIGN_UP),
+    publicUrl: originOf(process.env.BASE_URL),
   },
   /** Öffentliche Adresse der App (BASE_URL), leer: wird aus der Anfrage abgeleitet */
   baseUrl: process.env.BASE_URL?.trim() || undefined,
@@ -102,6 +116,8 @@ export const config = {
   get authSecret() {
     return loadAuthSecret();
   },
+  /** PASSWORD_LOGIN=false: Anmeldung nur noch über OIDC, sobald ein Anbieter eingerichtet ist */
+  passwordLogin: flag(process.env.PASSWORD_LOGIN) ?? true,
   /** Session-Cookie nur über HTTPS senden (hinter einem Reverse-Proxy mit TLS auf true setzen) */
   secureCookies: process.env.SECURE_COOKIES === "true",
   /** Gebautes Frontend, das der Server unter / ausliefert */

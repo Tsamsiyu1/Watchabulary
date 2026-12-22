@@ -1,5 +1,7 @@
-import type { JellyfinClient, JellyfinItem, JellyfinMediaSource } from "../../src/jellyfin/client.js";
+import type { JellyfinClient, JellyfinSession, JellyfinItem, JellyfinMediaSource } from "../../src/jellyfin/client.js";
 
+/** Gemeinsamer Zugang, wie ihn die Server-Einstellungen liefern */
+export const SHARED_SESSION: JellyfinSession = { userId: "jf-anna-id", accessToken: "token-anna" };
 export const SERIES_ID = "a".repeat(32);
 export const EPISODE_ID = "b".repeat(32);
 export const MOVIE_ID = "c".repeat(32);

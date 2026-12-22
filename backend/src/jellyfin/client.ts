@@ -14,6 +14,8 @@ export interface JellyfinAuthResult {
 export interface JellyfinSession {
   userId: string;
   accessToken: string;
+  /** Gerät, mit dem sich das Konto angemeldet hat, wenn nicht das des Clients */
+  deviceId?: string;
 }
 
 export interface JellyfinItem {
@@ -77,7 +79,8 @@ export interface RemoteSubtitle {
 export interface JellyfinClient {
   /** Basis-URL des Servers, z. B. https://jellyfin.example.org */
   readonly url: string;
-  authenticate(username: string, password: string): Promise<JellyfinAuthResult | null>;
+  /** Mit eigener Geräte-ID: Jellyfin beendet ältere Anmeldungen desselben Kontos am selben Gerät */
+  authenticate(username: string, password: string, deviceId?: string): Promise<JellyfinAuthResult | null>;
   /** Serien und Filme suchen (leere Suche: zuletzt hinzugefügte) */
   searchLibrary(session: JellyfinSession, search: string): Promise<JellyfinItem[]>;
   episodes(session: JellyfinSession, seriesId: string): Promise<JellyfinItem[]>;
@@ -114,6 +117,8 @@ export function authorizationHeader(deviceId: string, token?: string): string {
 }
 
 export class JellyfinError extends Error {}
+
+const EXPIRED = "The Jellyfin sign-in has expired. An admin has to sign in again under “Server settings” → “Connections”.";
 
 interface RawItem {
   Id: string;
@@ -182,9 +187,9 @@ function isJapaneseTrack(stream: RawStream): boolean | null {
 
 /** Fehler der Untertitelsuche, die der Nutzer selbst beheben kann. */
 function checkSubtitleAccess(response: Response) {
-  if (response.status === 401) throw new JellyfinError("Jellyfin sign-in expired. Link your account again.");
+  if (response.status === 401) throw new JellyfinError(EXPIRED);
   if (response.status === 403) {
-    throw new JellyfinError("Your Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.");
+    throw new JellyfinError("The Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.");
   }
 }
 
@@ -201,7 +206,7 @@ export function createJellyfinClient(
     try {
       response = await doFetch(`${baseUrl}${path}`, {
         ...init,
-        headers: { ...(init.headers as Record<string, string>), Authorization: authorizationHeader(deviceId, session.accessToken) },
+        headers: { ...(init.headers as Record<string, string>), Authorization: authorizationHeader(session.deviceId ?? deviceId, session.accessToken) },
       });
     } catch (error) {
       throw new JellyfinError(`Jellyfin is unreachable: ${(error as Error).message}`);
@@ -211,7 +216,7 @@ export function createJellyfinClient(
 
   async function json<T>(session: JellyfinSession, path: string): Promise<T> {
     const response = await call(session, path, { signal: AbortSignal.timeout(15_000) });
-    if (response.status === 401) throw new JellyfinError("Jellyfin sign-in expired. Link your account again.");
+    if (response.status === 401) throw new JellyfinError(EXPIRED);
     if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
     return (await response.json()) as T;
   }
@@ -345,14 +350,14 @@ export function createJellyfinClient(
     },
 
     /** Meldet einen Nutzer an. `null` bei falschen Zugangsdaten. */
-    async authenticate(username, password) {
+    async authenticate(username, password, loginDeviceId = deviceId) {
       let response: Response;
       try {
         response = await doFetch(`${baseUrl}/Users/AuthenticateByName`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: authorizationHeader(deviceId),
+            Authorization: authorizationHeader(loginDeviceId),
           },
           body: JSON.stringify({ Username: username, Pw: password }),
           signal: AbortSignal.timeout(10_000),

@@ -57,11 +57,13 @@ async function run(action: () => Promise<unknown>, success?: string): Promise<bo
   }
 }
 
-const save = (patch: Parameters<typeof api.saveServerSettings>[0], success: string) =>
+/** Aktion, die neue Einstellungen liefert */
+const update = (action: () => Promise<ServerSettings>, success: string) =>
   run(async () => {
-    settings.value = await api.saveServerSettings(patch);
+    settings.value = await action();
     await loadConfig();
   }, success);
+const save = (patch: Parameters<typeof api.saveServerSettings>[0], success: string) => update(() => api.saveServerSettings(patch), success);
 
 async function saveRegistration(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -172,7 +174,7 @@ onMounted(() =>
                   <span v-if="user.id === currentUser?.id" class="badge">You</span>
                   <p class="muted">
                     Joined {{ formatDate(user.createdAt) }} · {{ user.lastActiveAt ? `Last active ${formatDate(user.lastActiveAt)}` : "Not signed in" }} · {{ user.words }}
-                    {{ user.words === 1 ? "word" : "words" }}<template v-if="user.jellyfinLinked"> · Jellyfin</template>
+                    {{ user.words === 1 ? "word" : "words" }}<template v-if="user.jellyfinLinked"> · Jellyfin</template><template v-if="user.oidcLinked"> · {{ settings.oidcName }}</template>
                   </p>
                 </div>
                 <div v-if="user.id !== currentUser?.id" class="user-actions">
@@ -228,7 +230,7 @@ onMounted(() =>
           <p v-if="settings.jellyfinUrl" class="muted hint">Anyone with a Jellyfin account on your server can always sign in.</p>
         </section>
 
-        <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" />
+        <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" :update="update" />
       </template>
       <p v-else-if="!error" class="muted">Loading …</p>
     </div>

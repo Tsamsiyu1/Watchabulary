@@ -144,8 +144,9 @@ onMounted(load);
         <p v-else class="muted">Nothing due right now.</p>
       </div>
       <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
-      <p v-if="authConfig.jellyfin && !currentUser?.jellyfinLinked" class="card muted jf-hint">
-        Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to watch the scene for every word.
+      <p v-if="currentUser?.isAdmin && authConfig.jellyfin && !authConfig.jellyfin.connected" class="card muted jf-hint">
+        Sign in to Jellyfin under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> so everyone can
+        watch the scene for every word.
       </p>
     </aside>
   </div>

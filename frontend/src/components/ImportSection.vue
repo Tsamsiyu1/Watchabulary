@@ -2,7 +2,7 @@
 import { onMounted, ref } from "vue";
 
 import { api, type ImportResult } from "../api/client";
-import { authConfig, currentUser } from "../auth";
+import { authConfig } from "../auth";
 import ImportForm from "./ImportForm.vue";
 import JellyfinImport from "./JellyfinImport.vue";
 
@@ -31,9 +31,10 @@ onMounted(loadTitles);
       Imported {{ imported.subtitleCount }} subtitle {{ imported.subtitleCount === 1 ? "line" : "lines" }}.
       <RouterLink :to="{ name: 'episode', params: { id: imported.mediaUnitId } }">Open vocabulary</RouterLink>
     </p>
-    <JellyfinImport v-if="authConfig.jellyfin && currentUser?.jellyfinLinked" @imported="onImported" @changed="loadTitles" />
+    <JellyfinImport v-if="authConfig.jellyfin?.connected" @imported="onImported" @changed="loadTitles" />
     <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
-      Link your Jellyfin under <RouterLink to="/account">Account</RouterLink> to import episodes directly from your library.
+      Sign in to Jellyfin under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> to import
+      episodes directly from your library.
     </p>
     <p v-else class="card muted jf-hint">
       Set up <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Jellyfin</RouterLink> to import episodes
