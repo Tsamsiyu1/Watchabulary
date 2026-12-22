@@ -20,14 +20,20 @@ const props = defineProps<{
   season?: number | null;
   /** Nur Wörter dieser JLPT-Stufe, aus allen Serien */
   jlpt?: number | "all" | null;
+  /** Vorbereitung auf die Folge: nur die Wörter, die dort am meisten bringen */
+  prepare?: boolean;
 }>();
 
-const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt }));
+const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare }));
 const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
 
 const card = ref<ReviewCard | null>(null);
 const counts = ref<ReviewCounts | null>(null);
 const revealed = ref(false);
+/** Hörmodus: Die Szene ließ sich nicht laden, dann erscheint der Text wie sonst */
+const sceneFailed = ref(false);
+/** Hörmodus: Satz mit Lücke als Hilfe eingeblendet */
+const gapShown = ref(false);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -64,6 +70,8 @@ async function loadNext() {
     card.value = next.card;
     counts.value = next.counts;
     revealed.value = false;
+    sceneFailed.value = false;
+    gapShown.value = false;
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
     if (!next.card) await refreshDueCounts();
   } catch (e) {
@@ -165,8 +173,12 @@ function play(example: ReviewExample) {
 
 const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
-const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly));
+const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly || playback.value.listening));
 const cardScene = computed(() => sceneOf(card.value?.examples[0]));
+/** Hörmodus vor der Antwort: nur der Ton, kein Text. Karten ohne Szene bleiben normale Karten. */
+const concealed = computed(
+  () => canPlay.value && playback.value.listening && cardScene.value !== null && !sceneFailed.value && !revealed.value,
+);
 /** Szene der voraussichtlich nächsten Karte */
 const nextScene = ref<SceneRequest | null>(null);
 watch([card, inline], async () => {
@@ -177,6 +189,12 @@ watch([card, inline], async () => {
   if (card.value === current) nextScene.value = sceneOf(upcoming?.example ?? undefined);
 });
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
+
+function reveal() {
+  const heard = concealed.value;
+  revealed.value = true;
+  if (heard && playback.value.autoplay && playback.value.video) clip.value?.playRevealed();
+}
 
 function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -191,7 +209,12 @@ function onKey(event: KeyboardEvent) {
   }
   if (!revealed.value && (event.key === " " || event.key === "Enter")) {
     event.preventDefault();
-    revealed.value = true;
+    reveal();
+    return;
+  }
+  // H: im Hörmodus den Satz mit Lücke zeigen
+  if (concealed.value && (event.key === "h" || event.key === "H")) {
+    gapShown.value = true;
     return;
   }
   if (revealed.value) {
@@ -209,7 +232,7 @@ async function loadScopeTitle() {
   scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your series` : null;
   if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
-    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}`;
+    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
   } else if (props.series) {
     const media = await api.getMedia(props.series).catch(() => null);
     if (media) scopeTitle.value = props.season === undefined ? media.title : `${media.title} · ${seasonLabel(props.season)}`;
@@ -232,7 +255,7 @@ onBeforeUnmount(() => {
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, props.series, props.season, props.jlpt, learningMode.value],
+  () => [props.episode, props.series, props.season, props.jlpt, props.prepare, learningMode.value],
   () => {
     loading.value = true;
     ahead.value = null;
@@ -272,6 +295,7 @@ watch(
       <p v-else-if="jlpt && !extraChoices.length" class="muted">
         No more {{ jlptName }} words in your series. Import more episodes to find new ones.
       </p>
+      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy watching!</p>
       <p v-else-if="!extraChoices.length" class="muted">
         Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
       </p>
@@ -296,9 +320,14 @@ watch(
         <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
       </span>
 
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="playback.audioOnly" :autoplay="playback.autoplay" :large="largePlayer" />
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" @failed="sceneFailed = true" />
 
-      <div class="flash-front">
+      <div v-if="concealed" class="flash-front">
+        <p class="flash-listen">Which word do you hear?</p>
+        <p v-if="gapShown && card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" gap /></p>
+        <button v-else type="button" class="play" @click="gapShown = true">Show sentence with a gap <kbd>H</kbd></button>
+      </div>
+      <div v-else class="flash-front">
         <!-- Eine Form liest sich wie im Satz, die Grundform hat ihre eigene Lesung -->
         <SentenceText v-if="showFurigana && card.kind === 'form' && card.examples[0]" class="flash-word" :example="card.examples[0]" word-only />
         <FuriganaText
@@ -349,7 +378,7 @@ watch(
       </div>
 
       <div class="flash-actions">
-        <button v-if="!revealed" type="button" class="primary show-answer" @click="revealed = true">
+        <button v-if="!revealed" type="button" class="primary show-answer" @click="reveal">
           Show answer <kbd>Space</kbd>
         </button>
         <template v-else>

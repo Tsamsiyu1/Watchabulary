@@ -56,6 +56,11 @@ describe("Ortszeit", () => {
 });
 
 describe("Push-Dienste", () => {
+  let db: Db;
+  beforeAll(async () => {
+    db = await createTestDb();
+  });
+
   it.each([
     "https://fcm.googleapis.com/fcm/send/abc",
     "https://updates.push.services.mozilla.com/wpush/v2/abc",
@@ -73,7 +78,6 @@ describe("Push-Dienste", () => {
   ])("lehnt %s ab", (url) => expect(isPushEndpoint(url)).toBe(false));
 
   it("erzeugt den Schlüssel des Servers nur einmal", async () => {
-    const db = await createTestDb();
     const push = createPushSender(db);
     const [first, second] = await Promise.all([push.publicKey(), push.publicKey()]);
     expect(first).toHaveLength(87);

@@ -74,6 +74,22 @@ export interface VocabularyItem {
   jlpt: number | null;
 }
 
+/** Wort, das vor dem Schauen einer Folge viel bringt */
+export type PreparationWord = Pick<
+  VocabularyItem,
+  "kind" | "id" | "text" | "baseForm" | "reading" | "meanings" | "occurrenceCount" | "stage" | "jlpt"
+>;
+
+/** Wie viel vom Gesprochenen einer Folge man versteht, jede Wiederholung eines Worts zählt */
+export interface Comprehension {
+  total: number;
+  understood: number;
+  percent: number;
+  /** Anteil, wenn man `words` auch noch kann */
+  percentWithWords: number;
+  words: PreparationWord[];
+}
+
 /** Wort in der Liste einer JLPT-Stufe, über alle Medien gezählt */
 export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime" | "firstSubtitleId"> {
   lemmaId: number;
@@ -94,6 +110,22 @@ export interface JlptLevelStats {
   learned: number;
   learning: number;
   planned: number;
+}
+
+/** Lernstatistik. Ein Lerntag beginnt um 4 Uhr morgens, siehe learningDayStart */
+export interface LearningStats {
+  streak: {
+    /** Lerntage in Folge, auch wenn heute noch nichts gelernt wurde */
+    current: number;
+    longest: number;
+    today: boolean;
+  };
+  daysLearned: number;
+  totalReviews: number;
+  /** Ältester Tag zuerst, der letzte ist heute */
+  history: { date: string; reviews: number; newWords: number; remembered: number }[];
+  /** Ab heute, ohne neue Wörter */
+  forecast: { date: string; learned: number; learning: number }[];
 }
 
 export interface Occurrence {
@@ -182,6 +214,13 @@ export interface ReviewCard {
 
 export type NewCardOrder = "appearance" | "easy" | "common";
 
+export type Theme = "system" | "light" | "dark" | "custom";
+/** Eigene Farben als #rrggbb */
+export interface ThemeColors {
+  background: string;
+  accent: string;
+}
+
 export interface Settings {
   learningMode: LearningMode;
   newCardsPerDay: number;
@@ -189,7 +228,27 @@ export interface Settings {
   newCardOrder: NewCardOrder;
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: boolean;
+  theme: Theme;
+  /** Zuletzt gewählte eigene Farben, auch wenn gerade ein anderer Style gilt */
+  themeColors: ThemeColors | null;
 }
+
+/** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */
+export type RestoreMode = "merge" | "replace";
+
+export interface RestoreResult {
+  restored: number;
+  /** Seit dem Backup weitergelernt, unverändert */
+  kept: number;
+  /** Wörter, die dieser Server nicht kennt */
+  skipped: number;
+  reviews: number;
+  /** Gelernte Titel, die hier nicht importiert sind */
+  missingMedia: string[];
+}
+
+/** all: alles im Trainer, started: nur schon abgefragte Wörter */
+export type AnkiWords = "all" | "started";
 
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
 export interface ServerSettings {
@@ -269,16 +328,19 @@ export interface StudyScope {
   season?: number | null;
   /** Wörter dieser JLPT-Stufe aus allen Serien, auch noch nicht aufgenommene */
   jlpt?: number | "all" | null;
+  /** Mit mediaUnitId: nur die Wörter, die für diese Folge am meisten bringen */
+  prepare?: boolean;
 }
 
 const aheadQuery = (ahead?: string | null) => (ahead ? `&ahead=${encodeURIComponent(ahead)}` : "");
 
-const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt }: StudyScope = {}) => {
+const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare }: StudyScope = {}) => {
   const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
   if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
   if (mediaId) params.set("mediaId", String(mediaId));
   if (mediaId && season !== undefined) params.set("season", String(season ?? "none"));
   if (jlpt) params.set("jlpt", String(jlpt));
+  if (prepare) params.set("prepare", "true");
   return params.toString();
 };
 
@@ -400,17 +462,20 @@ export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, { credentials: "same-origin", ...init });
-  if (response.status === 204) return undefined as T;
-
+  if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   if (response.status === 401 && !path.startsWith("/api/auth/")) unauthorizedHandler();
-  if (!response.ok) {
-    throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
-  }
-  return body as T;
+  throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
 }
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  return response.status === 204 ? (undefined as T) : ((await response.json().catch(() => ({}))) as T);
+}
+
+const download = async (path: string): Promise<Blob> => (await send(path)).blob();
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
@@ -424,6 +489,8 @@ const studyPath = (target: StudyTarget) =>
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
 export const api = {
+  learningStats: () =>
+    request<LearningStats>(`/api/stats?${new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   getSettings: () => request<Settings>("/api/settings"),
   prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
   /** Jellyfin soll aufhören, das Video umzuwandeln */
@@ -506,6 +573,16 @@ export const api = {
   startStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "PUT" }),
   stopStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "DELETE" }),
 
+  downloadBackup: () => download("/api/backup"),
+  restoreBackup: (file: File, mode: RestoreMode) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<RestoreResult>(`/api/backup/restore?mode=${mode}`, { method: "POST", body: form });
+  },
+  /** Stapel für Anki (.apkg) */
+  exportAnki: (words: AnkiWords) =>
+    download(`/api/export/anki?${new URLSearchParams({ words, dayStart: learningDayStart().toISOString() })}`),
+
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
@@ -522,6 +599,8 @@ export const api = {
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 
+  /** Wie viel man von einer Folge versteht und welche Wörter vorher am meisten bringen */
+  getComprehension: (id: number) => request<Comprehension>(`/api/media-units/${id}/comprehension`),
   getVocabulary: (id: number, mode?: LearningMode) =>
     request<{ mode: LearningMode; items: VocabularyItem[] }>(
       `/api/media-units/${id}/vocabulary${mode ? `?mode=${mode}` : ""}`,

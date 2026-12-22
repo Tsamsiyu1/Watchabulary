@@ -4,7 +4,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
-import { learningModes, newCardOrders, type NewCardOrder, type LearningMode } from "../db/schema.js";
+import { learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -22,6 +22,7 @@ import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerBackupRoutes } from "./backup-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import { registerPushRoutes } from "./push-routes.js";
 import type { ServerSettings } from "./settings.js";
@@ -30,13 +31,19 @@ import { progressStatuses, setProgress, type ProgressStatus } from "../users/use
 import {
   getLargePlayer, getLearningMode, getNewCardOrder,
   getNewCardsPerDay,
+  getTheme,
+  isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
   setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
+  setTheme,
 } from "../users/settings.js";
 import { jlptCards } from "../study/jlpt-cards.js";
+import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { getComprehension } from "../vocabulary/comprehension.js";
+import { getLearningStats, learningDayIn } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
@@ -181,12 +188,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     newCardsPerDay: await getNewCardsPerDay(db, userId),
     newCardOrder: await getNewCardOrder(db, userId),
     largePlayer: await getLargePlayer(db, userId),
+    ...(await getTheme(db, userId)),
   });
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer } = request.body ?? {};
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -202,6 +210,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (largePlayer !== undefined && typeof largePlayer !== "boolean") {
       return reply.code(400).send({ error: "largePlayer must be true or false" });
     }
+    if (theme !== undefined && !themes.includes(theme)) {
+      return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
+    }
+    if (themeColors !== undefined && !isThemeColors(themeColors)) {
+      return reply.code(400).send({ error: "themeColors needs background and accent as #rrggbb" });
+    }
     if (mode !== undefined && mode !== (await getLearningMode(db, request.userId))) {
       await setLearningMode(db, request.userId, mode);
       // Formen und Grundformen sind eigene Karten
@@ -210,14 +224,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
     if (newCardOrder !== undefined) await setNewCardOrder(db, request.userId, newCardOrder);
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
+    if (theme !== undefined || themeColors !== undefined) {
+      await setTheme(db, request.userId, {
+        theme,
+        themeColors: themeColors && { background: themeColors.background, accent: themeColors.accent },
+      });
+    }
     return await settingsOf(request.userId);
   });
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; dayStart?: string; ahead?: string; lang?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; prepare?: string; dayStart?: string; ahead?: string; lang?: string } };
 
-  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel oder JLPT-Stufe, Tagesbeginn beim Nutzer. */
+  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel, JLPT-Stufe oder Vorbereitung auf die Episode, Tagesbeginn beim Nutzer. */
   const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
     const dayStart = new Date(request.query.dayStart ?? "");
     const ahead = new Date(request.query.ahead ?? "");
@@ -226,10 +246,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const mode = await getLearningMode(db, request.userId);
     const { jlpt } = request.query;
     const level = jlpt === "all" ? jlpt : /^[1-5]$/.test(jlpt ?? "") ? Number(jlpt) : null;
+    const mediaUnitId = request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null;
+    const prepare = request.query.prepare === "true" && mediaUnitId !== null;
     return {
       mode,
       ...(level ? { cards: await jlptCards(db, request.userId, mode, level) } : {}),
-      mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
+      ...(prepare ? { cards: await preparationCards(db, request.userId, mode, mediaUnitId), cardsInOrder: true } : {}),
+      mediaUnitId,
       mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
       season: toSeason(request.query.season),
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
@@ -407,6 +430,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
+  /** Serie, Wiederholungen pro Tag und Vorschau. `timeZone` wie "Europe/Berlin", sonst gilt die des Servers. */
+  app.get<{ Querystring: { timeZone?: string } }>("/api/stats", async (request, reply) => {
+    const timeZone = request.query.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      learningDayIn(timeZone);
+    } catch {
+      return reply.code(400).send({ error: "Unknown time zone" });
+    }
+    return await getLearningStats(db, request.userId, { mode: await getLearningMode(db, request.userId), timeZone });
+  });
+
   app.get("/api/jlpt", async (request) => await getJlptStats(db, request.userId, await getLearningMode(db, request.userId)));
 
   /** Alle Wörter einer Stufe, die in den Medien vorkommen */
@@ -479,6 +513,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       includeFunctionWords: request.query.functionWords === "true",
     });
     return { mode, items };
+  });
+
+  /** Wie viel vom Gesprochenen man versteht und welche Wörter vor dem Schauen am meisten bringen */
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>("/api/media-units/:id/comprehension", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+    return await getComprehension(db, request.userId, await getLearningMode(db, request.userId), id, request.query.lang);
   });
 
   app.get<{ Params: { id: string; kind: string; itemId: string } }>(
@@ -563,6 +604,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
       throw error;
     }
+  });
+
+  // --- Backup und Anki -------------------------------------------------
+
+  registerBackupRoutes(app, {
+    db,
+    tokenizer,
+    get dictionary() {
+      return deps.dictionary;
+    },
   });
 
   // --- Jellyfin -------------------------------------------------------

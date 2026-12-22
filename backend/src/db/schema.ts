@@ -33,6 +33,15 @@ const timestamp = (name: string) => integer(name, { mode: "timestamp" });
 export const newCardOrders = ["appearance", "easy", "common"] as const;
 export type NewCardOrder = (typeof newCardOrders)[number];
 
+/** Darstellung: wie im Betriebssystem, hell, dunkel oder mit eigenen Farben (`theme_colors`). */
+export const themes = ["system", "light", "dark", "custom"] as const;
+export type Theme = (typeof themes)[number];
+/** Eigene Farben als #rrggbb. Schrift, Karten und Linien leitet das Frontend daraus ab. */
+export interface ThemeColors {
+  background: string;
+  accent: string;
+}
+
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   /** Anzeigename */
@@ -62,6 +71,9 @@ export const users = sqliteTable("users", {
   newCardOrder: text("new_card_order", { enum: newCardOrders }).notNull().default("appearance"),
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: integer("large_player", { mode: "boolean" }).notNull().default(false),
+  theme: text("theme", { enum: themes }).notNull().default("system"),
+  /** Bleibt stehen, wenn jemand wieder hell oder dunkel wählt. Leer = noch nie eigene Farben gewählt */
+  themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()

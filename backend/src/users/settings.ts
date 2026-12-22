@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningModes, users, type LearningMode, type NewCardOrder } from "../db/schema.js";
+import { learningModes, users, type LearningMode, type NewCardOrder, type Theme, type ThemeColors } from "../db/schema.js";
 
 export async function getLearningMode(db: Db, userId: number): Promise<LearningMode> {
   const row = await db
@@ -36,6 +36,22 @@ export async function getLargePlayer(db: Db, userId: number): Promise<boolean> {
 
 export async function setLargePlayer(db: Db, userId: number, value: boolean) {
   await db.update(users).set({ largePlayer: value }).where(eq(users.id, userId)).run();
+}
+
+export async function getTheme(db: Db, userId: number): Promise<{ theme: Theme; themeColors: ThemeColors | null }> {
+  const row = await db.select({ theme: users.theme, themeColors: users.themeColors }).from(users).where(eq(users.id, userId)).get();
+  return row ?? { theme: "system", themeColors: null };
+}
+
+export async function setTheme(db: Db, userId: number, values: { theme?: Theme; themeColors?: ThemeColors }) {
+  await db.update(users).set(values).where(eq(users.id, userId)).run();
+}
+
+/** Nur vollständige Farben als #rrggbb, sie landen im Frontend in CSS-Variablen. */
+export function isThemeColors(value: unknown): value is ThemeColors {
+  if (typeof value !== "object" || value === null) return false;
+  const { background, accent } = value as Record<string, unknown>;
+  return [background, accent].every((color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color));
 }
 
 export const MAX_NEW_CARDS_PER_DAY = 500;

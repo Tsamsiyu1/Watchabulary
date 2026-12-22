@@ -47,8 +47,15 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1797946982550,
-      "tag": "0006_push_devices",
+      "when": 1797947029676,
+      "tag": "0006_theme",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797948127694,
+      "tag": "0007_push_devices",
       "breakpoints": true
     }
   ]

@@ -97,6 +97,8 @@ export interface ReviewScope extends EpisodeScope {
   ahead?: Date | null;
   /** Nur diese Karten (IDs), auch solche, die noch nicht im Trainer sind: der JLPT-Modus, siehe study/jlpt-cards.ts */
   cards?: number[];
+  /** Neue Karten in der Reihenfolge von `cards` statt in der eingestellten: Vorbereitung auf eine Folge */
+  cardsInOrder?: boolean;
 }
 
 export interface ReviewCounts {
@@ -309,6 +311,15 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
  * - common: was in den gewählten Folgen (sonst in allen) am häufigsten vorkommt, über alle Serien hinweg
  */
 async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
+  if (scope.cards && scope.cardsInOrder) {
+    const rank = new Map(scope.cards.map((id, index) => [id, index]));
+    const open = await db
+      .select({ id: learningProgress.id, card: learningProgress.card })
+      .from(learningProgress)
+      .where(and(filter, isNull(learningProgress.card)))
+      .all();
+    return open.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!).at(0);
+  }
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const column = scope.mode === "form" ? wordForms.id : wordForms.lemmaId;
   const episodes = episodeFilter(scope);
@@ -463,6 +474,10 @@ async function describeCard(
   };
 }
 
+/** Fundstelle, z. B. "Detektiv Conan · S1E3" */
+export const sourceLabel = (title: string, season: number | null, number: number | null) =>
+  [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
+
 /** Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. */
 export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL } = {}) {
   const rows = await db
@@ -497,9 +512,7 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
       preferred: Number(preferred) === 1,
       example: {
         ...row,
-        source: [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null]
-          .filter(Boolean)
-          .join(" · "),
+        source: sourceLabel(title, season, number),
       } satisfies ReviewExample,
     }));
 }
@@ -564,7 +577,7 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
       .where(and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId)))
       .get();
     if (!progress) throw new ReviewError("Card not found");
-    // "new": aus dem JLPT-Modus, kommt mit der ersten Antwort in den Trainer
+    // "new": aus dem JLPT-Modus oder der Vorbereitung auf eine Folge, kommt mit der ersten Antwort in den Trainer
     if (progress.status !== "learning" && progress.status !== "new") throw new ReviewError("Word is not in the trainer");
 
     const before = progress.card ? reviveCard(progress.card) : scheduler.newCard({ now });

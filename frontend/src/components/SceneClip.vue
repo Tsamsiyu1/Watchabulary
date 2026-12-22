@@ -14,7 +14,10 @@ const props = defineProps<{
   autoplay: boolean;
   /** Über die ganze Breite der Karte */
   large: boolean;
+  /** Text und Bild sind noch verdeckt, der große Player würde beides verraten */
+  concealed: boolean;
 }>();
+const emit = defineEmits<{ failed: [] }>();
 
 const video = ref<HTMLVideoElement | null>(null);
 const playing = ref(false);
@@ -26,6 +29,11 @@ function play() {
   if (!props.scene) return;
   started.value = true;
   void show(props.scene);
+}
+
+/** Beim Aufdecken im Hörmodus noch einmal mit Bild, außer die Szene läuft oder lädt gerade */
+function playRevealed() {
+  if (!playing.value && !loading.value) play();
 }
 
 function reset() {
@@ -57,7 +65,11 @@ watch(currentScene, (open) => {
   if (open) stop();
 });
 
-defineExpose({ play });
+watch(error, (message) => {
+  if (message) emit("failed");
+});
+
+defineExpose({ play, playRevealed });
 </script>
 
 <template>
@@ -84,7 +96,7 @@ defineExpose({ play });
         <template v-else-if="audioOnly && playing">♪ Playing …</template>
         <template v-else>{{ started && !blocked ? "↺ Replay" : "▶ Play audio" }} <kbd>S</kbd></template>
       </button>
-      <button type="button" class="play" @click="enlarge">{{ audioOnly ? "Watch scene" : "Enlarge" }}</button>
+      <button v-if="!concealed" type="button" class="play" @click="enlarge">{{ audioOnly ? "Watch scene" : "Enlarge" }}</button>
     </div>
   </div>
 </template>

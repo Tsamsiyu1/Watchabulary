@@ -5,8 +5,8 @@ import type { ReviewExample } from "../api/client";
 import { showFurigana } from "../furigana";
 import FuriganaText from "./FuriganaText.vue";
 
-/** Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort. */
-const props = defineProps<{ example: ReviewExample; wordOnly?: boolean }>();
+/** Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an seiner Stelle. */
+const props = defineProps<{ example: ReviewExample; wordOnly?: boolean; gap?: boolean }>();
 
 interface Piece {
   text: string;
@@ -35,7 +35,8 @@ const after = computed(() => pieces(props.example.positionEnd, props.example.tex
 <template>
   <span lang="ja"
     ><template v-if="!wordOnly"><FuriganaText v-for="(piece, i) in before" :key="i" v-bind="piece" /></template
-    ><component :is="wordOnly ? 'span' : 'mark'"><FuriganaText v-for="(piece, i) in word" :key="i" v-bind="piece" /></component
+    ><mark v-if="gap" aria-label="missing word">＿＿＿</mark
+    ><component v-else :is="wordOnly ? 'span' : 'mark'"><FuriganaText v-for="(piece, i) in word" :key="i" v-bind="piece" /></component
     ><template v-if="!wordOnly"><FuriganaText v-for="(piece, i) in after" :key="i" v-bind="piece" /></template
   ></span>
 </template>

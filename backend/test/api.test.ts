@@ -103,6 +103,17 @@ describe("API", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("nennt das Verständnis einer Folge und fragt die nützlichsten Wörter ab", async () => {
+    const response = await app.inject(`/api/media-units/${unitId}/comprehension`);
+    // パン und 食べる je zweimal, 昨日 hat keine Bedeutung
+    expect(response.json()).toMatchObject({ total: 4, understood: 0, percent: 0, percentWithWords: 100, words: [{ occurrenceCount: 2 }, { occurrenceCount: 2 }] });
+    expect((await app.inject("/api/media-units/9999/comprehension")).statusCode).toBe(404);
+    expect((await app.inject(`/api/review/counts?mediaUnitId=${unitId}`)).json()).toMatchObject({ new: 0 });
+    expect((await app.inject(`/api/review/counts?mediaUnitId=${unitId}&prepare=true`)).json()).toMatchObject({ new: 2 });
+    const { card } = (await app.inject(`/api/review/next?mediaUnitId=${unitId}&prepare=true`)).json();
+    expect(card.text).toBe(response.json().words[0].text);
+  });
+
   it("listet Serien mit Episoden", async () => {
     const media = (await app.inject("/api/media")).json();
     expect(media).toMatchObject([
@@ -111,7 +122,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -130,6 +141,21 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "common" } })).json()).toMatchObject({ newCardOrder: "common" });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: 1 } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
+  });
+
+  it("speichert Darstellung und eigene Farben", async () => {
+    const put = (payload: object) => app.inject({ method: "PUT", url: "/api/settings", payload });
+    const themeColors = { background: "#102030", accent: "#ffcc00" };
+
+    expect((await put({ theme: "custom", themeColors })).json()).toMatchObject({ theme: "custom", themeColors });
+    // Eigene Farben bleiben für später erhalten
+    expect((await put({ theme: "dark" })).json()).toMatchObject({ theme: "dark", themeColors });
+
+    expect((await put({ theme: "pink" })).statusCode).toBe(400);
+    for (const bad of [null, "#102030", { background: "#102030" }, { background: "red", accent: "#ffcc00" }, { background: "#102030;x", accent: "#ffcc00" }]) {
+      expect((await put({ themeColors: bad })).statusCode).toBe(400);
+    }
+    expect((await app.inject("/api/settings")).json()).toMatchObject({ theme: "dark", themeColors });
   });
 
   it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {
@@ -195,6 +221,10 @@ describe("API", () => {
     const answered = await app.inject({ method: "POST", url: `/api/review/${next.card.progressId}`, payload: { rating: "good" } });
     expect(answered.json().progressId).toBe(next.card.progressId);
     expect(["learning", "review"]).toContain(answered.json().state);
+
+    const stats = (await app.inject("/api/stats?timeZone=Europe/Berlin")).json();
+    expect(stats).toMatchObject({ streak: { current: 1, today: true }, totalReviews: 1 });
+    expect((await app.inject("/api/stats?timeZone=Nowhere")).statusCode).toBe(400);
 
     const counts = (await app.inject(`/api/review/counts?mediaUnitId=${unitId}`)).json();
     expect(counts.new).toBe(next.counts.new - 1);
