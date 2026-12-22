@@ -16,6 +16,7 @@ import { fromNodeHeaders } from "better-auth/node";
 
 import { CLIENT_IP_HEADER, type Auth } from "../auth/auth.js";
 import type { JellyfinClient, JellyfinSession } from "../jellyfin/client.js";
+import { DEFAULT_SCENE_SETTINGS } from "../jellyfin/scene.js";
 import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { SubtitleProvider } from "../subtitle-providers/provider.js";
@@ -42,7 +43,7 @@ import {
 import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
-import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
 import { getLearningStats, learningDayIn } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
@@ -293,6 +294,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     return { example: await getUpcomingExample(db, request.userId, id, await reviewScope(request)) };
+  });
+
+  /** Eine andere Videostelle zum Wort der Karte, reihum nach `previous` (Untertitelzeile). */
+  app.get<{ Params: { id: string }; Querystring: ReviewQuery["Querystring"] & { previous?: string } }>("/api/review/:id/scene", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid ID" });
+    const example = await getOtherScene(db, request.userId, id, await reviewScope(request), toId(request.query.previous ?? "") ?? undefined);
+    return example ? { ...example, furigana: tokenizer.furigana(example.text) } : reply.code(404).send({ error: "No other scene for this word" });
   });
 
   const translator = createLineTranslator(db);
@@ -644,6 +653,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
     get subtitleProviders() {
       return deps.subtitleProviders ?? [];
+    },
+    get sceneSettings() {
+      return deps.settings?.values ?? DEFAULT_SCENE_SETTINGS;
     },
   });
 

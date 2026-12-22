@@ -6,12 +6,13 @@ import { checkOidcIssuer, normalizeIssuer, type OidcSettings } from "../auth/oid
 import type { Db } from "../db/index.js";
 import { serverSettings } from "../db/schema.js";
 import { createJellyfinClient, JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
+import { DEFAULT_SCENE_SETTINGS, MAX_SCENE_MARGIN, videoQualities, type SceneSettings } from "../jellyfin/scene.js";
 import { createJimakuClient } from "../subtitle-providers/jimaku.js";
 import { createOpenSubtitlesClient } from "../subtitle-providers/opensubtitles.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
 import { createDeeplClient, DeeplError, type DeeplClient } from "../translation/deepl.js";
 
-export interface ServerSettingsValues {
+export interface ServerSettingsValues extends SceneSettings {
   /** Dürfen sich neue Nutzer selbst registrieren? */
   allowRegistration: boolean;
   jellyfinUrl: string | null;
@@ -53,6 +54,9 @@ const KEYS = [
   "oidcName",
   "oidcAllowSignUp",
   "publicUrl",
+  "videoQuality",
+  "sceneLeadIn",
+  "sceneLeadOut",
 ] as const;
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
@@ -70,6 +74,7 @@ const DEFAULTS: ServerSettingsValues = {
   oidcName: "Single sign-on",
   oidcAllowSignUp: true,
   publicUrl: null,
+  ...DEFAULT_SCENE_SETTINGS,
 };
 
 /** Eigener Eintrag, weil ihn nicht die Einstellungen setzen, sondern eine Anmeldung bei Jellyfin */
@@ -87,6 +92,9 @@ interface JellyfinLogin {
 }
 
 const emptyToNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
+
+const MARGIN_ERROR = `Seconds before and after a line: 0 to ${MAX_SCENE_MARGIN}`;
+const marginSchema = z.number(MARGIN_ERROR).min(0, MARGIN_ERROR).max(MAX_SCENE_MARGIN, MARGIN_ERROR);
 
 const patchSchema = z.strictObject({
   allowRegistration: z.boolean().optional(),
@@ -114,6 +122,9 @@ const patchSchema = z.strictObject({
   publicUrl: z
     .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Watchabulary URL must start with http:// or https://" }).nullable())
     .optional(),
+  videoQuality: z.enum(videoQualities, "Unknown video quality").optional(),
+  sceneLeadIn: marginSchema.optional(),
+  sceneLeadOut: marginSchema.optional(),
 });
 
 /** Eingabefehler, die der Admin sehen soll. */

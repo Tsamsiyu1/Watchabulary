@@ -254,6 +254,9 @@ describe("Server-Einstellungen", () => {
       oidcName: "Single sign-on",
       oidcAllowSignUp: true,
       publicUrl: null,
+      videoQuality: "1080p",
+      sceneLeadIn: 2,
+      sceneLeadOut: 2,
       locked: [],
     });
     expect((await call("GET", "/api/admin/settings", admin)).body).not.toContain("good-key");
@@ -348,6 +351,15 @@ describe("Server-Einstellungen", () => {
 
     const removed = await put({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null });
     expect(removed.json()).toMatchObject({ openSubtitlesConfigured: false, openSubtitlesPasswordSet: false });
+  });
+
+  it("speichert Qualität, Vor- und Nachlauf der Szenen", async () => {
+    const scenes = { videoQuality: "720p", sceneLeadIn: 0, sceneLeadOut: 3.5 };
+    expect((await put(scenes)).json()).toMatchObject(scenes);
+    for (const wrong of [{ videoQuality: "4k" }, { sceneLeadIn: -1 }, { sceneLeadOut: 11 }, { sceneLeadIn: "2" }]) {
+      expect((await put(wrong)).statusCode).toBe(400);
+    }
+    expect((await call("GET", "/api/admin/settings", admin)).json()).toMatchObject(scenes);
   });
 
   it("gibt Umgebungsvariablen den Vorrang", async () => {

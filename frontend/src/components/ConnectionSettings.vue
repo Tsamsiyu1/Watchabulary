@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const jellyfinUrl = ref(props.settings.jellyfinUrl ?? "");
 const jellyfinLogin = reactive({ username: "", password: "" });
+const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut });
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
@@ -162,6 +163,33 @@ const removeOidc = () =>
           </form>
         </template>
       </template>
+    </section>
+
+    <section v-if="settings.jellyfinUrl" class="card">
+      <h2>Scenes</h2>
+      <p class="muted">How videos from Jellyfin play, for everyone. Changes apply to the next scene.</p>
+      <form class="stack" @submit.prevent="store({ ...scenes }, 'Scene settings saved.')">
+        <label>
+          Video quality
+          <select v-model="scenes.videoQuality">
+            <option value="480p">480p (up to 1.5 Mbit/s)</option>
+            <option value="720p">720p (up to 4 Mbit/s)</option>
+            <option value="1080p">1080p (up to 8 Mbit/s)</option>
+            <option value="original">Original resolution (up to 40 Mbit/s)</option>
+          </select>
+        </label>
+        <p class="muted hint">Videos are never enlarged. Higher quality needs a faster connection and more work from your Jellyfin server.</p>
+        <label>
+          Seconds before the line
+          <input v-model.number="scenes.sceneLeadIn" type="number" min="0" max="10" step="0.5" required />
+        </label>
+        <label>
+          Seconds after the line
+          <input v-model.number="scenes.sceneLeadOut" type="number" min="0" max="10" step="0.5" required />
+        </label>
+        <p class="muted hint">A scene never starts before the beginning of the video or runs past its end.</p>
+        <button type="submit" :disabled="busy">Save</button>
+      </form>
     </section>
 
     <section class="card">

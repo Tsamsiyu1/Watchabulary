@@ -273,6 +273,8 @@ export interface ReviewCard {
   listNotes: { list: string; meanings: string[]; note: string }[];
   /** Beispielsätze aus den Untertiteln */
   examples: ReviewExample[];
+  /** Stellen mit Video, zwischen denen man auf der Karte wechseln kann */
+  sceneCount: number;
   /** Nächste Fälligkeit je Bewertung (ISO-Zeit), für die Beschriftung der Knöpfe */
   intervals: Record<keyof typeof ratings, string>;
 }
@@ -420,7 +422,23 @@ export async function getUpcomingExample(db: Db, userId: number, progressId: num
   const next = pick && (await find(pick.id));
   const target = next?.formId ?? next?.lemmaId;
   if (!next || target == null) return null;
-  return (await findExamples(db, userId, next.formId != null ? "form" : "lemma", target, { progressId: next.id, card: next.card, video: Boolean(scope.cards) }, episodeFilter(scope)))[0] ?? null;
+  return (await findExamples(db, userId, next.formId != null ? "form" : "lemma", target, { progressId: next.id, card: next.card, video: Boolean(scope.cards) }, episodeFilter(scope))).examples[0] ?? null;
+}
+
+/** Die nächste Stelle mit Video nach `previous`, nach der letzten wieder die erste. null, wenn es keine andere gibt. */
+export async function getOtherScene(db: Db, userId: number, progressId: number, scope: EpisodeScope, previous?: number): Promise<ReviewExample | null> {
+  const progress = await db
+    .select({ formId: learningProgress.formId, lemmaId: learningProgress.lemmaId })
+    .from(learningProgress)
+    .where(and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId)))
+    .get();
+  const target = progress?.formId ?? progress?.lemmaId;
+  if (target == null) return null;
+  const places = (await findCardPlaces(db, userId, progress!.formId != null ? "form" : "lemma", target, episodeFilter(scope)))
+    .map((place) => place.example)
+    .filter((example) => example.jellyfinItemId !== null);
+  const next = places[(places.findIndex((place) => place.subtitleId === previous) + 1) % places.length];
+  return next && next.subtitleId !== previous ? next : null;
 }
 
 /** Nächste Karte des Trainers */
@@ -498,7 +516,7 @@ async function describeCard(
       .map((entry) => ({ list: entry.list, note: entry.note, meanings: entry === onlyInList ? [] : (entry.meanings ?? []) }))
       .filter((entry) => entry.note || entry.meanings.length > 0),
     jlpt: (await jlptLevelsFor(db, [lemma.id])).get(lemma.id) ?? null,
-    examples: await findExamples(db, progress.userId, kind, form?.id ?? lemma.id, { progressId, card: stored, video: options.video }, options.episodes),
+    ...await findExamples(db, progress.userId, kind, form?.id ?? lemma.id, { progressId, card: stored, video: options.video }, options.episodes),
     intervals,
   };
 }
@@ -561,6 +579,20 @@ export function placeIndex(progressId: number, reps: number, count: number): num
   return index;
 }
 
+/** Alle Stellen zum Wort einer Karte: die gewählten Folgen zuerst, dann frühe Folgen und darin kurze Sätze. */
+async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: number, episodes?: SQL) {
+  return await findPlaces(db, kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id), {
+    preferred: episodes,
+    orderBy: [
+      ...(episodes ? [sql`CASE WHEN ${episodes} THEN 0 ELSE 1 END`] : []),
+      // Der Satz soll aus der Folge kommen, wegen der das Wort dran ist
+      await seriesRank(db, userId, kind),
+      episodeRank,
+      sql`length(${subtitles.text})`,
+    ],
+  });
+}
+
 /**
  * Bis zu drei Beispielsätze, frühe Folgen zuerst und darin kurze Sätze. Der erste davon wechselt mit jeder
  * Wiederholung, bevorzugt innerhalb der gewählten Folgen und unter Stellen mit Video.
@@ -573,17 +605,8 @@ async function findExamples(
   /** video: schon beim ersten Mal eine Stelle mit Video nehmen, auch wenn sie nicht die früheste ist */
   turn: { progressId: number; card: StoredCard | null; video?: boolean },
   episodes?: SQL,
-): Promise<ReviewExample[]> {
-  const places = await findPlaces(db, kind === "form" ? eq(wordForms.id, id) : eq(wordForms.lemmaId, id), {
-    preferred: episodes,
-    orderBy: [
-      ...(episodes ? [sql`CASE WHEN ${episodes} THEN 0 ELSE 1 END`] : []),
-      // Der Satz soll aus der Folge kommen, wegen der das Wort dran ist
-      await seriesRank(db, userId, kind),
-      episodeRank,
-      sql`length(${subtitles.text})`,
-    ],
-  });
+): Promise<Pick<ReviewCard, "examples" | "sceneCount">> {
+  const places = await findCardPlaces(db, userId, kind, id, episodes);
   const reps = Number(turn.card?.reps ?? 0);
   if (reps > 0 || turn.video) {
     const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
@@ -592,7 +615,10 @@ async function findExamples(
     const [chosen] = choices.slice(placeIndex(turn.progressId, reps, choices.length));
     if (chosen) places.unshift(...places.splice(places.indexOf(chosen), 1));
   }
-  return places.slice(0, 3).map((place) => place.example);
+  return {
+    examples: places.slice(0, 3).map((place) => place.example),
+    sceneCount: places.filter((place) => place.example.jellyfinItemId !== null).length,
+  };
 }
 
 export class ReviewError extends Error {}

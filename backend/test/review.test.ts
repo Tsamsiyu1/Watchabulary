@@ -8,7 +8,7 @@ import { fillMeanings } from "../src/dictionary/fill-meanings.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { addExtraNewCards, addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, placeIndex, ratings } from "../src/review/review.js";
+import { addExtraNewCards, addToDeck, answerCard, getNextCard, getOtherScene, getReviewCounts, getUpcomingExample, placeIndex, ratings } from "../src/review/review.js";
 import { setNewCardOrder, setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 
@@ -238,6 +238,31 @@ describe("Vokabeltrainer", () => {
     }
     await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, more.mediaUnitId)).run();
     expect((await getNextCard(db, userId, scope({ now })))!.examples[0].source).toBe("Test · S1E3");
+  });
+
+  it("wechselt reihum zwischen den Szenen eines Wortes", async () => {
+    await setProgress(db, userId, "form", await formId("猫"), "learning");
+    const card = async () => (await getNextCard(db, userId, scope()))!;
+    const { progressId, sceneCount } = await card();
+    expect(sceneCount).toBe(0);
+    expect(await getOtherScene(db, userId, progressId, scope())).toBeNull();
+
+    // Nur eine Stelle mit Video: Von ihr aus gibt es keine andere
+    const link = (id: number) => db.update(mediaUnits).set({ jellyfinItemId: `item${id}` }).where(eq(mediaUnits.id, id)).run();
+    await link(episode2);
+    expect((await card()).sceneCount).toBe(1);
+    const only = (await getOtherScene(db, userId, progressId, scope(), (await card()).examples[0].subtitleId))!;
+    expect(only.text).toBe("猫がいます。");
+    expect(await getOtherScene(db, userId, progressId, scope(), only.subtitleId)).toBeNull();
+
+    await link(episode1);
+    expect((await card()).sceneCount).toBe(2);
+    const second = (await getOtherScene(db, userId, progressId, scope(), only.subtitleId))!;
+    expect(second.text).toBe("猫を見ました。");
+    expect(await getOtherScene(db, userId, progressId, scope(), second.subtitleId)).toEqual(only);
+
+    // Karten anderer Nutzer
+    expect(await getOtherScene(db, userId + 1, progressId, scope())).toBeNull();
   });
 
   it("verteilt die Stellen gleichmäßig", () => {

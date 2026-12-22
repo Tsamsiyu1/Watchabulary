@@ -7,7 +7,7 @@ import type { Db } from "../db/index.js";
 import { mediaUnits, subtitles } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
-import { createScenePlaybacks, cutScene, newPlaybackId } from "../jellyfin/scene.js";
+import { createScenePlaybacks, cutScene, newPlaybackId, qualityQuery, type SceneSettings } from "../jellyfin/scene.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
@@ -23,6 +23,8 @@ export interface JellyfinRouteDeps {
   readonly jellyfinSession: JellyfinSession | null;
   /** Eingerichtete Untertitelquellen */
   readonly subtitleProviders: SubtitleProvider[];
+  /** Bildqualität, Vor- und Nachlauf der Szenen */
+  readonly sceneSettings: SceneSettings;
   /** Hook für Routen, die die gemeinsame Bibliothek ändern */
   requireAdmin: onRequestAsyncHookHandler;
 }
@@ -44,9 +46,6 @@ const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
  * HLS-Playlists und Segmente. Alles andere wird abgelehnt.
  */
 const VIDEO_PATH = /^(master\.m3u8|main\.m3u8|hls1\/[\w-]+\/[\w-]+\.(ts|mp4|m4s))$/;
-
-/** Höchstens so viel Datenrate für Szenen (Bit/s). */
-const MAX_STREAMING_BITRATE = 8_000_000;
 
 export async function registerJellyfinRoutes(app: FastifyInstance, deps: JellyfinRouteDeps) {
   const { db, tokenizer, requireAdmin } = deps;
@@ -79,7 +78,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       AudioCodec: "aac",
       TranscodingMaxAudioChannels: "2",
       SegmentContainer: "ts",
-      MaxStreamingBitrate: String(MAX_STREAMING_BITRATE),
+      ...qualityQuery(deps.sceneSettings.videoQuality),
       BreakOnNonKeyFrames: "true",
       SubtitleMethod: "Drop",
     });
@@ -362,7 +361,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     };
     const variant = (await load(`master.m3u8?${query}`)).split(/\r?\n/).find((text) => text && !text.startsWith("#"));
     if (!variant || !/^main\.m3u8(\?|$)/.test(variant)) throw new JellyfinError("Unexpected response from Jellyfin");
-    const clip = cutScene(await load(variant), line.startTime, line.endTime);
+    const clip = cutScene(await load(variant), line.startTime, line.endTime, deps.sceneSettings);
     if (!clip) return reply.code(404).send({ error: "This line is outside the video" });
     if (!clip.segments.every((uri) => VIDEO_PATH.test(uri.split("?")[0]))) throw new JellyfinError("Unexpected response from Jellyfin");
 
