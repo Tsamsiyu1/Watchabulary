@@ -7,6 +7,7 @@
   --accent: #c2410c;
   --accent-soft: #fff1e8;
   --known: #15803d;
+  --learned: #2563eb;
   --learning: #b45309;
   --radius: 10px;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -423,8 +424,8 @@ button.link {
 }
 
 .badge-known {
-  background: #dcfce7;
-  color: var(--known);
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .badge-learning {
@@ -1540,7 +1541,7 @@ button.play {
 }
 
 .progress-bar .segment.learned {
-  background: var(--known);
+  background: var(--learned);
 }
 
 .progress-bar .segment.learning {
@@ -1702,7 +1703,7 @@ button.play {
 .known-words strong {
   font-size: 2rem;
   line-height: 1.2;
-  color: var(--known);
+  color: var(--learned);
 }
 
 .known-words .hint {
@@ -1760,7 +1761,7 @@ button.play {
   overflow: hidden;
 }
 
-.jlpt-bar .segment.learned { background: var(--known); }
+.jlpt-bar .segment.learned { background: var(--learned); }
 .jlpt-bar .segment.learning { background: var(--learning); }
 .jlpt-bar .segment.seen { background: #a5a196; }
 
@@ -1785,7 +1786,7 @@ button.play {
   background: var(--line);
 }
 
-.swatch.learned { background: var(--known); }
+.swatch.learned { background: var(--learned); }
 .swatch.learning { background: var(--learning); }
 .swatch.seen { background: #a5a196; }
 
