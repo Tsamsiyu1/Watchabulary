@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { lemmaMeanings, lemmas, mediaUnits, wordForms } from "../db/schema.js";
 import { findPlaces, type ReviewExample } from "../review/review.js";
+import { isStudied } from "../study/studied.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { lemmaHasMeaning } from "./learnable.js";
 
@@ -129,9 +130,13 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
   };
 }
 
-/** Zufällige Stelle mit Video, an der das Wort vorkommt, nach Möglichkeit nicht wieder `previous`. */
-export async function findScene(db: Db, id: number, previous?: number): Promise<ReviewExample | null> {
-  const places = (await findPlaces(db, and(eq(wordForms.lemmaId, id), isNotNull(mediaUnits.jellyfinItemId))!)).map((p) => p.example);
+/**
+ * Zufällige Stelle mit Video, an der das Wort vorkommt, nach Möglichkeit nicht wieder `previous`. Mit `userId` nur aus
+ * Folgen, die der Nutzer lernt.
+ */
+export async function findScene(db: Db, id: number, { previous, userId }: { previous?: number; userId?: number } = {}): Promise<ReviewExample | null> {
+  const studied = userId === undefined ? undefined : isStudied(userId);
+  const places = (await findPlaces(db, and(eq(wordForms.lemmaId, id), isNotNull(mediaUnits.jellyfinItemId), studied)!)).map((p) => p.example);
   const others = places.filter((place) => place.subtitleId !== previous);
   const choices = others.length ? others : places;
   return choices[Math.floor(Math.random() * choices.length)] ?? null;
@@ -140,11 +145,12 @@ export async function findScene(db: Db, id: number, previous?: number): Promise<
 /** So viele Stellen zeigt die Liste eines Wortes höchstens */
 export const PLACES_SHOWN = 50;
 
-/** Stellen eines Wortes in allen Medien, die mit Video zuerst. */
-export async function listPlaces(db: Db, id: number): Promise<{ total: number; places: ReviewExample[] }> {
+/** Stellen eines Wortes in allen Medien, die mit Video zuerst. Ein Video haben nur Folgen, die der Nutzer lernt. */
+export async function listPlaces(db: Db, userId: number, id: number): Promise<{ total: number; places: ReviewExample[] }> {
   const places = await findPlaces(db, eq(wordForms.lemmaId, id), {
+    userId,
     orderBy: [
-      sql`CASE WHEN ${mediaUnits.jellyfinItemId} IS NULL THEN 1 ELSE 0 END`,
+      sql`CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL AND ${isStudied(userId)} THEN 0 ELSE 1 END`,
       sql`${mediaUnits.mediaId}`,
       sql`coalesce(${mediaUnits.season}, 9000)`,
       sql`coalesce(${mediaUnits.number}, 0)`,

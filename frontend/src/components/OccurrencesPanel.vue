@@ -12,8 +12,9 @@ import {
   type ReviewExample,
   type VocabularyItem,
 } from "../api/client";
-import { authConfig, currentUser } from "../auth";
+import { currentUser } from "../auth";
 import { playScene, sceneOf } from "../scene";
+import { canPlay } from "../videos";
 import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
 
@@ -66,9 +67,8 @@ const parts = (o: Place) => [
   o.text.slice(o.positionEnd),
 ];
 
-const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 
-/** Szene aus Jellyfin abspielen (nur wenn die Folge mit einem Video verknüpft ist). */
+/** Szene aus Jellyfin abspielen (nur wenn die Folge mit einem Video verknüpft ist und der Nutzer sie lernt). */
 function play(o: Place) {
   const scene = sceneOf(o);
   if (scene) playScene(scene);
@@ -144,7 +144,7 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
           <button type="button" class="time" title="Show context" @click="toggleContext(o.subtitleId)">
             {{ formatTime(o.startTime) }}
           </button>
-          <button v-if="canPlay && o.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
+          <button v-if="canPlay && o.jellyfinItemId && (!unit || unit.studying)" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
         </div>
         <div lang="ja">
           <p v-if="!unit" class="muted occurrence-source">{{ o.source }}</p>

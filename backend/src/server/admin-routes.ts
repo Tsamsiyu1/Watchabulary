@@ -136,7 +136,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   app.get<{ Params: { id: string } }>("/api/admin/words/:id/scene", (request, reply) =>
     run(reply, async () => {
       const { previous } = z.object({ previous: z.coerce.number().int().optional() }).parse(request.query);
-      return (await findScene(db, idSchema.parse(request.params.id), previous)) ?? reply.code(404).send({ error: "No video for this word" });
+      return (await findScene(db, idSchema.parse(request.params.id), { previous })) ?? reply.code(404).send({ error: "No video for this word" });
     }),
   );
 

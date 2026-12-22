@@ -6,6 +6,7 @@ import { jlptWords, lemmas, mediaUnits, users, wordForms } from "../src/db/schem
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
+import { startStudy } from "../src/study/studies.js";
 import { setProgress } from "../src/users/users.js";
 import { getJlptVocabulary } from "../src/vocabulary/jlpt-vocabulary.js";
 import { getJlptStats } from "../src/vocabulary/jlpt.js";
@@ -72,14 +73,21 @@ describe("Wortliste einer JLPT-Stufe", () => {
     expect((await getJlptVocabulary(db, userId, "lemma", 5)).map((item) => item.baseForm)).not.toContain("猫");
   });
 
-  it("kennt Beispielszenen und Stellen aus allen Medien, die mit Video zuerst", async () => {
+  it("kennt Beispielszenen und Stellen aus allen Medien, Videos nur aus dem, was der Nutzer lernt", async () => {
     const cat = await lemma("猫");
     expect(await findScene(db, cat)).toBeNull();
     await db.update(mediaUnits).set({ jellyfinItemId: "a".repeat(32) }).where(eq(mediaUnits.id, second)).run();
+    // Ohne „+ Study“ gibt es kein Video, nur die Wörterverwaltung (ohne Nutzer) kennt es
+    expect((await getJlptVocabulary(db, userId, "lemma", 5)).some((item) => item.hasScene)).toBe(false);
+    expect(await findScene(db, cat, { userId })).toBeNull();
+    expect((await listPlaces(db, userId, cat)).places.every((place) => place.jellyfinItemId === null)).toBe(true);
+    expect((await findScene(db, cat))!.mediaUnitId).toBe(second);
+
+    await startStudy(db, userId, { mediaUnitId: second });
     const scenes = Object.fromEntries((await getJlptVocabulary(db, userId, "lemma", 5)).map((item) => [item.baseForm, item.hasScene]));
     expect(scenes).toEqual({ 猫: true, 見る: true, 魚: false });
-    expect((await findScene(db, cat))!.mediaUnitId).toBe(second);
-    const { total, places } = await listPlaces(db, cat);
+    expect((await findScene(db, cat, { userId }))!.mediaUnitId).toBe(second);
+    const { total, places } = await listPlaces(db, userId, cat);
     expect(total).toBe(3);
     expect(places.map((place) => place.source)).toEqual(["Zwei · S1E1", "Zwei · S1E1", "Eins · S1E1"]);
   });

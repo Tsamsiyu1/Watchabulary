@@ -3,12 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
 import { createTestDb } from "./helpers/db.js";
-import { jlptWords, learningProgress, lemmas, media, mediaUnits, reviewLogs, users, wordForms } from "../src/db/schema.js";
+import { jlptWords, learningProgress, lemmas, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../src/db/schema.js";
 import { fillMeanings } from "../src/dictionary/fill-meanings.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { addExtraNewCards, addToDeck, answerCard, getNextCard, getOtherScene, getReviewCounts, getUpcomingExample, placeIndex, ratings } from "../src/review/review.js";
+import { startStudy, type StudyTarget } from "../src/study/studies.js";
 import { setNewCardOrder, setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 
@@ -237,25 +238,35 @@ describe("Vokabeltrainer", () => {
       now = new Date((await answerCard(db, userId, one.progressId, ratings.again, now)).dueAt);
     }
     await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, more.mediaUnitId)).run();
+    await startStudy(db, userId, { mediaUnitId: more.mediaUnitId });
     expect((await getNextCard(db, userId, scope({ now })))!.examples[0].source).toBe("Test · S1E3");
   });
 
   it("wechselt reihum zwischen den Szenen eines Wortes", async () => {
     await setProgress(db, userId, "form", await formId("猫"), "learning");
-    const card = async () => (await getNextCard(db, userId, scope()))!;
-    const { progressId, sceneCount } = await card();
+    const { progressId, sceneCount } = (await getNextCard(db, userId, scope()))!;
+    // „+ Study“ nimmt weitere Wörter auf, hier geht es immer um 猫
+    const card = async () => (await getNextCard(db, userId, scope({ cards: [progressId] })))!;
     expect(sceneCount).toBe(0);
     expect(await getOtherScene(db, userId, progressId, scope())).toBeNull();
 
     // Nur eine Stelle mit Video: Von ihr aus gibt es keine andere
     const link = (id: number) => db.update(mediaUnits).set({ jellyfinItemId: `item${id}` }).where(eq(mediaUnits.id, id)).run();
     await link(episode2);
+    // Ohne „+ Study“ bleibt es beim Satz
+    expect((await card()).sceneCount).toBe(0);
+    expect((await card()).examples.every((example) => example.jellyfinItemId === null)).toBe(true);
+    expect(await getOtherScene(db, userId, progressId, scope())).toBeNull();
+    await startStudy(db, userId, { mediaUnitId: episode2 });
     expect((await card()).sceneCount).toBe(1);
-    const only = (await getOtherScene(db, userId, progressId, scope(), (await card()).examples[0].subtitleId))!;
+    const only = (await getOtherScene(db, userId, progressId, scope()))!;
+    expect((await card()).examples[0].subtitleId).toBe(only.subtitleId);
     expect(only.text).toBe("猫がいます。");
     expect(await getOtherScene(db, userId, progressId, scope(), only.subtitleId)).toBeNull();
 
     await link(episode1);
+    expect((await card()).sceneCount).toBe(1);
+    await startStudy(db, userId, { mediaUnitId: episode1 });
     expect((await card()).sceneCount).toBe(2);
     const second = (await getOtherScene(db, userId, progressId, scope(), only.subtitleId))!;
     expect(second.text).toBe("猫を見ました。");
@@ -263,6 +274,43 @@ describe("Vokabeltrainer", () => {
 
     // Karten anderer Nutzer
     expect(await getOtherScene(db, userId + 1, progressId, scope())).toBeNull();
+  });
+
+  it("zeigt Videos nur aus dem, was der Nutzer lernt: Serie, Staffel, Folge oder Film", async () => {
+    const season2 = (
+      await importSubtitles(db, tokenizer, dictionary, { content: srt(["猫だ。"]), media: { title: "Test", type: "anime" }, unit: { type: "episode", season: 2, number: 1 } })
+    ).mediaUnitId;
+    const movie = (
+      await importSubtitles(db, tokenizer, dictionary, { content: srt(["猫が寝る。"]), media: { title: "Film", type: "anime" }, unit: { type: "movie", season: null, number: null } })
+    ).mediaUnitId;
+    await db.update(mediaUnits).set({ jellyfinItemId: "item" }).run();
+    await setProgress(db, userId, "form", await formId("猫"), "learning");
+    const { mediaId } = (await db.select().from(mediaUnits).where(eq(mediaUnits.id, episode1)).get())!;
+    const { progressId } = (await getNextCard(db, userId, scope()))!;
+    // „+ Study“ nimmt weitere Wörter auf, hier geht es immer um 猫
+    const cat = async () => (await getNextCard(db, userId, scope({ cards: [progressId] })))!;
+
+    const cases: [StudyTarget, number[]][] = [
+      [{ mediaUnitId: movie }, [movie]],
+      [{ mediaId, season: 2 }, [season2]],
+      [{ mediaId, season: 1 }, [episode1, episode2]],
+      [{ mediaId }, [episode1, episode2, season2]],
+    ];
+    for (const [target, units] of cases) {
+      await db.delete(studies).run();
+      await startStudy(db, userId, target);
+      const card = await cat();
+      expect(card.sceneCount).toBe(units.length);
+      // Auch der Satz kommt bevorzugt von dort
+      expect(units).toContain(card.examples[0].mediaUnitId);
+      expect(card.examples.filter((e) => e.jellyfinItemId !== null).map((e) => e.mediaUnitId).sort()).toEqual(units);
+    }
+
+    // „+ Study“ eines anderen Nutzers zählt nicht
+    await db.delete(studies).run();
+    const [other] = await db.insert(users).values({ username: "other" }).returning({ id: users.id }).all();
+    await startStudy(db, other.id, { mediaId });
+    expect((await cat()).sceneCount).toBe(0);
   });
 
   it("verteilt die Stellen gleichmäßig", () => {

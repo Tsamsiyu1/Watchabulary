@@ -7,9 +7,10 @@ import BottomNav from "./components/BottomNav.vue";
 import ModeToggle from "./components/ModeToggle.vue";
 import { showBadge } from "./install";
 import { loadReminder } from "./reminder";
-import { currentScene } from "./scene";
+import { closeScene, currentScene } from "./scene";
 import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
 import { useSignOut } from "./sign-out";
+import { videosAllowed } from "./videos";
 
 const route = useRoute();
 const signOut = useSignOut();
@@ -30,6 +31,8 @@ watch(
 const dueTotal = computed(() => (dueCounts.value ? dueCounts.value.new + dueCounts.value.learning + dueCounts.value.review : 0));
 
 watch(dueTotal, showBadge);
+// Unterwegs vom WLAN in mobile Daten gewechselt: Auch der große Player lädt dann nichts mehr
+watch(videosAllowed, (allowed) => allowed || closeScene());
 </script>
 
 <template>

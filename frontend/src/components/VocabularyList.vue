@@ -2,8 +2,8 @@
 import { computed, ref, watch, type Ref } from "vue";
 
 import { api, formatTime, type JlptVocabularyItem, type ListVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
-import { authConfig } from "../auth";
 import { playScene, sceneOf } from "../scene";
+import { canPlay } from "../videos";
 import { learningMode } from "../settings";
 import AddToList from "./AddToList.vue";
 import FuriganaText from "./FuriganaText.vue";
@@ -79,7 +79,6 @@ const setStatus = (item: Item, status: ProgressStatus) =>
 const jlptItem = (item: VocabularyItem | JlptVocabularyItem) => ("lemmaId" in item ? item : null);
 /** Nur in eigenen Listen */
 const noteOf = (item: VocabularyItem | JlptVocabularyItem | ListVocabularyItem) => ("note" in item ? item.note : "");
-const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Zuletzt gezeigte Stelle je Wort, damit beim nächsten Klick eine andere kommt */
 const shownScene = new Map<number, number>();
 const showScene = (lemmaId: number) =>

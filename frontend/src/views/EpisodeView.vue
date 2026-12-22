@@ -7,6 +7,7 @@ import ProgressBar from "../components/ProgressBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import VocabularyList from "../components/VocabularyList.vue";
 import { currentUser } from "../auth";
+import { videosAllowed } from "../videos";
 import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
@@ -67,7 +68,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} subtitle lines</p>
         <button
-          v-if="unit.jellyfinItemId && currentUser?.isAdmin"
+          v-if="unit.jellyfinItemId && currentUser?.isAdmin && videosAllowed"
           type="button"
           class="watch-button"
           @click="playScene({ itemId: unit.jellyfinItemId, mediaSourceId: unit.jellyfinMediaSourceId, title: `${unit.mediaTitle} · ${unitLabel(unit)}` })"

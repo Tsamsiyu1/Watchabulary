@@ -2,6 +2,7 @@ import Hls from "hls.js";
 import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 
 import { api, type PreparedScene, type SceneRequest } from "./api/client";
+import { videosAllowed } from "./videos";
 
 /** Wie Szenen beim Lernen laufen. Gilt pro Gerät: am Handy will man oft etwas anderes als am PC. */
 export interface PlaybackSettings {
@@ -95,6 +96,9 @@ export function preloadScene(next: SceneRequest | null, keep?: SceneRequest | nu
     // Klappt es nicht, wird die Szene erst beim Abspielen geladen
   });
 }
+
+// Etwa beim Wechsel vom WLAN in mobile Daten: auch das laufende Vorausladen abbrechen
+watch(videosAllowed, (allowed) => allowed || preloadScene(null), { flush: "sync" });
 
 /** Vorgeladene Szene verwenden oder jetzt vorbereiten */
 async function takeScene(subtitleId: number): Promise<PreparedScene> {
