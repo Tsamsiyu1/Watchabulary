@@ -78,7 +78,7 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
         </div>
         <JlptBadge :level="word.jlpt" />
         <span class="muted count" title="Times spoken, all forms together">{{ word.occurrenceCount }}×</span>
-        <button type="button" class="button small" :disabled="busy" :aria-label="`I know ${word.text}`" title="I already know this word" @click="markKnown(word)">
+        <button type="button" class="button small" :disabled="busy" :aria-label="`I know ${word.text}`" title="I already know this word, mark it as learned" @click="markKnown(word)">
           Know it
         </button>
       </li>

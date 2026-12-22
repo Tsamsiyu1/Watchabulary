@@ -89,7 +89,7 @@ async function rankWords(db: Db, userId: number, mode: LearningMode, mediaUnitId
   const stage = stageOf(sql`lp.status`, sql`lp.card`);
   const progress = await db.rows<ProgressRow>(sql`
     SELECT ${target} AS target, ${lemmaId} AS "lemmaId", ${stage} AS stage,
-      CASE WHEN ${stage} IN ('known', 'learned') OR (lp.status = 'learning' AND ${cardStateOf(sql`lp.card`)} = 2) THEN 1 ELSE 0 END AS understood
+      CASE WHEN ${stage} = 'learned' OR (lp.status = 'learning' AND ${cardStateOf(sql`lp.card`)} = 2) THEN 1 ELSE 0 END AS understood
     FROM ${from}
     WHERE lp.user_id = ${userId} AND ${target} IS NOT NULL
   `);

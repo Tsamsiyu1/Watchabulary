@@ -47,7 +47,7 @@ async function refresh() {
 /** In der Vorbereitung als bekannt markiert: auch in der Wortliste darunter */
 async function onKnown(word: PreparationWord) {
   const item = items.value.find((entry) => entry.kind === word.kind && entry.id === word.id);
-  if (item) Object.assign(item, { status: "known", stage: "known" });
+  if (item) Object.assign(item, { status: "known", stage: "learned" });
   await refresh();
 }
 

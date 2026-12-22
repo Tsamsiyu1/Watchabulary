@@ -86,8 +86,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
           </div>
           <ProgressBar :progress="overall" />
           <dl class="overall-stats">
-            <div title="Marked as known by you"><dt><span class="swatch learned" aria-hidden="true" />Known</dt><dd>{{ overall.known }}</dd></div>
-            <div title="Not due again for at least 3 months"><dt><span class="swatch learned" aria-hidden="true" />Learned</dt><dd>{{ overall.mastered }}</dd></div>
+            <div title="Marked as learned by you, or not due again for at least 3 months"><dt><span class="swatch learned" aria-hidden="true" />Learned</dt><dd>{{ overall.learned }}</dd></div>
             <div title="Reviewed before, due again within 3 months"><dt><span class="swatch learning" aria-hidden="true" />Currently learning</dt><dd>{{ overall.learning }}</dd></div>
             <div title="Picked for learning, not reviewed yet"><dt><span class="swatch planned" aria-hidden="true" />In progress</dt><dd>{{ overall.planned }}</dd></div>
             <div><dt><span class="swatch" aria-hidden="true" />New</dt><dd>{{ overall.new }}</dd></div>

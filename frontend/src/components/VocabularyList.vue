@@ -31,14 +31,13 @@ const stageLabels: Record<Stage, string> = {
   planned: "in progress",
   learning: "currently learning",
   learned: "learned",
-  known: "known",
   ignored: "ignored",
 };
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
   return props.items.filter((item) => {
-    if (stageFilter.value === "open" && ["learned", "known", "ignored"].includes(item.stage)) return false;
+    if (stageFilter.value === "open" && ["learned", "ignored"].includes(item.stage)) return false;
     if (stageFilter.value !== "open" && stageFilter.value !== "all" && item.stage !== stageFilter.value) return false;
     if (!q) return true;
     return (
@@ -102,7 +101,6 @@ const showScene = (lemmaId: number) =>
       <option value="planned">In progress</option>
       <option value="learning">Currently learning</option>
       <option value="learned">Learned</option>
-      <option value="known">Known</option>
       <option value="ignored">Ignored</option>
     </select>
     <span class="muted">{{ filtered.length }} {{ learningMode === "form" && unit ? "forms" : "words" }}</span>
@@ -117,7 +115,7 @@ const showScene = (lemmaId: number) =>
       <li
         v-for="item in filtered"
         :key="`${item.kind}-${item.id}`"
-        :class="['vocab-item', `status-${item.status}`, { selected: selected?.id === item.id }]"
+        :class="['vocab-item', `stage-${item.stage}`, { selected: selected?.id === item.id }]"
         @click="selected = item"
       >
         <!-- JLPT-Listen kennen nur Grundformen, die gelernte Form steht darunter -->

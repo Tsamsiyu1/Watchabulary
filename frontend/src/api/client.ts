@@ -4,19 +4,18 @@ export type ProgressStatus = "new" | "learning" | "known" | "ignored";
 /** Lernfortschritt (global: ein gelerntes Wort zählt überall, wo es vorkommt). */
 /**
  * Lernstufe eines Wortes: planned = ausgewählt, noch nie abgefragt („In progress“), learning = schon abgefragt
- * („Currently learning“), learned = erst in Monaten wieder dran
+ * („Currently learning“), learned = von Hand markiert (Status "known") oder
+ * im Trainer erst in Monaten wieder dran
  */
-export type Stage = "new" | "planned" | "learning" | "learned" | "known" | "ignored";
+export type Stage = "new" | "planned" | "learning" | "learned" | "ignored";
 
 export interface VocabularyProgress {
   total: number;
-  known: number;
-  mastered: number;
+  learned: number;
   learning: number;
   planned: number;
   ignored: number;
   new: number;
-  learned: number;
   percent: number;
 }
 

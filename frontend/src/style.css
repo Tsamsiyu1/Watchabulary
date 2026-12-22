@@ -463,8 +463,8 @@ button.link {
   background: var(--accent-soft);
 }
 
-.vocab-item.status-known .vocab-word .word,
-.vocab-item.status-ignored .vocab-word .word {
+.vocab-item.stage-learned .vocab-word .word,
+.vocab-item.stage-ignored .vocab-word .word {
   color: var(--muted);
 }
 
@@ -512,7 +512,6 @@ button.link {
   font-size: 0.75rem;
 }
 
-.badge-known,
 .badge-learned {
   background: var(--blue-soft);
   color: var(--blue);

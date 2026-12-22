@@ -57,7 +57,7 @@ const rows = computed(() =>
       </li>
     </ul>
     <ul class="jlpt-legend" aria-label="Colors">
-      <li title="Known, or not due again for at least 3 months"><span class="swatch learned" aria-hidden="true" />Learned</li>
+      <li title="Marked as learned by you, or not due again for at least 3 months"><span class="swatch learned" aria-hidden="true" />Learned</li>
       <li title="Reviewed before, due again within 3 months"><span class="swatch learning" aria-hidden="true" />Currently learning</li>
       <li title="Picked for learning, not reviewed yet"><span class="swatch planned" aria-hidden="true" />In progress</li>
       <li><span class="swatch seen" aria-hidden="true" />In your media, not picked yet</li>

@@ -77,7 +77,7 @@ Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.j
 Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
 
 - Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
-- **Learned** (blau) = „Known“ oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
+- **Learned** (blau) = von Hand mit „Learned“ markiert (wird dann nicht abgefragt) oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
@@ -85,7 +85,7 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 
 Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
 
-- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort mit „Known“ oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
+- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort, das man von Hand mit „Learned“ markiert hat, oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
 - Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
 - Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
 - „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
@@ -366,7 +366,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/media-units/:id/comprehension` | Verstandener Anteil der gesprochenen Wörter und die 20 nützlichsten Wörter |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
-| `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
+| `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known` für „Learned“ von Hand, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
 | `GET` | `/api/push` | Öffentlicher Schlüssel für Push-Nachrichten |
 | `POST`, `PUT`, `DELETE` | `/api/push/device` | Erinnerung auf einem Gerät abfragen, einschalten (`endpoint`, `keys`, `time`, `timeZone`), ausschalten |

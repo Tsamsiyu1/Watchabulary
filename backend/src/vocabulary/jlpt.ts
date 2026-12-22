@@ -36,7 +36,7 @@ export interface JlptLevelStats {
   listTotal: number;
   /** Davon in deinen Untertiteln vorhanden */
   inMedia: number;
-  /** Davon gelernt („Known“ oder im Trainer fest gelernt) */
+  /** Davon gelernt (von Hand markiert oder im Trainer) */
   learned: number;
   /** Davon schon abgefragt, aber noch nicht fest */
   learning: number;
@@ -64,7 +64,7 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
     ),
     per_lemma AS (
       SELECT lj.level, lj.lemma_id,
-        max(CASE ${stage} WHEN 'known' THEN 3 WHEN 'learned' THEN 3 WHEN 'learning' THEN 2 WHEN 'planned' THEN 1 ELSE 0 END) AS best
+        max(CASE ${stage} WHEN 'learned' THEN 3 WHEN 'learning' THEN 2 WHEN 'planned' THEN 1 ELSE 0 END) AS best
       FROM lemma_jlpt lj
       JOIN used ON used.lemma_id = lj.lemma_id
       ${progressJoin}

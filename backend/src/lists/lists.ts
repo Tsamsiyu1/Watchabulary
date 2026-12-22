@@ -92,7 +92,7 @@ export async function getLists(db: Db, userId: number, mode: LearningMode, id?: 
   return await db.rows<VocabularyList>(sql`
     WITH per_word AS (
       SELECT lw.list_id, lw.id,
-        max(CASE ${stageOf(sql`lp.status`, sql`lp.card`)} WHEN 'known' THEN 3 WHEN 'learned' THEN 3 WHEN 'learning' THEN 2 WHEN 'planned' THEN 1 ELSE 0 END) AS best
+        max(CASE ${stageOf(sql`lp.status`, sql`lp.card`)} WHEN 'learned' THEN 3 WHEN 'learning' THEN 2 WHEN 'planned' THEN 1 ELSE 0 END) AS best
       FROM vocabulary_list_words lw ${progress}
       WHERE lw.list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = ${userId})
         ${id === undefined ? sql`` : sql`AND lw.list_id = ${id}`}
