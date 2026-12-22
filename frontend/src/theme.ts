@@ -93,9 +93,10 @@ function setVariables(variables: Record<string, string>) {
   applied = Object.keys(variables);
 }
 
-/** Die Leiste des Handys über der App bekommt die Farbe der Kopfzeile */
+/** Die Leiste des Handys über der App bekommt die Farbe, die darunter anschließt: Kopfzeile oder, auf dem Handy, Hintergrund */
 function colorStatusBar() {
-  const color = getComputedStyle(root).getPropertyValue("--surface").trim();
+  const phone = window.matchMedia("(max-width: 720px)").matches;
+  const color = getComputedStyle(root).getPropertyValue(phone ? "--bg" : "--surface").trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
 }
 
