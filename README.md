@@ -11,6 +11,8 @@ frontend/                Vue 3 + TypeScript + Vite
 backend/
   src/
     cli/                 Kommandozeilen-Werkzeuge (Import, Migrationen)
+    anki/                Export als Anki-Stapel
+    backup/              Lernstand sichern und wiederherstellen
     db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
     import/              Import von Untertiteln
     media/               Serien, Filme, Episoden
@@ -47,6 +49,17 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
 
+## Backup und Anki
+
+Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.json.gz`): Wörter mit FSRS-Karten, alle Bewertungen, Einstellungen des Trainers und welche Serien, Staffeln und Folgen er lernt. Untertitel, Bilder und das Konto gehören nicht dazu. Wer den ganzen Server sichern will, sichert `DATA_DIR` und gegebenenfalls Postgres.
+
+- Beim Wiederherstellen gilt entweder je Wort der neuere Stand („Combine“), oder das Backup ersetzt alles („Replace“). Die Einstellungen kommen nur beim Ersetzen mit oder wenn das Konto noch nichts gelernt hat.
+- Wörter und Serien stehen mit Namen in der Datei, nicht mit IDs. Ein Backup lässt sich deshalb auch auf einem anderen Server einspielen, mit SQLite wie mit Postgres. Fehlende Wörter werden angelegt, Beispielsätze gibt es, sobald die Folgen importiert sind. Fehlt eine gelernte Serie noch, meldet das die App.
+- Vorhandene Wörter ändert ein Backup nie, denn sie gelten für alle Nutzer. Fehlende legt es bei Nutzern ohne Admin-Rechte nur an, wenn die eigene Textanalyse sie bestätigt, mit der Bedeutung aus dem Wörterbuch.
+- Eine neue Spalte zum Lernstand gehört auch nach `backend/src/backup/`. Können ältere Versionen die Datei dann nicht mehr lesen, dort `BACKUP_VERSION` erhöhen.
+
+„Export to Anki“ schreibt die Karten des Trainers (im eingestellten Lernmodus) als `.apkg`, das Anki, AnkiDroid und AnkiMobile direkt öffnen: Wort, Lesung als Furigana, Bedeutung, Grundform, Grammatik, JLPT-Stufe und ein Beispielsatz mit Fundstelle. Abstand und Fälligkeit sind enthalten, Anki übernimmt sie mit „Import any learning progress“. Ein späterer Export aktualisiert dieselben Notizen. Ton und Bild sind nicht dabei.
+
 ## Dashboard und Lernfortschritt
 
 Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
@@ -55,6 +68,14 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 - **Learned** (blau) = „Known“ oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
+
+### Statistik
+
+„Statistics“ in der Kopfzeile zeigt die Serie an Lerntagen, die Wiederholungen pro Tag (30 oder 90 Tage) und was in den nächsten 14 Tagen fällig wird. Die laufende Serie steht auch auf der Startseite unter „Today“.
+
+- Ein Lerntag zählt ab einer beantworteten Karte und beginnt um 4 Uhr morgens Ortszeit. Hat man heute noch nicht gelernt, bleibt die Serie bis zum Ende des Tages bestehen.
+- Serie und Wiederholungen zählen beide Lernmodi zusammen, auch rückwirkend, denn jede Bewertung steht in `review_logs`. Die Vorschau gilt für den eingestellten Lernmodus.
+- In der Vorschau zählt Überfälliges zu heute. Neue Wörter sind nicht dabei, und jede Karte steht nur mit ihrem nächsten Termin drin.
 
 ### JLPT
 
@@ -76,7 +97,7 @@ Lesung, Bedeutungen und Notiz lassen sich je Liste ändern. Das gilt nur dort, d
 { "format": "watchabulary-list", "version": 1, "name": "Naruto", "words": [{ "word": "影分身の術", "meanings": ["Shadow Clone Technique"] }] }
 ```
 
-Eine Liste fasst höchstens 5000 Wörter.
+Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands sind Listen nicht enthalten, sie sichert man mit „Export“. Wörter, deren Bedeutung nur in einer Liste steht, fehlen im Anki-Export.
 
 ### Bilder (Jellyfin oder TMDB)
 
@@ -304,6 +325,7 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
 | `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
+| `GET` | `/api/stats?timeZone=` | Serie an Lerntagen, Wiederholungen pro Tag und Vorschau, `timeZone` z. B. `Europe/Berlin` |
 | `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, abgefragt, ausgewählt) |
 | `GET` | `/api/jlpt/:level/vocabulary` | Wörter einer Stufe (`1` bis `5`), die in den Medien vorkommen |
 | `GET` | `/api/words/:id/places` | Sätze mit einem Wort (Grundform) aus allen Medien, höchstens 50 |
@@ -327,6 +349,9 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `POST` | `/api/lists/import` | Inhalt so einer Datei als neue Liste anlegen |
 | `POST` | `/api/lists/:id/words` | Wort eintippen (`word`, optional `reading`, `meanings`, `note`) oder Wörter der App aufnehmen (`kind`, `ids`, optional `mediaUnitId`) |
 | `PUT`, `DELETE` | `/api/lists/:id/words/:wordId` | Lesung, Bedeutungen und Notiz in der Liste ändern / Wort herausnehmen |
+| `GET` | `/api/backup` | Eigenen Lernstand als Datei sichern |
+| `POST` | `/api/backup/restore?mode=merge\|replace` | Backup wiederherstellen (multipart: `file`) |
+| `GET` | `/api/export/anki?words=all\|started&dayStart=` | Karten des Trainers als Anki-Stapel (`.apkg`) |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
 | `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
 | `PUT`, `DELETE` | `/api/media/:id/study?season=` | Serie, Film oder eine Staffel lernen, samt späterer Folgen, bzw. nicht mehr lernen |

@@ -316,18 +316,18 @@ async function findMediaUnit(tx: Db, mediaId: number, unit: ImportSubtitlesInput
   return found?.id ?? null;
 }
 
-/** Legt eine Grundform mit Bedeutungen und Kanji an. Gibt es sie schon, bleibt sie unverändert. */
+/** Legt eine Grundform mit Bedeutungen und Kanji an. Gibt es sie schon, bleibt sie, wie sie ist. */
 export async function insertLemma(
   tx: Db,
-  lemma: { baseForm: string; pos: string; reading: string | null; dictionaryForm: string | null },
-  entry: DictionaryEntry | null,
+  word: Pick<typeof lemmas.$inferInsert, "baseForm" | "pos" | "reading" | "dictionaryForm">,
+  entry: Pick<DictionaryEntry, "meanings"> & { jmdictId: string | null } | null,
 ): Promise<void> {
-  const [row] = await tx
+  const row = await tx
     .insert(lemmas)
-    .values({ ...lemma, jmdictId: entry?.jmdictId ?? null })
+    .values({ ...word, jmdictId: entry?.jmdictId ?? null })
     .onConflictDoNothing()
     .returning({ id: lemmas.id })
-    .all();
+    .get();
   if (!row) return;
 
   if (entry?.meanings.length) {
@@ -336,7 +336,7 @@ export async function insertLemma(
       .onConflictDoNothing()
       .run();
   }
-  await insertKanji(tx, row.id, lemma.baseForm);
+  await insertKanji(tx, row.id, word.baseForm);
 }
 
 async function insertKanji(tx: Db, lemmaId: number, baseForm: string) {
@@ -374,7 +374,7 @@ export async function selectLemmas(db: Db, refs: LemmaRef[]) {
   return result;
 }
 
-function* chunks<T>(items: T[], size = CHUNK): Generator<T[]> {
+export function* chunks<T>(items: T[], size = CHUNK): Generator<T[]> {
   for (let i = 0; i < items.length; i += size) {
     yield items.slice(i, i + size);
   }

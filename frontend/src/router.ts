@@ -13,6 +13,7 @@ import ReviewView from "./views/ReviewView.vue";
 import SeriesView from "./views/SeriesView.vue";
 import ServerSettingsView from "./views/ServerSettingsView.vue";
 import SetupView from "./views/SetupView.vue";
+import StatsView from "./views/StatsView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -35,6 +36,7 @@ export const router = createRouter({
         list: query.list ? Number(query.list) : null,
       }),
     },
+    { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {
       path: "/settings/:section(import|subtitles|words|dictionary|users|registration)",
