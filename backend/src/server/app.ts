@@ -4,7 +4,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
-import { learningModes, newCardOrders, type NewCardOrder, type LearningMode } from "../db/schema.js";
+import { learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -28,9 +28,12 @@ import { progressStatuses, setProgress, type ProgressStatus } from "../users/use
 import {
   getLargePlayer, getLearningMode, getNewCardOrder,
   getNewCardsPerDay,
+  getTheme,
+  isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
   setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
+  setTheme,
 } from "../users/settings.js";
 import { jlptCards } from "../study/jlpt-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
@@ -177,12 +180,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     newCardsPerDay: await getNewCardsPerDay(db, userId),
     newCardOrder: await getNewCardOrder(db, userId),
     largePlayer: await getLargePlayer(db, userId),
+    ...(await getTheme(db, userId)),
   });
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer } = request.body ?? {};
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -198,6 +202,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (largePlayer !== undefined && typeof largePlayer !== "boolean") {
       return reply.code(400).send({ error: "largePlayer must be true or false" });
     }
+    if (theme !== undefined && !themes.includes(theme)) {
+      return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
+    }
+    if (themeColors !== undefined && !isThemeColors(themeColors)) {
+      return reply.code(400).send({ error: "themeColors needs background and accent as #rrggbb" });
+    }
     if (mode !== undefined && mode !== (await getLearningMode(db, request.userId))) {
       await setLearningMode(db, request.userId, mode);
       // Formen und Grundformen sind eigene Karten
@@ -206,6 +216,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
     if (newCardOrder !== undefined) await setNewCardOrder(db, request.userId, newCardOrder);
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
+    if (theme !== undefined || themeColors !== undefined) {
+      await setTheme(db, request.userId, {
+        theme,
+        themeColors: themeColors && { background: themeColors.background, accent: themeColors.accent },
+      });
+    }
     return await settingsOf(request.userId);
   });
 

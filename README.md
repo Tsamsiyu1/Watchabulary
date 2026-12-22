@@ -69,6 +69,12 @@ Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [st
 - Für hochgeladene Untertitel holt der Server die Bilder von [TMDB](https://www.themoviedb.org/), wenn `TMDB_API_KEY` gesetzt ist: nach Titel gesucht, inklusive Staffelposter und Folgenbilder. Hat die Suche das falsche Ergebnis gefunden, lässt sich auf der Serienseite die TMDB-ID angeben („Load images from TMDB“).
 - Ohne Bild gibt es einen farbigen Platzhalter mit dem Titel.
 
+## Darstellung
+
+Unter „Account“ → „Appearance“ wählt jeder Nutzer hell, dunkel, wie das Gerät (Standard) oder eigene Farben: ein fertiger Style wie „Sakura“ oder selbst Hintergrund und Akzent. Karten, Linien und Schrift leitet `frontend/src/theme.ts` daraus ab und achtet auf lesbaren Kontrast. Die Farben der Lernstufen (blau, gelb, orange) bleiben in jedem Style gleich.
+
+Alle Farben stehen als CSS-Variablen oben in `frontend/src/style.css`, einmal für hell und einmal für dunkel. Neue Ansichten nehmen nur diese Variablen, z. B. `--surface` für Flächen, `--accent-text` für farbige Schrift und `--on-accent` für Schrift auf der Akzentfarbe.
+
 ## Tokenizer
 
 Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera) mit dem eingebetteten UniDic-Wörterbuch (`lindera-wasm-unidic-nodejs`).
