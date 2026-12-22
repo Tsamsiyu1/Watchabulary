@@ -1,20 +1,25 @@
 <script setup lang="ts" generic="Item extends VocabularyItem | JlptVocabularyItem">
 import { computed, ref, watch, type Ref } from "vue";
 
-import { api, formatTime, type JlptVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
+import { api, formatTime, type JlptVocabularyItem, type ListVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
 import { authConfig } from "../auth";
 import { playScene, sceneOf } from "../scene";
 import { learningMode } from "../settings";
+import AddToList from "./AddToList.vue";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
 import OccurrencesPanel from "./OccurrencesPanel.vue";
 
-/** Durchsuchbare Wortliste mit Seitenleiste: die Wörter einer Folge (mit `unit`) oder einer JLPT-Stufe. */
+/**
+ * Durchsuchbare Wortliste mit Seitenleiste: die Wörter einer Folge (mit `unit`), einer JLPT-Stufe oder einer eigenen
+ * Vokabelliste. Der Slot `word` steht in der Seitenleiste, ohne ihn lassen sich die Wörter in eine Liste aufnehmen.
+ */
 const props = withDefaults(
   defineProps<{ items: Item[]; loading: boolean; unit?: (MediaUnit & { mediaTitle: string }) | null; filter?: "open" | "all" }>(),
   { unit: null, filter: "open" },
 );
 const emit = defineEmits<{ changed: [] }>();
+defineSlots<{ word?(props: { item: Item }): unknown }>();
 
 const selected = ref(null) as Ref<Item | null>;
 const query = ref("");
@@ -47,7 +52,11 @@ const filtered = computed(() => {
 // Andere Folge, Stufe oder anderer Lernmodus
 watch(
   () => props.items,
-  () => (selected.value = null),
+  (items) => {
+    const open = selected.value;
+    // Eine eigene Liste lädt nach jeder Änderung neu, das Wort bleibt dann offen
+    selected.value = (!props.unit && open && items.find((item) => item.kind === open.kind && item.id === open.id)) || null;
+  },
 );
 
 async function run(action: () => Promise<void>) {
@@ -68,6 +77,8 @@ const setStatus = (item: Item, status: ProgressStatus) =>
 
 /** Nur bei JLPT-Listen: Dort gehört das Wort zu keiner Folge, die Szene kommt aus irgendeiner. */
 const jlptItem = (item: VocabularyItem | JlptVocabularyItem) => ("lemmaId" in item ? item : null);
+/** Nur in eigenen Listen */
+const noteOf = (item: VocabularyItem | JlptVocabularyItem | ListVocabularyItem) => ("note" in item ? item.note : "");
 const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Zuletzt gezeigte Stelle je Wort, damit beim nächsten Klick eine andere kommt */
 const shownScene = new Map<number, number>();
@@ -93,6 +104,7 @@ const showScene = (lemmaId: number) =>
       <option value="ignored">Ignored</option>
     </select>
     <span class="muted">{{ filtered.length }} {{ learningMode === "form" && unit ? "forms" : "words" }}</span>
+    <AddToList v-if="!$slots.word && filtered.length" :kind="filtered[0].kind" :ids="filtered.map((item) => item.id)" :unit-id="unit?.id" label="+ Add all to list" />
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
 
@@ -122,9 +134,10 @@ const showScene = (lemmaId: number) =>
           <span v-if="item.meanings.length">{{ (!unit && item.baseMeanings.length ? item.baseMeanings : item.meanings).slice(0, 3).join("; ") }}</span>
           <span v-else class="muted">no meaning in the dictionary</span>
           <span v-if="unit && item.grammar" class="grammar">{{ item.grammar }}</span>
+          <span v-if="noteOf(item)" class="muted list-note">{{ noteOf(item) }}</span>
         </div>
         <div class="vocab-meta muted">
-          <JlptBadge v-if="unit" :level="item.jlpt" />
+          <JlptBadge v-if="unit || $slots.word" :level="item.jlpt" />
           <button
             v-if="canPlay && jlptItem(item)?.hasScene"
             type="button"
@@ -148,6 +161,10 @@ const showScene = (lemmaId: number) =>
       :item="selected"
       @close="selected = null"
       @status="(status) => selected && setStatus(selected, status)"
-    />
+    >
+      <slot name="word" :item="selected">
+        <AddToList :key="selected.id" :kind="selected.kind" :ids="[selected.id]" :unit-id="unit?.id" label="+ Add to list" />
+      </slot>
+    </OccurrencesPanel>
   </div>
 </template>

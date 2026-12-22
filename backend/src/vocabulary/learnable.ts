@@ -33,21 +33,26 @@ export const stageOf = (status: SQLWrapper, card: SQLWrapper): SQL<Stage> => sql
 export const lemmaHasMeaning = (lemmaId: SQLWrapper): SQL =>
   sql`EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = ${lemmaId})`;
 
+/** Steht das Wort in einer Liste des Nutzers, die selbst eine Bedeutung angibt? */
+const ownListHasMeaning = (lemmaId: SQLWrapper, userId: number): SQL =>
+  sql`EXISTS (
+    SELECT 1 FROM vocabulary_list_words lw JOIN vocabulary_lists vl ON vl.id = lw.list_id
+    WHERE lw.lemma_id = ${lemmaId} AND vl.user_id = ${userId} AND lw.meanings IS NOT NULL
+  )`;
+
 /**
  * Lernbar ist nur, was eine Bedeutung hat (sonst wäre es eine Karte ohne
- * Antwort) und nicht vom Admin entfernt wurde.
+ * Antwort) und nicht vom Admin entfernt wurde. Mit `userId` zählen auch
+ * Bedeutungen aus den Vokabellisten dieses Nutzers.
  */
-export const lemmaIsLearnable = (lemmaId: SQLWrapper): SQL =>
-  sql`(${lemmaHasMeaning(lemmaId)} AND EXISTS (SELECT 1 FROM lemmas kept WHERE kept.id = ${lemmaId} AND NOT kept.removed))`;
+export const lemmaIsLearnable = (lemmaId: SQLWrapper, userId?: number): SQL =>
+  sql`((${lemmaHasMeaning(lemmaId)}${userId === undefined ? sql`` : sql` OR ${ownListHasMeaning(lemmaId, userId)}`}) AND EXISTS (SELECT 1 FROM lemmas kept WHERE kept.id = ${lemmaId} AND NOT kept.removed))`;
 
 /** Dasselbe für die ID einer Form oder Grundform, je nach Lernmodus. */
-export const targetIsLearnable = (mode: LearningMode, id: SQLWrapper): SQL =>
+export const targetIsLearnable = (mode: LearningMode, id: SQLWrapper, userId?: number): SQL =>
   mode === "lemma"
-    ? lemmaIsLearnable(id)
-    : sql`EXISTS (
-        SELECT 1 FROM word_forms f JOIN lemmas kept ON kept.id = f.lemma_id AND NOT kept.removed
-        JOIN lemma_meanings lm ON lm.lemma_id = f.lemma_id WHERE f.id = ${id}
-      )`;
+    ? lemmaIsLearnable(id, userId)
+    : sql`EXISTS (SELECT 1 FROM word_forms f WHERE f.id = ${id} AND ${lemmaIsLearnable(sql`f.lemma_id`, userId)})`;
 
-export const isLearnable = async (db: Db, mode: LearningMode, id: number): Promise<boolean> =>
-  (await db.rows<{ ok: number }>(sql`SELECT ${targetIsLearnable(mode, sql`${id}`)} AS ok`))[0]?.ok === 1;
+export const isLearnable = async (db: Db, mode: LearningMode, id: number, userId?: number): Promise<boolean> =>
+  (await db.rows<{ ok: number }>(sql`SELECT ${targetIsLearnable(mode, sql`${id}`, userId)} AS ok`))[0]?.ok === 1;

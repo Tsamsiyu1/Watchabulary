@@ -65,7 +65,7 @@ interface PreparedSubtitle {
 
 const lemmaKey = (baseForm: string, pos: string) => `${pos}\u0000${baseForm}`;
 const HAN = /\p{Script=Han}/u;
-const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+export const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 const CHUNK = 500;
 
 /**
@@ -361,11 +361,11 @@ function lemmaFilter(refs: LemmaRef[]) {
 }
 
 export async function selectLemmas(db: Db, refs: LemmaRef[]) {
-  const result: { id: number; baseForm: string; pos: string }[] = [];
+  const result: { id: number; baseForm: string; pos: string; reading: string | null }[] = [];
   for (const batch of chunks(refs)) {
     result.push(
       ...(await db
-        .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos })
+        .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos, reading: lemmas.reading })
         .from(lemmas)
         .where(lemmaFilter(batch))
         .all()),

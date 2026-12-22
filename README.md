@@ -15,10 +15,12 @@ backend/
     backup/              Lernstand sichern und wiederherstellen
     db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
     import/              Import von Untertiteln
+    reminders/           Tägliche Erinnerung an fällige Karten (Web Push)
     media/               Serien, Filme, Episoden
     server/              Fastify-API (und Auslieferung des Frontends)
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
+    lists/               Eigene Vokabellisten, Export und Import als Datei
     users/               Nutzereinstellungen (Lernmodus)
     vocabulary/          Vokabellisten pro Episode
   test/                  Vitest
@@ -48,6 +50,17 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
 
+## Auf dem Handy
+
+Watchabulary lässt sich als App auf den Startbildschirm legen (PWA). Dafür braucht es eine HTTPS-Adresse und eine Verbindung zum Server, offline geht sie nicht.
+
+- **Android (Chrome, Edge)**: „Account“ → „Install app“, oder im Browser-Menü „App installieren“.
+- **iPhone und iPad**: in Safari „Teilen“ → „Zum Home-Bildschirm“.
+
+Unter „Account“ → „Phone app and reminders“ lässt sich je Gerät eine tägliche Erinnerung einschalten. Sie kommt zur gewählten Uhrzeit (Ortszeit des Geräts), aber nur, wenn Karten anstehen. Auf dem iPhone geht das erst, wenn die App vom Startbildschirm geöffnet wurde (ab iOS 16.4). „Send a test“ schickt sofort eine Nachricht. Abmelden schaltet die Erinnerung auf dem Gerät aus.
+
+Die Nachrichten laufen verschlüsselt über den Push-Dienst des Browsers. Der Server muss dafür `fcm.googleapis.com` (Chrome), `*.push.apple.com` (Safari), `*.push.services.mozilla.com` (Firefox) oder `*.notify.windows.com` (Edge) erreichen. Einzurichten ist nichts: Den nötigen Schlüssel erzeugt der Server selbst und legt ihn in der Datenbank ab (`server_settings`, `vapidKeys`).
+
 ## Backup und Anki
 
 Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.json.gz`): Wörter mit FSRS-Karten, alle Bewertungen, Einstellungen des Trainers und welche Serien, Staffeln und Folgen er lernt. Untertitel, Bilder und das Konto gehören nicht dazu. Wer den ganzen Server sichern will, sichert `DATA_DIR` und gegebenenfalls Postgres.
@@ -68,6 +81,15 @@ Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit 
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
+### Auf eine Folge vorbereiten
+
+Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
+
+- Anders als beim Lernfortschritt zählt jede Wiederholung eines Worts. Als verstanden gilt ein Wort mit „Known“ oder sobald es im Trainer die Lernschritte hinter sich hat, nicht erst nach 90 Tagen. Auch beim Lernen nach Formen reicht eine Form: Wer 食べる kennt, versteht 食べました.
+- Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
+- Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
+- „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
+
 ### Statistik
 
 „Statistics“ in der Kopfzeile zeigt die Serie an Lerntagen, die Wiederholungen pro Tag (30 oder 90 Tage) und was in den nächsten 14 Tagen fällig wird. Die laufende Serie steht auch auf der Startseite unter „Today“.
@@ -84,11 +106,31 @@ Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: i
 
 Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) mit JMdict-IDs, Lizenz CC BY-SA 4.0 (siehe `backend/resources/README.md`). Zugeordnet wird über die JMdict-ID, sonst über Schreibung und Lesung. Die offiziellen JLPT-Listen gibt es seit 2010 nicht mehr, die Stufen sind also eine gute Näherung.
 
+### Eigene Vokabellisten
+
+Unter „Lists“ legt jeder Nutzer eigene Listen an, zum Beispiel für einen Anime. Wörter kommen hinein, indem man sie eintippt oder in einer Folge bzw. JLPT-Stufe „+ Add to list“ drückt. „+ Add all to list“ nimmt alle gerade angezeigten Wörter auf. Getippte Formen werden zur Grundform (食べました → 食べる), Ausdrücke aus mehreren Wörtern bleiben ganz (影分身の術). Zu solchen Ausdrücken findet die App keine Beispielsätze, denn Untertitel sind in einzelne Wörter zerlegt.
+
+Lesung, Bedeutungen und Notiz lassen sich je Liste ändern. Das gilt nur dort, das gemeinsame Wörterbuch bleibt, wie es ist. Mit eigener Bedeutung sind auch Wörter lernbar, die in keinem Wörterbuch stehen. „Learn this list“ fragt nur die Wörter der Liste ab, neue in deren Reihenfolge und auch solche, die in keiner importierten Folge vorkommen. Notizen erscheinen auf der Rückseite der Karte. Wird eine Liste gelöscht, bleibt der Lernstand.
+
+„Export“ lädt die Liste als `.watchabulary.json` herunter, „Import list“ legt aus so einer Datei eine neue Liste an. Darin stehen Wörter, Lesungen, Bedeutungen, Notizen und die Folge, aus der ein Wort stammt, aber keine Untertitelsätze, keine Videos und kein Lernstand. Sätze und Szenen holt sich die App beim Empfänger aus dessen eigenen Folgen. Von Hand geschrieben genügt:
+
+```json
+{ "format": "watchabulary-list", "version": 1, "name": "Naruto", "words": [{ "word": "影分身の術", "meanings": ["Shadow Clone Technique"] }] }
+```
+
+Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands sind Listen nicht enthalten, sie sichert man mit „Export“. Wörter, deren Bedeutung nur in einer Liste steht, fehlen im Anki-Export.
+
 ### Bilder (Jellyfin oder TMDB)
 
 - Aus Jellyfin importierte Folgen und Filme nehmen die Bilder direkt aus Jellyfin: Serienposter, Hintergrund, Staffelposter und Folgenbild. Sie laufen über den Watchabulary-Server, das Jellyfin-Token bleibt dort.
 - Für hochgeladene Untertitel holt der Server die Bilder von [TMDB](https://www.themoviedb.org/), wenn `TMDB_API_KEY` gesetzt ist: nach Titel gesucht, inklusive Staffelposter und Folgenbilder. Hat die Suche das falsche Ergebnis gefunden, lässt sich auf der Serienseite die TMDB-ID angeben („Load images from TMDB“).
 - Ohne Bild gibt es einen farbigen Platzhalter mit dem Titel.
+
+## Darstellung
+
+Unter „Account“ → „Appearance“ wählt jeder Nutzer hell, dunkel, wie das Gerät (Standard) oder eigene Farben: ein fertiger Style wie „Sakura“ oder selbst Hintergrund und Akzent. Karten, Linien und Schrift leitet `frontend/src/theme.ts` daraus ab und achtet auf lesbaren Kontrast. Die Farben der Lernstufen (blau, gelb, orange) bleiben in jedem Style gleich.
+
+Alle Farben stehen als CSS-Variablen oben in `frontend/src/style.css`, einmal für hell und einmal für dunkel. Neue Ansichten nehmen nur diese Variablen, z. B. `--surface` für Flächen, `--accent-text` für farbige Schrift und `--on-accent` für Schrift auf der Akzentfarbe.
 
 ## Tokenizer
 
@@ -321,13 +363,23 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `DELETE` | `/api/media-units/:id` | Episode löschen (nur Admins), mit der letzten auch die Serie |
 | `PUT` | `/api/media-units/:id/subtitles` | Untertitel einer Episode durch eine Datei ersetzen (multipart: `file`, nur Admins) |
 | `GET` | `/api/media-units/:id/vocabulary?mode=form\|lemma` | Vokabelliste (ohne `mode`: Einstellung des Nutzers) |
+| `GET` | `/api/media-units/:id/comprehension` | Verstandener Anteil der gesprochenen Wörter und die 20 nützlichsten Wörter |
 | `GET` | `/api/media-units/:id/vocabulary/:kind/:itemId/occurrences` | Alle Stellen einer Vokabel mit Satz und Zeit |
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known` für „Learned“ von Hand, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
-| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
+| `GET` | `/api/push` | Öffentlicher Schlüssel für Push-Nachrichten |
+| `POST`, `PUT`, `DELETE` | `/api/push/device` | Erinnerung auf einem Gerät abfragen, einschalten (`endpoint`, `keys`, `time`, `timeZone`), ausschalten |
+| `POST` | `/api/push/test` | Testnachricht an ein Gerät (`endpoint`) |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`). `prepare=true` mit `mediaUnitId`: nur die nützlichsten Wörter der Folge. `list`: nur die Wörter einer Vokabelliste |
+| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `GET`, `POST` | `/api/lists` | Eigene Vokabellisten mit Lernstand auflisten / anlegen (`name`, `description`, `author`) |
+| `GET`, `PUT`, `DELETE` | `/api/lists/:id` | Eine Liste mit ihren Wörtern lesen, ändern, löschen |
+| `GET` | `/api/lists/:id/export` | Liste als Datei |
+| `POST` | `/api/lists/import` | Inhalt so einer Datei als neue Liste anlegen |
+| `POST` | `/api/lists/:id/words` | Wort eintippen (`word`, optional `reading`, `meanings`, `note`) oder Wörter der App aufnehmen (`kind`, `ids`, optional `mediaUnitId`) |
+| `PUT`, `DELETE` | `/api/lists/:id/words/:wordId` | Lesung, Bedeutungen und Notiz in der Liste ändern / Wort herausnehmen |
 | `GET` | `/api/backup` | Eigenen Lernstand als Datei sichern |
 | `POST` | `/api/backup/restore?mode=merge\|replace` | Backup wiederherstellen (multipart: `file`) |
 | `GET` | `/api/export/anki?words=all\|started&dayStart=` | Karten des Trainers als Anki-Stapel (`.apkg`) |

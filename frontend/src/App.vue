@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 
 import { currentUser, logout } from "./auth";
 import ModeToggle from "./components/ModeToggle.vue";
+import { showBadge } from "./install";
+import { loadReminder, turnOffReminder } from "./reminder";
 import { currentScene } from "./scene";
 import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
 
@@ -14,14 +16,23 @@ const ScenePlayer = defineAsyncComponent(() => import("./components/ScenePlayer.
 // Einstellungen laden, sobald jemand angemeldet ist
 watch(
   () => currentUser.value?.id,
-  (id) => id && loadSettings(),
+  (id) => {
+    if (!id) return;
+    loadSettings();
+    loadReminder().catch(() => {});
+  },
   { immediate: true },
 );
 
 const dueTotal = computed(() => (dueCounts.value ? dueCounts.value.new + dueCounts.value.learning + dueCounts.value.review : 0));
 
+watch(dueTotal, showBadge);
+
 async function signOut() {
+  // Auf einem abgemeldeten Gerät soll niemand mehr erinnert werden. Klappt das nicht, geht das Abmelden vor.
+  await turnOffReminder().catch(() => {});
   await logout();
+  showBadge(0);
   router.push({ name: "login" });
 }
 </script>
@@ -36,8 +47,9 @@ async function signOut() {
       <RouterLink to="/review" class="review-link">
         Review<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
       </RouterLink>
+      <RouterLink to="/lists" class="review-link">Lists</RouterLink>
       <RouterLink to="/stats" class="review-link">Statistics</RouterLink>
-      <span class="muted">Learn by</span>
+      <span class="muted mode-label">Learn by</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
       <RouterLink v-if="currentUser.isAdmin" to="/settings" class="icon-link" title="Server settings" aria-label="Server settings">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -3,7 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Learn Japanese with the subtitles of the shows and movies you watch" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Watchabulary</title>
+    <script>
+      // Style vom letzten Besuch setzen, bevor etwas erscheint (siehe src/theme.ts)
+      (() => {
+        let saved = null;
+        try {
+          saved = JSON.parse(localStorage.getItem("theme"));
+        } catch {}
+        const root = document.documentElement;
+        const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        root.dataset.theme = saved?.scheme ?? system;
+        for (const [name, value] of Object.entries(saved?.variables ?? {})) root.style.setProperty(name, value);
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

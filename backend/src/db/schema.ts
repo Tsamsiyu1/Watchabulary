@@ -33,6 +33,15 @@ const timestamp = (name: string) => integer(name, { mode: "timestamp" });
 export const newCardOrders = ["appearance", "easy", "common"] as const;
 export type NewCardOrder = (typeof newCardOrders)[number];
 
+/** Darstellung: wie im Betriebssystem, hell, dunkel oder mit eigenen Farben (`theme_colors`). */
+export const themes = ["system", "light", "dark", "custom"] as const;
+export type Theme = (typeof themes)[number];
+/** Eigene Farben als #rrggbb. Schrift, Karten und Linien leitet das Frontend daraus ab. */
+export interface ThemeColors {
+  background: string;
+  accent: string;
+}
+
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   /** Anzeigename */
@@ -62,6 +71,9 @@ export const users = sqliteTable("users", {
   newCardOrder: text("new_card_order", { enum: newCardOrders }).notNull().default("appearance"),
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: integer("large_player", { mode: "boolean" }).notNull().default(false),
+  theme: text("theme", { enum: themes }).notNull().default("system"),
+  /** Bleibt stehen, wenn jemand wieder hell oder dunkel wählt. Leer = noch nie eigene Farben gewählt */
+  themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()
@@ -471,4 +483,75 @@ export const studies = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [index("studies_user_idx").on(table.userId), index("studies_media_idx").on(table.mediaId)],
+);
+
+/** Geräte (Browser), auf denen ein Nutzer täglich an fällige Karten erinnert wird, siehe reminders/. */
+export const pushDevices = sqliteTable(
+  "push_devices",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Adresse beim Push-Dienst des Browsers, eindeutig je Gerät */
+    endpoint: text("endpoint").notNull().unique(),
+    /** Schlüssel des Browsers, mit denen die Nachricht verschlüsselt wird */
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Uhrzeit der Erinnerung beim Nutzer, z. B. "18:00" */
+    remindAt: text("remind_at").notNull(),
+    /** z. B. "Europe/Berlin" */
+    timeZone: text("time_zone").notNull(),
+    /** Tag beim Nutzer (2027-01-04), für den die Erinnerung erledigt ist */
+    remindedOn: text("reminded_on"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("push_devices_user_idx").on(table.userId)],
+);
+
+/** Eigene Vokabelliste eines Nutzers, von Hand angelegt oder aus einer Datei importiert (siehe lists/). */
+export const vocabularyLists = sqliteTable(
+  "vocabulary_lists",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Wer die Liste erstellt hat, frei eingetragen. Steht auch in der exportierten Datei. */
+    author: text("author").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (table) => [index("vocabulary_lists_user_idx").on(table.userId)],
+);
+
+/**
+ * Wörter einer Liste. Lesung und Bedeutungen stehen hier nur, wenn sie von denen des Wortes abweichen: Die gelten
+ * für alle Nutzer, eine Liste darf sie nicht ändern.
+ */
+export const vocabularyListWords = sqliteTable(
+  "vocabulary_list_words",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    listId: integer("list_id")
+      .notNull()
+      .references(() => vocabularyLists.id, { onDelete: "cascade" }),
+    lemmaId: integer("lemma_id")
+      .notNull()
+      .references(() => lemmas.id, { onDelete: "cascade" }),
+    /** Reihenfolge in der Liste */
+    position: integer("position").notNull(),
+    reading: text("reading"),
+    meanings: text("meanings", { mode: "json" }).$type<string[]>(),
+    note: text("note").notNull().default(""),
+    /** Aus welcher Folge das Wort stammt. Als Text, denn beim Empfänger gibt es sie vielleicht nicht. */
+    sourceTitle: text("source_title"),
+    sourceSeason: integer("source_season"),
+    sourceEpisode: integer("source_episode"),
+  },
+  (table) => [
+    uniqueIndex("vocabulary_list_words_list_lemma_idx").on(table.listId, table.lemmaId),
+    index("vocabulary_list_words_lemma_idx").on(table.lemmaId),
+  ],
 );

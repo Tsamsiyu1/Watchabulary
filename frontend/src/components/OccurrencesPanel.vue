@@ -33,7 +33,7 @@ watch(
     const { unit, item } = props;
     if ("lemmaId" in item) {
       const found = await api.wordPlaces(item.lemmaId);
-      if (item !== props.item) return;
+      if (item.id !== props.item.id) return;
       occurrences.value = found.places;
       total.value = found.total;
     } else if (unit) {
@@ -125,6 +125,8 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
       </button>
     </div>
     <p v-if="learnedInTrainer" class="muted">Learned in the trainer, so it still comes up every few months. Click “Learned” to stop reviewing it.</p>
+
+    <slot />
 
     <RouterLink
       v-if="currentUser?.isAdmin"

@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import AppearanceSettings from "../components/AppearanceSettings.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import { largePlayer, newCardOrder, newCardsPerDay, saveTrainerSettings } from "../settings";
 
@@ -15,6 +16,7 @@ import {
   unlinkOidc,
   type User,
 } from "../auth";
+import PhoneSettings from "../components/PhoneSettings.vue";
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(oidcError(useRoute().query.error));
@@ -130,7 +132,11 @@ async function linkOidc() {
       </form>
     </section>
 
+    <AppearanceSettings />
+
     <ProgressBackup />
+
+    <PhoneSettings />
 
     <section v-if="authConfig.oidc" class="card">
       <h2>{{ authConfig.oidc.name }}</h2>
