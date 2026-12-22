@@ -1,0 +1,67 @@
+import { ref } from "vue";
+
+import { api, type Reminder } from "./api/client";
+import { isApple, isInstalled } from "./install";
+
+/** Erinnerung auf diesem Gerät, null = aus */
+export const reminder = ref<Reminder | null>(null);
+
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+/** Warum hier keine Erinnerung möglich ist, null = sie ist möglich */
+export function reminderProblem(): string | null {
+  if (!window.isSecureContext) return "Reminders need an HTTPS address. Open Watchabulary with https:// to use them.";
+  if (canPush()) return null;
+  return isApple && !isInstalled.value
+    ? "On iPhone and iPad, reminders work once Watchabulary is on your Home Screen and you open it from there."
+    : "This browser does not support notifications.";
+}
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+async function currentSubscription() {
+  if (!canPush()) return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return (await registration?.pushManager.getSubscription()) ?? null;
+}
+
+/** Stand vom Server holen. Ist das Gerät in eine andere Zeitzone gereist, gilt die Uhrzeit ab jetzt dort. */
+export async function loadReminder() {
+  const subscription = await currentSubscription();
+  let current = subscription && (await api.getReminder(subscription.endpoint)).reminder;
+  if (subscription && current && current.timeZone !== timeZone()) {
+    current = (await api.saveReminder(subscription, { ...current, timeZone: timeZone() })).reminder;
+  }
+  reminder.value = current;
+}
+
+/** Einschalten oder die Uhrzeit ändern. Muss direkt auf einen Klick folgen, sonst fragt der Browser nicht um Erlaubnis. */
+export async function saveReminder(time: string) {
+  if ((await Notification.requestPermission()) !== "granted") {
+    throw new Error("Notifications are blocked. Allow them for Watchabulary in the settings of your browser or phone.");
+  }
+  let subscription = await currentSubscription();
+  if (!subscription || !reminder.value) {
+    // Eine alte Anmeldung kann noch zum Schlüssel eines anderen Servers gehören
+    await subscription?.unsubscribe();
+    const { publicKey } = await api.pushKey();
+    const registration = await navigator.serviceWorker.ready;
+    subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+  }
+  reminder.value = (await api.saveReminder(subscription, { time, timeZone: timeZone() })).reminder;
+}
+
+export async function turnOffReminder() {
+  const subscription = await currentSubscription();
+  if (subscription) {
+    await api.deleteReminder(subscription.endpoint);
+    await subscription.unsubscribe();
+  }
+  reminder.value = null;
+}
+
+export async function testReminder() {
+  const subscription = await currentSubscription();
+  if (!subscription) throw new Error("Reminders are off on this device.");
+  await api.testReminder(subscription.endpoint);
+}

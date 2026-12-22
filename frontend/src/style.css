@@ -536,6 +536,8 @@ button.link {
 /* Vorbereitung auf eine Folge */
 .preparation {
   display: grid;
+  /* Lange Bedeutungen kürzen statt die Seite auf dem Handy zu verbreitern */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   margin-bottom: 1rem;
 }
@@ -2618,4 +2620,62 @@ button.play {
   height: 2.75rem;
   padding: 0.25rem;
   cursor: pointer;
+}
+
+/* --- Handy ---------------------------------------------------------- */
+
+.phone-settings > * + * {
+  margin-top: 0.75rem;
+}
+
+.phone-settings h3 {
+  margin-top: 1.25rem;
+}
+
+.reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Auf dem Handy soll der Platz der Karte gehören und nicht der Kopfzeile */
+@media (max-width: 720px) {
+  .topbar {
+    position: static;
+    padding: 0.6rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .mode-label {
+    display: none;
+  }
+
+  .container {
+    padding: 1rem;
+  }
+
+  .flashcard {
+    padding: 2.5rem 1rem 0;
+  }
+
+  .clip-large {
+    margin-inline: -1rem;
+  }
+
+  /* Die Knöpfe bleiben auch bei langen Karten in Reichweite */
+  .flash-actions {
+    position: sticky;
+    bottom: 0;
+    margin-inline: -1rem;
+    padding: 0.75rem 1rem;
+    background: var(--surface);
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+}
+
+/* Ohne Tastatur helfen die Tastenkürzel nicht */
+@media (hover: none) and (pointer: coarse) {
+  kbd {
+    display: none;
+  }
 }

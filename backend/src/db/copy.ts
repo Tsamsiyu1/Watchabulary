@@ -24,6 +24,7 @@ export const copiedTables: SQLiteTable[] = [
   schema.learningProgress,
   schema.reviewLogs,
   schema.studies,
+  schema.pushDevices,
 ];
 
 const BATCH = 1000;

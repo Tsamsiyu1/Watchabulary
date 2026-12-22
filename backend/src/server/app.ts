@@ -24,7 +24,9 @@ import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerBackupRoutes } from "./backup-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
+import { registerPushRoutes } from "./push-routes.js";
 import type { ServerSettings } from "./settings.js";
+import { createPushSender, type PushSender } from "../reminders/push.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
   getLargePlayer, getLearningMode, getNewCardOrder,
@@ -72,6 +74,8 @@ export interface AppDependencies {
   deepl?: DeeplClient | null;
   /** Vom Admin änderbare Einstellungen */
   settings?: ServerSettings;
+  /** Versand der Erinnerungen, Standard: über die Push-Dienste der Browser */
+  push?: PushSender;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -647,6 +651,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return deps.dictionary;
     },
   });
+
+  // --- Erinnerungen ---------------------------------------------------
+
+  registerPushRoutes(app, { db, push: deps.push ?? createPushSender(db) });
 
   // --- Frontend --------------------------------------------------------
 

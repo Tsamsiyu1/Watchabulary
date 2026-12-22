@@ -15,6 +15,7 @@ backend/
     backup/              Lernstand sichern und wiederherstellen
     db/                  Drizzle-Schema und Verbindung (SQLite oder Postgres)
     import/              Import von Untertiteln
+    reminders/           Tägliche Erinnerung an fällige Karten (Web Push)
     media/               Serien, Filme, Episoden
     server/              Fastify-API (und Auslieferung des Frontends)
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
@@ -47,6 +48,17 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
 - Gelernt wird im eingestellten Lernmodus (Formen oder Grundformen), auf Wunsch nur für eine Episode.
 - Jede Bewertung wird in `review_logs` gespeichert, damit sich die FSRS-Parameter später auf den eigenen Verlauf optimieren lassen.
+
+## Auf dem Handy
+
+Watchabulary lässt sich als App auf den Startbildschirm legen (PWA). Dafür braucht es eine HTTPS-Adresse und eine Verbindung zum Server, offline geht sie nicht.
+
+- **Android (Chrome, Edge)**: „Account“ → „Install app“, oder im Browser-Menü „App installieren“.
+- **iPhone und iPad**: in Safari „Teilen“ → „Zum Home-Bildschirm“.
+
+Unter „Account“ → „Phone app and reminders“ lässt sich je Gerät eine tägliche Erinnerung einschalten. Sie kommt zur gewählten Uhrzeit (Ortszeit des Geräts), aber nur, wenn Karten anstehen. Auf dem iPhone geht das erst, wenn die App vom Startbildschirm geöffnet wurde (ab iOS 16.4). „Send a test“ schickt sofort eine Nachricht. Abmelden schaltet die Erinnerung auf dem Gerät aus.
+
+Die Nachrichten laufen verschlüsselt über den Push-Dienst des Browsers. Der Server muss dafür `fcm.googleapis.com` (Chrome), `*.push.apple.com` (Safari), `*.push.services.mozilla.com` (Firefox) oder `*.notify.windows.com` (Edge) erreichen. Einzurichten ist nichts: Den nötigen Schlüssel erzeugt der Server selbst und legt ihn in der Datenbank ab (`server_settings`, `vapidKeys`).
 
 ## Backup und Anki
 
@@ -341,6 +353,9 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
+| `GET` | `/api/push` | Öffentlicher Schlüssel für Push-Nachrichten |
+| `POST`, `PUT`, `DELETE` | `/api/push/device` | Erinnerung auf einem Gerät abfragen, einschalten (`endpoint`, `keys`, `time`, `timeZone`), ausschalten |
+| `POST` | `/api/push/test` | Testnachricht an ein Gerät (`endpoint`) |
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&prepare=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`). `prepare=true` mit `mediaUnitId`: nur die nützlichsten Wörter der Folge |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |

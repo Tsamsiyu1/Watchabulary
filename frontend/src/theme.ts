@@ -93,6 +93,12 @@ function setVariables(variables: Record<string, string>) {
   applied = Object.keys(variables);
 }
 
+/** Die Leiste des Handys über der App bekommt die Farbe der Kopfzeile */
+function colorStatusBar() {
+  const color = getComputedStyle(root).getPropertyValue("--surface").trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+}
+
 function apply() {
   const { background } = themeColors.value;
   let scheme: Scheme;
@@ -106,6 +112,7 @@ function apply() {
     const styles = getComputedStyle(root);
     setVariables(customVariables(themeColors.value, scheme, (name) => styles.getPropertyValue(name).trim()));
   }
+  colorStatusBar();
 }
 
 /** Zeigt eine Darstellung an, ohne sie zu speichern (z. B. während jemand im Farbwähler zieht). */
@@ -145,3 +152,4 @@ export async function saveTheme(value: Theme, colors: ThemeColors) {
 }
 
 prefersDark.addEventListener("change", () => theme.value === "system" && apply());
+colorStatusBar();
