@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
-import { cardStateOf, lemmaIsLearnable } from "./learnable.js";
+import { lemmaIsLearnable, stageOf } from "./learnable.js";
 
 /**
  * Lernfortschritt einer Episode, eines Films oder einer ganzen Serie.
@@ -16,10 +16,12 @@ export interface VocabularyProgress {
   total: number;
   /** Als "kenne ich" markiert */
   known: number;
-  /** Im Trainer gelernt (Karte ist in der Wiederholungsphase) */
+  /** Im Trainer gelernt: erst in Monaten wieder dran, siehe stageOf */
   mastered: number;
-  /** Im Trainer, aber noch in den Lernschritten oder noch nie geübt */
+  /** Schon abgefragt, sitzt aber noch nicht fest */
   learning: number;
+  /** Zum Lernen ausgewählt, noch nie abgefragt */
+  planned: number;
   ignored: number;
   /** Noch gar nicht angefasst */
   new: number;
@@ -30,12 +32,13 @@ export interface VocabularyProgress {
 }
 
 /** Zählt die Einträge aus learning_progress (als lp) je Lernstand. */
-const state = cardStateOf(sql`lp.card`);
+const stage = stageOf(sql`lp.status`, sql`lp.card`);
 const statusCounts = sql`
-      count(*) FILTER (WHERE lp.status = 'known') AS known,
-      count(*) FILTER (WHERE lp.status = 'learning' AND ${state} = 2) AS mastered,
-      count(*) FILTER (WHERE lp.status = 'learning' AND coalesce(${state}, 0) <> 2) AS learning,
-      count(*) FILTER (WHERE lp.status = 'ignored') AS ignored`;
+      count(*) FILTER (WHERE ${stage} = 'known') AS known,
+      count(*) FILTER (WHERE ${stage} = 'learned') AS mastered,
+      count(*) FILTER (WHERE ${stage} = 'learning') AS learning,
+      count(*) FILTER (WHERE ${stage} = 'planned') AS planned,
+      count(*) FILTER (WHERE ${stage} = 'ignored') AS ignored`;
 
 interface Row {
   key: number;
@@ -43,6 +46,7 @@ interface Row {
   known: number;
   mastered: number;
   learning: number;
+  planned: number;
   ignored: number;
 }
 
@@ -54,14 +58,15 @@ const toProgress = (row: Omit<Row, "key">): VocabularyProgress => {
     known: row.known,
     mastered: row.mastered,
     learning: row.learning,
+    planned: row.planned,
     ignored: row.ignored,
-    new: row.total - row.known - row.mastered - row.learning - row.ignored,
+    new: row.total - row.known - row.mastered - row.learning - row.planned - row.ignored,
     learned,
     percent: relevant > 0 ? Math.round((learned / relevant) * 100) : 0,
   };
 };
 
-export const emptyProgress = (): VocabularyProgress => toProgress({ total: 0, known: 0, mastered: 0, learning: 0, ignored: 0 });
+export const emptyProgress = (): VocabularyProgress => toProgress({ total: 0, known: 0, mastered: 0, learning: 0, planned: 0, ignored: 0 });
 
 /** Schlüssel für Folgen ohne Staffel bei der Gruppierung nach Staffel */
 export const NO_SEASON = -1;
@@ -124,8 +129,8 @@ export async function getKnownWords(db: Db, userId: number, mode: LearningMode):
   const [row] = await db.rows<{ known: number; started: number }>(sql`
     WITH per_lemma AS (
       SELECT l.id,
-        max(CASE WHEN lp.status = 'known' OR (lp.status = 'learning' AND ${state} = 2) THEN 1 ELSE 0 END) AS known,
-        max(CASE WHEN lp.status = 'learning' AND lp.card IS NOT NULL THEN 1 ELSE 0 END) AS started
+        max(CASE WHEN ${stage} IN ('known', 'learned') THEN 1 ELSE 0 END) AS known,
+        max(CASE WHEN ${stage} = 'learning' THEN 1 ELSE 0 END) AS started
       FROM ${from} JOIN lemmas l ON l.id = ${lemmaId}
       WHERE lp.user_id = ${userId} AND NOT l.removed
       GROUP BY l.id

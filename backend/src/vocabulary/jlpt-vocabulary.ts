@@ -1,0 +1,87 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import type { Db } from "../db/index.js";
+import { learningProgress, lemmas, mediaUnits, occurrences, subtitles, wordForms, type LearningMode } from "../db/schema.js";
+import { formatGrammar } from "../lib/japanese/grammar.js";
+import { better } from "../study/jlpt-cards.js";
+import { addMeanings, type EpisodeVocabularyItem } from "./episode-vocabulary.js";
+import { stageOf, type Stage } from "./learnable.js";
+
+export type JlptVocabularyItem = Omit<EpisodeVocabularyItem, "firstStartTime" | "firstSubtitleId"> & {
+  lemmaId: number;
+  /** Mindestens eine Stelle lässt sich als Video abspielen */
+  hasScene: boolean;
+};
+
+/** Welche Form für das Wort steht: die am weitesten gelernte, wie in der JLPT-Übersicht */
+const RANK: Record<Stage, number> = { known: 4, learned: 4, learning: 3, planned: 2, ignored: 1, new: 0 };
+
+/**
+ * Alle Wörter einer JLPT-Stufe, die in den importierten Medien vorkommen, häufige zuerst. JLPT-Listen kennen nur
+ * Grundformen: Auch beim Lernen nach Formen steht jedes Wort einmal da, der Lernstand gilt dann für eine seiner Formen.
+ */
+export async function getJlptVocabulary(db: Db, userId: number, mode: LearningMode, level: number): Promise<JlptVocabularyItem[]> {
+  const forms = await db
+    .select({
+      id: wordForms.id,
+      surface: wordForms.surface,
+      grammar: wordForms.grammar,
+      lemmaId: lemmas.id,
+      baseForm: lemmas.baseForm,
+      reading: lemmas.reading,
+      pos: lemmas.pos,
+      count: sql<number>`count(*)`.mapWith(Number),
+      isBase: sql<number>`CASE WHEN ${wordForms.surface} = ${lemmas.baseForm} THEN 1 ELSE 0 END`,
+      hasVideo: sql<number>`max(CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL THEN 1 ELSE 0 END)`,
+    })
+    .from(occurrences)
+    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
+    .where(and(eq(lemmas.removed, false), inArray(lemmas.id, sql`(SELECT lemma_id FROM lemma_jlpt WHERE level = ${level})`)))
+    .groupBy(wordForms.id, lemmas.id)
+    .all();
+
+  const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+  const progress = new Map(
+    (
+      await db
+        .select({ target, status: learningProgress.status, stage: stageOf(learningProgress.status, learningProgress.card) })
+        .from(learningProgress)
+        .where(and(eq(learningProgress.userId, userId), sql`${target} IS NOT NULL`))
+        .all()
+    ).map((row) => [row.target, row]),
+  );
+
+  const words = new Map<number, typeof forms>();
+  for (const form of forms) words.set(form.lemmaId, [...(words.get(form.lemmaId) ?? []), form]);
+
+  const items = [...words.values()].map((group) => {
+    const rank = (id: number) => RANK[progress.get(id)?.stage ?? "new"];
+    group.sort((a, b) => (mode === "form" ? rank(b.id) - rank(a.id) : 0) || better(a, b));
+    const [form] = group;
+    const id = mode === "form" ? form.id : form.lemmaId;
+    return {
+      kind: mode,
+      id,
+      lemmaId: form.lemmaId,
+      text: mode === "form" ? form.surface : form.baseForm,
+      baseForm: form.baseForm,
+      reading: form.reading,
+      pos: form.pos,
+      grammar: mode === "form" && form.grammar.length ? formatGrammar(form.grammar) : null,
+      tags: form.grammar,
+      meanings: [] as string[],
+      baseMeanings: [] as string[],
+      forms: group.map((f) => f.surface),
+      occurrenceCount: group.reduce((sum, f) => sum + f.count, 0),
+      hasScene: group.some((f) => f.hasVideo === 1),
+      status: progress.get(id)?.status ?? "new",
+      stage: progress.get(id)?.stage ?? ("new" as Stage),
+      jlpt: level,
+    };
+  });
+  await addMeanings(db, mode, items);
+  return items.sort((a, b) => b.occurrenceCount - a.occurrenceCount || a.lemmaId - b.lemmaId).map(({ tags: _tags, ...item }) => item);
+}

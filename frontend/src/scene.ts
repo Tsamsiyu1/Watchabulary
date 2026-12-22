@@ -10,7 +10,7 @@ export function playScene(scene: SceneRequest) {
 }
 
 /** Szene zu einem Beispielsatz, null ohne verknüpftes Video. */
-export function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
+export function sceneOf(example: Omit<ReviewExample, "furigana" | "mediaUnitId"> | undefined): SceneRequest | null {
   if (!example?.jellyfinItemId) return null;
   return {
     itemId: example.jellyfinItemId,

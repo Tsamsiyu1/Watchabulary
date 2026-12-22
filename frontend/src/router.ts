@@ -5,6 +5,7 @@ import { authConfig, currentUser, loadSession } from "./auth";
 import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
 import HomeView from "./views/HomeView.vue";
+import JlptView from "./views/JlptView.vue";
 import LoginView from "./views/LoginView.vue";
 import ReviewView from "./views/ReviewView.vue";
 import SeriesView from "./views/SeriesView.vue";
@@ -17,6 +18,7 @@ export const router = createRouter({
     { path: "/", name: "home", component: HomeView },
     { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
+    { path: "/jlpt/:level([1-5])", name: "jlpt", component: JlptView, props: (route) => ({ level: Number(route.params.level) }) },
     {
       path: "/review",
       name: "review",

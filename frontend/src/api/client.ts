@@ -2,11 +2,18 @@ export type LearningMode = "form" | "lemma";
 export type ProgressStatus = "new" | "learning" | "known" | "ignored";
 
 /** Lernfortschritt (global: ein gelerntes Wort zählt überall, wo es vorkommt). */
+/**
+ * Lernstufe eines Wortes: planned = ausgewählt, noch nie abgefragt („In progress“), learning = schon abgefragt
+ * („Currently learning“), learned = erst in Monaten wieder dran
+ */
+export type Stage = "new" | "planned" | "learning" | "learned" | "known" | "ignored";
+
 export interface VocabularyProgress {
   total: number;
   known: number;
   mastered: number;
   learning: number;
+  planned: number;
   ignored: number;
   new: number;
   learned: number;
@@ -62,8 +69,16 @@ export interface VocabularyItem {
   firstStartTime: number;
   firstSubtitleId: number;
   status: ProgressStatus;
+  stage: Stage;
   /** JLPT-Stufe (5 = N5 … 1 = N1) */
   jlpt: number | null;
+}
+
+/** Wort in der Liste einer JLPT-Stufe, über alle Medien gezählt */
+export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime" | "firstSubtitleId"> {
+  lemmaId: number;
+  /** Mindestens eine Stelle lässt sich als Video abspielen */
+  hasScene: boolean;
 }
 
 export interface OverallProgress extends VocabularyProgress {
@@ -78,6 +93,7 @@ export interface JlptLevelStats {
   inMedia: number;
   learned: number;
   learning: number;
+  planned: number;
 }
 
 export interface Occurrence {
@@ -477,6 +493,12 @@ export const api = {
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
+  jlptVocabulary: (level: number) => request<{ mode: LearningMode; items: JlptVocabularyItem[] }>(`/api/jlpt/${level}/vocabulary`),
+  /** Sätze mit einem Wort aus allen Medien */
+  wordPlaces: (lemmaId: number) => request<{ total: number; places: ReviewExample[] }>(`/api/words/${lemmaId}/places`),
+  /** Zufällige Videostelle, möglichst nicht wieder `previous` */
+  randomScene: (lemmaId: number, previous?: number) =>
+    request<ReviewExample>(`/api/words/${lemmaId}/scene${previous === undefined ? "" : `?previous=${previous}`}`),
   features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing"; translation: boolean }>("/api/features"),
   refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
     request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
@@ -492,7 +514,7 @@ export const api = {
     request<Occurrence[]>(`/api/media-units/${unitId}/vocabulary/${kind}/${itemId}/occurrences`),
   getContext: (subtitleId: number) => request<ContextLine[]>(`/api/subtitles/${subtitleId}/context`),
   setProgress: (kind: LearningMode, itemId: number, status: ProgressStatus) =>
-    request(`/api/progress/${kind}/${itemId}`, json("PUT", { status })),
+    request<{ stage: Stage }>(`/api/progress/${kind}/${itemId}`, json("PUT", { status })),
 
   replaceSubtitles: (unitId: number, file: File) => {
     const form = new FormData();

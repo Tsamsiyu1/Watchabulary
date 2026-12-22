@@ -51,13 +51,13 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
 
 - Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
-- **Gelernt** = „Known“ oder im Trainer bestanden (Karte in der Wiederholungsphase). **In Arbeit** = im Trainer, aber noch in den Lernschritten. Ignorierte Wörter zählen nicht mit.
+- **Learned** (blau) = „Known“ oder im Trainer so fest, dass zwischen zwei Abfragen mindestens 90 Tage liegen (`LEARNED_AFTER_DAYS`). Eine falsche Antwort setzt das Wort zurück. **Currently learning** (gelb) = schon abgefragt, aber in den nächsten drei Monaten wieder dran. **In progress** (orange) = zum Lernen ausgewählt, noch nie abgefragt. Ignorierte Wörter zählen nicht mit.
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
 ### JLPT
 
-Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen.
+Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen. Ein Klick auf N5 bis N1 öffnet die Wortliste der Stufe mit allen Wörtern, die in den eigenen Medien vorkommen. „▶ Scene“ spielt dort bei jedem Klick eine andere Stelle mit dem Wort ab, sofern Jellyfin verbunden ist.
 
 „Learn“ neben einer Stufe startet einen eigenen Lernmodus: Er fragt nur Wörter dieser Stufe ab, die in irgendeiner importierten Serie vorkommen, auch wenn man sie nicht mit „+ Study“ lernt. Der Beispielsatz kommt, wenn möglich, aus einer Folge mit Video. „Learn all“ nimmt alle Stufen, N5 zuerst. Beim Lernen nach Formen kommt je Wort nur eine Form dran. Das Tageslimit gilt gemeinsam mit dem übrigen Trainer. Beantwortete Wörter gehören danach zum Trainer und werden auch dort wiederholt, die übrigen nicht.
 
@@ -289,7 +289,10 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
 | `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
-| `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, in Arbeit) |
+| `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, abgefragt, ausgewählt) |
+| `GET` | `/api/jlpt/:level/vocabulary` | Wörter einer Stufe (`1` bis `5`), die in den Medien vorkommen |
+| `GET` | `/api/words/:id/places` | Sätze mit einem Wort (Grundform) aus allen Medien, höchstens 50 |
+| `GET` | `/api/words/:id/scene?previous=` | Zufällige Videostelle mit dem Wort, möglichst nicht wieder `previous` |
 | `GET` | `/api/features` | Welche Dienste eingerichtet sind (`tmdb`, `jellyfin`) |
 | `POST` | `/api/import` | Untertitel hochladen (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
 | `GET` | `/api/media-units/:id` | Episode |

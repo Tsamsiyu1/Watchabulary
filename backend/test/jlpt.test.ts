@@ -72,7 +72,7 @@ describe("JLPT", () => {
     const stats = await getJlptStats(db, userId, "lemma");
     const n5 = stats.find((s) => s.level === 5)!;
     expect(n5.listTotal).toBeGreaterThan(600);
-    expect(n5).toMatchObject({ inMedia: 3, learned: 1, learning: 1 });
+    expect(n5).toMatchObject({ inMedia: 3, learned: 1, learning: 0, planned: 1 });
     expect(stats.find((s) => s.level === 3)).toMatchObject({ inMedia: 1, learned: 0 });
     expect(stats.map((s) => s.level)).toEqual([5, 4, 3, 2, 1]);
   });
@@ -99,7 +99,9 @@ describe("JLPT", () => {
     const card = (await db.select().from(learningProgress).where(eq(learningProgress.formId, cat.id)).get())!;
     await answerCard(db, userId, card.id, ratings.again);
     expect(await getKnownWords(db, userId, "form")).toEqual({ known: 1, started: 1 });
-    await answerCard(db, userId, card.id, ratings.easy);
+    // Mehrmals gewusst, bis die nächste Abfrage erst in Monaten ansteht
+    let at = new Date();
+    for (let i = 0; i < 6; i++) at = new Date((await answerCard(db, userId, card.id, ratings.easy, at)).dueAt);
     expect(await getKnownWords(db, userId, "form")).toEqual({ known: 2, started: 0 });
     expect(await getKnownWords(db, userId, "lemma")).toEqual({ known: 0, started: 0 });
   });

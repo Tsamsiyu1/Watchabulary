@@ -13,6 +13,7 @@ import {
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { formMeanings } from "./form-meaning.js";
 import { jlptLevelsFor } from "./jlpt.js";
+import { stageOf, type Stage } from "./learnable.js";
 
 /** Wortarten, die man meist nicht als eigene Vokabel lernen will. */
 export const FUNCTION_WORD_POS = ["PARTICLE", "AUX", "SYMBOL", "OTHER"];
@@ -39,6 +40,8 @@ export interface EpisodeVocabularyItem {
   firstStartTime: number;
   firstSubtitleId: number;
   status: string;
+  /** Lernstufe für die Anzeige, siehe stageOf */
+  stage: Stage;
   /** JLPT-Stufe der Grundform (5 = N5 … 1 = N1), sonst null */
   jlpt: number | null;
 }
@@ -118,14 +121,41 @@ export async function getEpisodeVocabulary(
       firstStartTime: row.startTime,
       firstSubtitleId: row.subtitleId,
       status: "new",
+      stage: "new",
       jlpt: null,
     });
   }
 
   if (items.size === 0) return [];
 
+  await addMeanings(db, mode, [...items.values()], language);
+
+  const jlpt = await jlptLevelsFor(db, [...new Set([...items.values()].map((i) => i.lemmaId))]);
+  for (const item of items.values()) item.jlpt = jlpt.get(item.lemmaId) ?? null;
+
+  // Lernstand im passenden Modus
+  if (userId !== undefined) {
+    const column = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+    const progress = await db
+      .select({ targetId: column, status: learningProgress.status, stage: stageOf(learningProgress.status, learningProgress.card) })
+      .from(learningProgress)
+      .where(and(eq(learningProgress.userId, userId), inArray(column, [...items.keys()])))
+      .all();
+    for (const row of progress) {
+      const item = row.targetId != null ? items.get(row.targetId) : undefined;
+      if (item) Object.assign(item, { status: row.status, stage: row.stage });
+    }
+  }
+
+  return [...items.values()].map(({ lemmaId: _lemmaId, tags: _tags, ...item }) => item);
+}
+
+type Described = Pick<EpisodeVocabularyItem, "text" | "baseForm" | "pos" | "meanings" | "baseMeanings"> & { lemmaId: number; tags: string[] };
+
+/** Trägt die Bedeutungen ein, bei Formen passend gebeugt. `tags` ist die Grammatik der Form. */
+export async function addMeanings(db: Db, mode: LearningMode, items: Described[], language = "eng"): Promise<void> {
   // Bedeutungen der Grundformen laden
-  const lemmaIds = [...new Set([...items.values()].map((i) => i.lemmaId))];
+  const lemmaIds = [...new Set(items.map((i) => i.lemmaId))];
   const meanings = new Map<number, { language: string; meaning: string }[]>();
   for (const row of await db
     .select({ lemmaId: lemmaMeanings.lemmaId, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
@@ -138,7 +168,7 @@ export async function getEpisodeVocabulary(
     meanings.set(row.lemmaId, list);
   }
 
-  for (const item of items.values()) {
+  for (const item of items) {
     const all = meanings.get(item.lemmaId) ?? [];
     const preferred = all.filter((m) => m.language === language);
     item.meanings = (preferred.length ? preferred : all.filter((m) => m.language === "eng")).map(
@@ -150,25 +180,6 @@ export async function getEpisodeVocabulary(
       if (item.meanings.join() !== base.join()) item.baseMeanings = base;
     }
   }
-
-  const jlpt = await jlptLevelsFor(db, lemmaIds);
-  for (const item of items.values()) item.jlpt = jlpt.get(item.lemmaId) ?? null;
-
-  // Lernstand im passenden Modus
-  if (userId !== undefined) {
-    const column = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
-    const progress = await db
-      .select({ targetId: column, status: learningProgress.status })
-      .from(learningProgress)
-      .where(and(eq(learningProgress.userId, userId), inArray(column, [...items.keys()])))
-      .all();
-    for (const row of progress) {
-      const item = row.targetId != null ? items.get(row.targetId) : undefined;
-      if (item) item.status = row.status;
-    }
-  }
-
-  return [...items.values()].map(({ lemmaId: _lemmaId, tags: _tags, ...item }) => item);
 }
 
 /** Anzahl der Vokabeln einer Episode im jeweiligen Modus. */

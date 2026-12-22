@@ -8,7 +8,9 @@
   --accent-soft: #fff1e8;
   --known: #15803d;
   --learned: #2563eb;
-  --learning: #b45309;
+  /* Schon abgefragt (gelb) und ausgewählt, aber noch nie abgefragt (orange) */
+  --learning: #facc15;
+  --planned: #c2570c;
   --radius: 10px;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
@@ -354,12 +356,27 @@ button.link {
 
 .vocab-item {
   display: grid;
-  grid-template-columns: 220px 1fr 170px;
+  grid-template-columns: 220px 1fr 250px;
   gap: 1rem;
   align-items: center;
   padding: 0.7rem 1rem;
   border-bottom: 1px solid var(--line);
   cursor: pointer;
+}
+
+/* Mit Knopf für eine Beispielszene, ohne Zeitangabe */
+.vocab-list.with-scenes .vocab-item {
+  grid-template-columns: 180px 1fr 270px;
+}
+
+/* Neben der Seitenleiste ist wenig Platz: Bedeutung unter das Wort */
+.with-panel .vocab-list .vocab-item {
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 1rem;
+}
+
+.with-panel .vocab-item .vocab-meta {
+  grid-area: 1 / 2 / 3 / 3;
 }
 
 .vocab-item:last-child {
@@ -423,14 +440,20 @@ button.link {
   font-size: 0.75rem;
 }
 
-.badge-known {
+.badge-known,
+.badge-learned {
   background: #dbeafe;
   color: #1d4ed8;
 }
 
 .badge-learning {
-  background: #fef3c7;
-  color: var(--learning);
+  background: #fef08a;
+  color: #713f12;
+}
+
+.badge-planned {
+  background: #ffedd5;
+  color: #9a3412;
 }
 
 .badge-ignored {
@@ -531,9 +554,24 @@ mark {
     grid-template-columns: 1fr;
   }
 
-  .vocab-item {
+  .episode-head,
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar input {
+    flex: 1 1 100%;
+  }
+
+  .vocab-item,
+  .vocab-list.with-scenes .vocab-item,
+  .with-panel .vocab-list .vocab-item {
     grid-template-columns: 1fr;
     gap: 0.3rem;
+  }
+
+  .with-panel .vocab-item .vocab-meta {
+    grid-area: auto;
   }
 }
 
@@ -1545,7 +1583,11 @@ button.play {
 }
 
 .progress-bar .segment.learning {
-  background: #f59e0b;
+  background: var(--learning);
+}
+
+.progress-bar .segment.planned {
+  background: var(--planned);
 }
 
 .overall {
@@ -1565,7 +1607,8 @@ button.play {
 
 .overall-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, auto);
+  justify-content: space-between;
   gap: 0.5rem;
   margin: 0;
 }
@@ -1576,6 +1619,9 @@ button.play {
 }
 
 .overall-stats dt {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -1674,6 +1720,33 @@ button.play {
 }
 
 /* JLPT */
+.jlpt-tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.jlpt-tabs .jlpt-badge {
+  padding: 0.2rem 0.7rem;
+  font-size: 0.85rem;
+  opacity: 0.45;
+}
+
+.jlpt-tabs .jlpt-badge:hover,
+.jlpt-tabs .jlpt-badge.active {
+  opacity: 1;
+}
+
+.jlpt-tabs .jlpt-badge.active {
+  outline: 2px solid currentcolor;
+  outline-offset: -4px;
+}
+
+.occurrence-source {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
 .jlpt-badge {
   display: inline-block;
   padding: 0.05rem 0.45rem;
@@ -1755,6 +1828,7 @@ button.play {
 
 .jlpt-bar {
   display: flex;
+  width: 100%;
   height: 8px;
   border-radius: 999px;
   background: var(--line);
@@ -1763,6 +1837,7 @@ button.play {
 
 .jlpt-bar .segment.learned { background: var(--learned); }
 .jlpt-bar .segment.learning { background: var(--learning); }
+.jlpt-bar .segment.planned { background: var(--planned); }
 .jlpt-bar .segment.seen { background: #a5a196; }
 
 .jlpt-overview .jlpt-legend {
@@ -1788,6 +1863,7 @@ button.play {
 
 .swatch.learned { background: var(--learned); }
 .swatch.learning { background: var(--learning); }
+.swatch.planned { background: var(--planned); }
 .swatch.seen { background: #a5a196; }
 
 .jlpt-count {

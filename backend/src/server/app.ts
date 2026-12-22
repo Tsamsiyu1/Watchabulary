@@ -37,6 +37,8 @@ import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, stud
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
+import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
+import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
@@ -403,6 +405,26 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get("/api/jlpt", async (request) => await getJlptStats(db, request.userId, await getLearningMode(db, request.userId)));
 
+  /** Alle Wörter einer Stufe, die in den Medien vorkommen */
+  app.get<{ Params: { level: string } }>("/api/jlpt/:level/vocabulary", async (request, reply) => {
+    if (!/^[1-5]$/.test(request.params.level)) return reply.code(404).send({ error: "Unknown JLPT level" });
+    const mode = await getLearningMode(db, request.userId);
+    return { mode, items: await getJlptVocabulary(db, request.userId, mode, Number(request.params.level)) };
+  });
+
+  /** Sätze mit einem Wort (Grundform) aus allen Medien */
+  app.get<{ Params: { id: string } }>("/api/words/:id/places", async (request, reply) => {
+    const id = toId(request.params.id);
+    return id ? await listPlaces(db, id) : reply.code(400).send({ error: "Invalid request" });
+  });
+
+  /** Eine zufällige Videostelle zum Wort, mit `previous` (Untertitelzeile) möglichst eine andere als zuletzt. */
+  app.get<{ Params: { id: string }; Querystring: { previous?: string } }>("/api/words/:id/scene", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid request" });
+    return (await findScene(db, id, toId(request.query.previous ?? "") ?? undefined)) ?? reply.code(404).send({ error: "No video for this word" });
+  });
+
   app.get("/api/progress", async (request) => {
     const mode = await getLearningMode(db, request.userId);
     return { mode, ...(await getOverallProgress(db, request.userId, mode)), words: await getKnownWords(db, request.userId, mode) };
@@ -490,8 +512,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (status === "learning" && !(await isLearnable(db, kind, itemId))) {
         return reply.code(422).send({ error: "This word has no meaning or was removed, so it cannot be learned" });
       }
-      await setProgress(db, request.userId, kind, itemId, status);
-      return { kind, id: itemId, status };
+      return { kind, id: itemId, status, stage: await setProgress(db, request.userId, kind, itemId, status) };
     },
   );
 

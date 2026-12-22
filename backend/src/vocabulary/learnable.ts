@@ -6,6 +6,28 @@ import type { LearningMode } from "../db/schema.js";
 /** Zustand der FSRS-Karte aus der JSON-Spalte: 0 neu, 1 lernen, 2 wiederholen, 3 neu lernen. NULL ohne Karte. */
 export const cardStateOf = (card: SQLWrapper): SQL => sql`CAST(${card} ->> 'state' AS integer)`;
 
+/**
+ * Lernstufen, wie die App sie anzeigt:
+ * - "new": noch nicht angefasst
+ * - "planned" („In progress“): zum Lernen ausgewählt, aber noch nie abgefragt
+ * - "learning" („Currently learning“): schon abgefragt, sitzt aber noch nicht fest
+ * - "learned": die nächste Abfrage liegt mindestens LEARNED_AFTER_DAYS nach der letzten
+ * - "known" und "ignored": von Hand so eingestuft, "known" zählt überall als gelernt
+ */
+export const stages = ["new", "planned", "learning", "learned", "known", "ignored"] as const;
+export type Stage = (typeof stages)[number];
+
+/** Ab diesem Abstand zwischen zwei Abfragen gilt ein Wort als gelernt. Eine falsche Antwort setzt es zurück. */
+export const LEARNED_AFTER_DAYS = 90;
+
+/** Lernstufe aus Status und Karte eines Eintrags in learning_progress. Ohne Eintrag (NULL) "new". */
+export const stageOf = (status: SQLWrapper, card: SQLWrapper): SQL<Stage> => sql<Stage>`CASE
+  WHEN ${status} IN ('known', 'ignored') THEN ${status}
+  WHEN ${status} = 'learning' AND ${card} IS NULL THEN 'planned'
+  WHEN ${status} = 'learning' AND ${cardStateOf(card)} = 2 AND CAST(${card} ->> 'scheduledDays' AS real) >= ${sql.raw(String(LEARNED_AFTER_DAYS))} THEN 'learned'
+  WHEN ${status} = 'learning' THEN 'learning'
+  ELSE 'new' END`;
+
 export const lemmaHasMeaning = (lemmaId: SQLWrapper): SQL =>
   sql`EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = ${lemmaId})`;
 

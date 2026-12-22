@@ -8,16 +8,18 @@ import { lemmaIsLearnable } from "../vocabulary/learnable.js";
 /** 5 = N5 … 1 = N1 */
 export type JlptChoice = number | "all";
 
-interface Form {
+export interface FormChoice {
   id: number;
-  lemmaId: number;
   isBase: number;
   hasVideo: number;
   count: number;
 }
+interface Form extends FormChoice {
+  lemmaId: number;
+}
 
 /** Welche Form für ein Wort gelernt wird: mit Video vor ohne, die Grundform vor gebeugten, dann die häufigste. */
-const better = (a: Form, b: Form) => b.hasVideo - a.hasVideo || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
+export const better = (a: FormChoice, b: FormChoice) => b.hasVideo - a.hasVideo || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
 
 /**
  * Karten des JLPT-Modus: alle Wörter der Stufe, die in irgendeiner importierten Folge vorkommen, auch ohne dass

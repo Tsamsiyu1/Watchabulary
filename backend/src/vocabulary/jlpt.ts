@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { jlptWords, type LearningMode } from "../db/schema.js";
-import { cardStateOf } from "./learnable.js";
+import { stageOf } from "./learnable.js";
 
 export const JLPT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../resources/jlpt.csv");
 export const JLPT_LEVELS = [5, 4, 3, 2, 1] as const;
@@ -36,10 +36,12 @@ export interface JlptLevelStats {
   listTotal: number;
   /** Davon in deinen Untertiteln vorhanden */
   inMedia: number;
-  /** Davon gelernt (kenne ich oder im Trainer bestanden) */
+  /** Davon gelernt („Known“ oder im Trainer fest gelernt) */
   learned: number;
-  /** Davon im Trainer in Arbeit */
+  /** Davon schon abgefragt, aber noch nicht fest */
   learning: number;
+  /** Davon zum Lernen ausgewählt, noch nie abgefragt */
+  planned: number;
 }
 
 /**
@@ -48,22 +50,21 @@ export interface JlptLevelStats {
  * eine Grundform als gelernt, sobald eine ihrer Formen gelernt ist.
  */
 export async function getJlptStats(db: Db, userId: number, mode: LearningMode): Promise<JlptLevelStats[]> {
-  const state = cardStateOf(sql`lp.card`);
+  const stage = stageOf(sql`lp.status`, sql`lp.card`);
   const progressJoin =
     mode === "lemma"
       ? sql`LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.lemma_id = lj.lemma_id`
       : sql`LEFT JOIN word_forms wf2 ON wf2.lemma_id = lj.lemma_id
             LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.form_id = wf2.id`;
 
-  const rows = await db.rows<{ level: number; inMedia: number; learned: number; learning: number }>(sql`
+  const rows = await db.rows<{ level: number; inMedia: number; learned: number; learning: number; planned: number }>(sql`
     WITH used AS (
       SELECT DISTINCT wf.lemma_id FROM occurrences o JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id AND NOT l.removed
     ),
     per_lemma AS (
       SELECT lj.level, lj.lemma_id,
-        max(CASE WHEN lp.status = 'known' OR (lp.status = 'learning' AND ${state} = 2) THEN 1 ELSE 0 END) AS learned,
-        max(CASE WHEN lp.status = 'learning' AND coalesce(${state}, 0) <> 2 THEN 1 ELSE 0 END) AS learning
+        max(CASE ${stage} WHEN 'known' THEN 3 WHEN 'learned' THEN 3 WHEN 'learning' THEN 2 WHEN 'planned' THEN 1 ELSE 0 END) AS best
       FROM lemma_jlpt lj
       JOIN used ON used.lemma_id = lj.lemma_id
       ${progressJoin}
@@ -71,8 +72,9 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
       GROUP BY lj.lemma_id, lj.level
     )
     SELECT level, count(*) AS "inMedia",
-      count(*) FILTER (WHERE learned = 1) AS learned,
-      count(*) FILTER (WHERE learned = 0 AND learning = 1) AS learning
+      count(*) FILTER (WHERE best = 3) AS learned,
+      count(*) FILTER (WHERE best = 2) AS learning,
+      count(*) FILTER (WHERE best = 1) AS planned
     FROM per_lemma GROUP BY level
   `);
   const totals = await db.rows<{ level: number; total: number }>(
@@ -87,6 +89,7 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
       inMedia: row?.inMedia ?? 0,
       learned: row?.learned ?? 0,
       learning: row?.learning ?? 0,
+      planned: row?.planned ?? 0,
     };
   });
 }

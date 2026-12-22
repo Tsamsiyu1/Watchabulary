@@ -137,6 +137,22 @@ export async function findScene(db: Db, id: number, previous?: number): Promise<
   return choices[Math.floor(Math.random() * choices.length)] ?? null;
 }
 
+/** So viele Stellen zeigt die Liste eines Wortes höchstens */
+export const PLACES_SHOWN = 50;
+
+/** Stellen eines Wortes in allen Medien, die mit Video zuerst. */
+export async function listPlaces(db: Db, id: number): Promise<{ total: number; places: ReviewExample[] }> {
+  const places = await findPlaces(db, eq(wordForms.lemmaId, id), {
+    orderBy: [
+      sql`CASE WHEN ${mediaUnits.jellyfinItemId} IS NULL THEN 1 ELSE 0 END`,
+      sql`${mediaUnits.mediaId}`,
+      sql`coalesce(${mediaUnits.season}, 9000)`,
+      sql`coalesce(${mediaUnits.number}, 0)`,
+    ],
+  });
+  return { total: places.length, places: places.slice(0, PLACES_SHOWN).map((place) => place.example) };
+}
+
 /** Dieselben Bedeutungen, die auch die Vokabelliste zeigt. */
 const shownMeanings = (all: { language: string; meaning: string }[]) =>
   all.filter((m) => m.language === "eng").map((m) => m.meaning);

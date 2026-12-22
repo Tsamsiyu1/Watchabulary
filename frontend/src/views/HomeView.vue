@@ -83,13 +83,14 @@ onMounted(load);
           </div>
           <ProgressBar :progress="overall" />
           <dl class="overall-stats">
-            <div><dt>Known</dt><dd>{{ overall.known }}</dd></div>
-            <div><dt>Learned in trainer</dt><dd>{{ overall.mastered }}</dd></div>
-            <div><dt>In progress</dt><dd>{{ overall.learning }}</dd></div>
-            <div><dt>New</dt><dd>{{ overall.new }}</dd></div>
+            <div title="Marked as known by you"><dt><span class="swatch learned" aria-hidden="true" />Known</dt><dd>{{ overall.known }}</dd></div>
+            <div title="Not due again for at least 3 months"><dt><span class="swatch learned" aria-hidden="true" />Learned</dt><dd>{{ overall.mastered }}</dd></div>
+            <div title="Reviewed before, due again within 3 months"><dt><span class="swatch learning" aria-hidden="true" />Currently learning</dt><dd>{{ overall.learning }}</dd></div>
+            <div title="Picked for learning, not reviewed yet"><dt><span class="swatch planned" aria-hidden="true" />In progress</dt><dd>{{ overall.planned }}</dd></div>
+            <div><dt><span class="swatch" aria-hidden="true" />New</dt><dd>{{ overall.new }}</dd></div>
           </dl>
           <p class="muted hint">
-            Once learned, always learned: a word counts in every episode and movie it appears in.
+            A learned word counts in every episode and movie it appears in.
           </p>
         </div>
 
@@ -157,7 +158,7 @@ onMounted(load);
         <h2>Words you know</h2>
         <strong>{{ overall.words.known.toLocaleString("en-US") }}</strong>
         <p class="muted hint">
-          <template v-if="overall.words.started">{{ overall.words.started.toLocaleString("en-US") }} more started in the trainer.</template>
+          <template v-if="overall.words.started">{{ overall.words.started.toLocaleString("en-US") }} more currently learning.</template>
           Different forms of a word count once.
         </p>
       </div>

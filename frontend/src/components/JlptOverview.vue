@@ -10,8 +10,9 @@ const rows = computed(() =>
     ...row,
     learnedPct: row.listTotal ? (row.learned / row.listTotal) * 100 : 0,
     learningPct: row.listTotal ? (row.learning / row.listTotal) * 100 : 0,
+    plannedPct: row.listTotal ? (row.planned / row.listTotal) * 100 : 0,
     // Anteil der Liste, der in deinen Medien vorkommt (noch nicht gelernt)
-    seenPct: row.listTotal ? (Math.max(0, row.inMedia - row.learned - row.learning) / row.listTotal) * 100 : 0,
+    seenPct: row.listTotal ? (Math.max(0, row.inMedia - row.learned - row.learning - row.planned) / row.listTotal) * 100 : 0,
   })),
 );
 </script>
@@ -24,13 +25,21 @@ const rows = computed(() =>
     </div>
     <ul>
       <li v-for="row in rows" :key="row.level">
-        <span :class="['jlpt-badge', `jlpt-n${row.level}`]">N{{ row.level }}</span>
+        <RouterLink
+          :to="{ name: 'jlpt', params: { level: row.level } }"
+          :class="['jlpt-badge', `jlpt-n${row.level}`]"
+          :aria-label="`N${row.level} word list`"
+          :title="`Show the N${row.level} words in your media`"
+        >
+          N{{ row.level }}
+        </RouterLink>
         <div
           class="jlpt-bar"
-          :title="`${row.learned} learned · ${row.learning} in progress · ${row.inMedia} appear in your media · ${row.listTotal} on the list`"
+          :title="`${row.learned} learned · ${row.learning} currently learning · ${row.planned} in progress · ${row.inMedia} appear in your media · ${row.listTotal} on the list`"
         >
           <div class="segment learned" :style="{ width: `${row.learnedPct}%` }" />
           <div class="segment learning" :style="{ width: `${row.learningPct}%` }" />
+          <div class="segment planned" :style="{ width: `${row.plannedPct}%` }" />
           <div class="segment seen" :style="{ width: `${row.seenPct}%` }" />
         </div>
         <span class="jlpt-count">
@@ -48,11 +57,12 @@ const rows = computed(() =>
       </li>
     </ul>
     <ul class="jlpt-legend" aria-label="Colors">
-      <li><span class="swatch learned" aria-hidden="true" />Learned</li>
-      <li><span class="swatch learning" aria-hidden="true" />In progress</li>
-      <li><span class="swatch seen" aria-hidden="true" />In your media, not learned yet</li>
+      <li title="Known, or not due again for at least 3 months"><span class="swatch learned" aria-hidden="true" />Learned</li>
+      <li title="Reviewed before, due again within 3 months"><span class="swatch learning" aria-hidden="true" />Currently learning</li>
+      <li title="Picked for learning, not reviewed yet"><span class="swatch planned" aria-hidden="true" />In progress</li>
+      <li><span class="swatch seen" aria-hidden="true" />In your media, not picked yet</li>
       <li><span class="swatch" aria-hidden="true" />Not in your media</li>
     </ul>
-    <p class="muted hint">“Learn” takes words from all series and movies.</p>
+    <p class="muted hint">Click N5 to N1 for the word list. “Learn” takes words from all series and movies.</p>
   </div>
 </template>

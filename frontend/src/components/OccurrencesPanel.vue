@@ -1,32 +1,52 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import {
   api,
   formatTime,
   unitLabel,
   type ContextLine,
+  type JlptVocabularyItem,
   type MediaUnit,
-  type Occurrence,
   type ProgressStatus,
+  type ReviewExample,
   type VocabularyItem,
 } from "../api/client";
-import { currentUser } from "../auth";
-import { playScene } from "../scene";
+import { authConfig, currentUser } from "../auth";
+import { playScene, sceneOf } from "../scene";
 import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
 
-const props = defineProps<{ unit: MediaUnit & { mediaTitle: string }; item: VocabularyItem }>();
+/** Stellen des Wortes in einer Folge oder, ohne `unit`, in allen Medien */
+const props = defineProps<{ unit: (MediaUnit & { mediaTitle: string }) | null; item: VocabularyItem | JlptVocabularyItem }>();
 defineEmits<{ close: []; status: [ProgressStatus] }>();
 
-const occurrences = ref<Occurrence[]>([]);
+type Place = Omit<ReviewExample, "furigana" | "mediaUnitId">;
+const occurrences = ref<Place[]>([]);
+const total = ref(0);
 const context = ref<Record<number, ContextLine[]>>({});
 
 watch(
   () => [props.item.kind, props.item.id],
   async () => {
     context.value = {};
-    occurrences.value = await api.getOccurrences(props.unit.id, props.item.kind, props.item.id);
+    const { unit, item } = props;
+    if ("lemmaId" in item) {
+      const found = await api.wordPlaces(item.lemmaId);
+      if (item !== props.item) return;
+      occurrences.value = found.places;
+      total.value = found.total;
+    } else if (unit) {
+      const found = await api.getOccurrences(unit.id, item.kind, item.id);
+      if (item !== props.item) return;
+      occurrences.value = found.map((place) => ({
+        ...place,
+        source: `${unit.mediaTitle} · ${unitLabel(unit)}`,
+        jellyfinItemId: unit.jellyfinItemId,
+        jellyfinMediaSourceId: unit.jellyfinMediaSourceId,
+      }));
+      total.value = found.length;
+    }
   },
   { immediate: true },
 );
@@ -40,24 +60,18 @@ async function toggleContext(subtitleId: number) {
   context.value = { ...context.value, [subtitleId]: await api.getContext(subtitleId) };
 }
 
-const parts = (o: Occurrence) => [
+const parts = (o: Place) => [
   o.text.slice(0, o.positionStart),
   o.text.slice(o.positionStart, o.positionEnd),
   o.text.slice(o.positionEnd),
 ];
 
-/** Szene aus Jellyfin abspielen (nur wenn die Episode mit einem Video verknüpft ist). */
-function play(o: Occurrence) {
-  if (!props.unit.jellyfinItemId) return;
-  playScene({
-    itemId: props.unit.jellyfinItemId,
-    mediaSourceId: props.unit.jellyfinMediaSourceId,
-    title: `${props.unit.mediaTitle} · ${unitLabel(props.unit)}`,
-    subtitleId: o.subtitleId,
-    startTime: o.startTime,
-    endTime: o.endTime,
-    text: o.text,
-  });
+const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
+
+/** Szene aus Jellyfin abspielen (nur wenn die Folge mit einem Video verknüpft ist). */
+function play(o: Place) {
+  const scene = sceneOf(o);
+  if (scene) playScene(scene);
 }
 
 const actions: { status: ProgressStatus; label: string }[] = [
@@ -90,7 +104,7 @@ const actions: { status: ProgressStatus; label: string }[] = [
     <p v-if="!item.meanings.length" class="muted">No meaning in the dictionary, so this word cannot be learned.</p>
 
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
-      Forms in this episode: {{ item.forms.join("、") }}
+      Forms in {{ unit ? "this episode" : "your media" }}: {{ item.forms.join("、") }}
     </p>
 
     <div class="actions">
@@ -114,16 +128,18 @@ const actions: { status: ProgressStatus; label: string }[] = [
       Edit or remove this word
     </RouterLink>
 
-    <h3>Occurrences ({{ occurrences.length }})</h3>
+    <h3>Occurrences ({{ total }})</h3>
+    <p v-if="total > occurrences.length" class="muted occurrence-source">The first {{ occurrences.length }} are shown.</p>
     <ul class="occurrences">
       <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
         <div class="occurrence-buttons">
           <button type="button" class="time" title="Show context" @click="toggleContext(o.subtitleId)">
             {{ formatTime(o.startTime) }}
           </button>
-          <button v-if="unit.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
+          <button v-if="canPlay && o.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
         </div>
         <div lang="ja">
+          <p v-if="!unit" class="muted occurrence-source">{{ o.source }}</p>
           <template v-if="context[o.subtitleId]">
             <p
               v-for="line in context[o.subtitleId]"

@@ -9,6 +9,7 @@ import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { answerCard, getNextCard, ratings } from "../src/review/review.js";
 import { setProgress } from "../src/users/users.js";
+import { LEARNED_AFTER_DAYS } from "../src/vocabulary/learnable.js";
 import { getOverallProgress, getProgress } from "../src/vocabulary/progress.js";
 
 const srt = (lines: string[]) =>
@@ -71,15 +72,32 @@ describe("Lernfortschritt", () => {
     expect((await getOverallProgress(db, userId, "lemma")).total).toBe(before);
   });
 
-  it("zählt im Trainer bestandene Karten als gelernt, offene als in Arbeit", async () => {
+  it("trennt ausgewählt, schon abgefragt und gelernt", async () => {
     await setProgress(db, userId, "lemma", await lemma("犬"), "learning");
     await setProgress(db, userId, "lemma", await lemma("猫"), "learning");
     const scope = { mode: "lemma" as const, dayStart: new Date(0) };
     const first = (await getNextCard(db, userId, scope))!;
-    await answerCard(db, userId, first.progressId, ratings.easy);
+    const film = async () => (await getProgress(db, userId, "lemma", "unit")).get(movie)!;
+    expect(await film()).toMatchObject({ total: 2, mastered: 0, learning: 0, planned: 2, new: 0, percent: 0 });
 
-    const film = (await getProgress(db, userId, "lemma", "unit")).get(movie)!;
-    expect(film).toMatchObject({ total: 2, mastered: 1, learning: 1, learned: 1, percent: 50 });
+    // Gut beantwortet, kommt aber schon nach Wochen wieder dran
+    let now = new Date();
+    const answer = async (rating: (typeof ratings)[keyof typeof ratings]) => {
+      const { dueAt } = await answerCard(db, userId, first.progressId, rating, now);
+      const days = (new Date(dueAt).getTime() - now.getTime()) / 86_400_000;
+      now = new Date(dueAt);
+      return days;
+    };
+    expect(await answer(ratings.easy)).toBeLessThan(LEARNED_AFTER_DAYS);
+    expect(await film()).toMatchObject({ mastered: 0, learning: 1, planned: 1, percent: 0 });
+
+    // Erst wenn der Abstand Monate beträgt, gilt es als gelernt
+    expect(await answer(ratings.easy)).toBeGreaterThan(LEARNED_AFTER_DAYS);
+    expect(await film()).toMatchObject({ mastered: 1, learning: 0, planned: 1, learned: 1, percent: 50 });
+
+    // Vergessen: wieder am Lernen
+    await answer(ratings.again);
+    expect(await film()).toMatchObject({ mastered: 0, learning: 1, learned: 0 });
   });
 
   it("rechnet ignorierte Wörter aus dem Prozentwert heraus", async () => {
