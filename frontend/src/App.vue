@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 
 import { currentUser } from "./auth";
 import BottomNav from "./components/BottomNav.vue";
+import InstallOffer from "./components/InstallOffer.vue";
 import ModeToggle from "./components/ModeToggle.vue";
 import { showBadge } from "./install";
 import { loadReminder } from "./reminder";
@@ -62,6 +63,8 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
     </div>
   </header>
   <main class="container">
+    <!-- Nicht beim Lernen, dort gehört der Platz der Karte -->
+    <InstallOffer v-if="route.name && route.name !== 'review'" />
     <RouterView />
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
