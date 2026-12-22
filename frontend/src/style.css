@@ -657,6 +657,17 @@ mark {
   border-radius: 8px;
 }
 
+.account .card > .success,
+.account .card > .error {
+  margin-top: 0.75rem;
+}
+
+.account .restore {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
 /* Server-Einstellungen */
 @media (max-width: 720px) {
   .topbar,

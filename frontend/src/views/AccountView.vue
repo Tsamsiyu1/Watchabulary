@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import ProgressBackup from "../components/ProgressBackup.vue";
 import { largePlayer, newCardOrder, newCardsPerDay, saveTrainerSettings } from "../settings";
 
 import {
@@ -128,6 +129,8 @@ async function linkOidc() {
         <button type="submit">Save</button>
       </form>
     </section>
+
+    <ProgressBackup />
 
     <section v-if="authConfig.oidc" class="card">
       <h2>{{ authConfig.oidc.name }}</h2>
