@@ -2,7 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { newCardsPerDay, saveNewCardsPerDay } from "../settings";
+import { largePlayer, newCardsPerDay, saveTrainerSettings } from "../settings";
 
 import {
   authConfig,
@@ -44,12 +44,14 @@ async function savePassword() {
 
 const newPerDay = ref(newCardsPerDay.value);
 watch(newCardsPerDay, (value) => (newPerDay.value = value));
+const large = ref(largePlayer.value);
+watch(largePlayer, (value) => (large.value = value));
 
 async function saveTrainer() {
   message.value = null;
   error.value = null;
   try {
-    await saveNewCardsPerDay(Number(newPerDay.value));
+    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), largePlayer: large.value });
     message.value = "Setting saved.";
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -105,6 +107,13 @@ async function linkOidc() {
         <label>
           New cards per day
           <input v-model.number="newPerDay" type="number" min="0" max="500" required />
+        </label>
+        <label>
+          Video on the card
+          <select v-model="large">
+            <option :value="false">Small</option>
+            <option :value="true">Large, across the whole card</option>
+          </select>
         </label>
         <button type="submit">Save</button>
       </form>

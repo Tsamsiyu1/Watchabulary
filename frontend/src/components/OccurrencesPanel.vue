@@ -53,6 +53,7 @@ function play(o: Occurrence) {
     itemId: props.unit.jellyfinItemId,
     mediaSourceId: props.unit.jellyfinMediaSourceId,
     title: `${props.unit.mediaTitle} · ${unitLabel(props.unit)}`,
+    subtitleId: o.subtitleId,
     startTime: o.startTime,
     endTime: o.endTime,
     text: o.text,

@@ -1,4 +1,4 @@
-import { asc, count, eq, inArray, sql } from "drizzle-orm";
+import { asc, count, eq, inArray, sql, or } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
@@ -121,6 +121,18 @@ export async function linkMediaUnitToJellyfin(db: Db, id: number, itemId: string
 }
 
 /** Welche Jellyfin-Items schon importiert sind: Item-ID → media_unit-ID. */
+/** Gehört das Bild zu etwas Importiertem: Serie, Film, Staffel oder Folge? */
+export async function isLibraryImage(db: Db, itemId: string): Promise<boolean> {
+  const unit = await db
+    .select({ id: mediaUnits.id })
+    .from(mediaUnits)
+    .innerJoin(media, eq(mediaUnits.mediaId, media.id))
+    .where(or(eq(mediaUnits.jellyfinItemId, itemId), eq(mediaUnits.jellyfinSeasonId, itemId), eq(media.jellyfinItemId, itemId)))
+    .limit(1)
+    .get();
+  return unit !== undefined;
+}
+
 export async function unitsByJellyfinItem(db: Db, itemIds: string[]): Promise<Map<string, number>> {
   if (itemIds.length === 0) return new Map();
   const rows = await db

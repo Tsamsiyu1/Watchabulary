@@ -14,6 +14,8 @@ import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import OccurrencesPanel from "../components/OccurrencesPanel.vue";
 import ProgressBar from "../components/ProgressBar.vue";
+import StudyButton from "../components/StudyButton.vue";
+import { currentUser } from "../auth";
 import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
@@ -51,11 +53,11 @@ const filtered = computed(() => {
 });
 
 const reviewCounts = ref<ReviewCounts | null>(null);
-const deckMessage = ref<string | null>(null);
 const reviewDue = computed(() =>
   reviewCounts.value ? reviewCounts.value.new + reviewCounts.value.learning + reviewCounts.value.review : 0,
 );
-const openCount = computed(() => items.value.filter((i) => i.status === "new" && i.meanings.length > 0).length);
+/** Ein Film ist ein Werk mit genau einer Folge */
+const isMovie = computed(() => unit.value?.number === null);
 
 async function loadReviewCounts() {
   reviewCounts.value = await api.reviewCounts({ mediaUnitId: props.id });
@@ -64,7 +66,6 @@ async function loadReviewCounts() {
 async function load() {
   loading.value = true;
   selected.value = null;
-  deckMessage.value = null;
   const [unitData, vocabulary] = await Promise.all([
     api.getMediaUnit(props.id),
     api.getVocabulary(props.id, learningMode.value),
@@ -85,14 +86,6 @@ async function refreshUnit() {
   unit.value = await api.getMediaUnit(props.id);
 }
 
-/** Alle neuen Vokabeln der Episode in den Trainer aufnehmen. */
-async function addAllToDeck() {
-  const { added } = await api.addEpisodeToDeck(props.id);
-  for (const item of items.value) if (item.status === "new" && item.meanings.length > 0) item.status = "learning";
-  deckMessage.value = `${added} ${added === 1 ? "word" : "words"} added to the trainer.`;
-  await Promise.all([loadReviewCounts(), refreshDueCounts(), refreshUnit()]);
-}
-
 watch(() => [props.id, learningMode.value], load, { immediate: true });
 </script>
 
@@ -109,7 +102,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ unit.subtitleCount }} subtitle lines</p>
         <button
-          v-if="unit.jellyfinItemId"
+          v-if="unit.jellyfinItemId && currentUser?.isAdmin"
           type="button"
           class="watch-button"
           @click="playScene({ itemId: unit.jellyfinItemId, mediaSourceId: unit.jellyfinMediaSourceId, title: `${unit.mediaTitle} · ${unitLabel(unit)}` })"
@@ -132,12 +125,17 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <span v-if="reviewCounts" class="muted">
           {{ reviewCounts.new }} new · {{ reviewCounts.learning + reviewCounts.review }} due
         </span>
-        <span v-if="deckMessage" class="success-text">{{ deckMessage }}</span>
       </div>
       <div class="deck-actions">
-        <button v-if="openCount" type="button" @click="addAllToDeck">Add all {{ openCount }} new to trainer</button>
+        <StudyButton
+          :target="isMovie ? { mediaId: unit.mediaId } : { mediaUnitId: unit.id }"
+          :name="`${unit.mediaTitle}, ${unitLabel(unit)}`"
+          :state="unit.studying ? 'on' : 'off'"
+          :included-by="isMovie || unit.studying === 'episode' ? null : unit.studying"
+          @changed="load"
+        />
         <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
-          Study this episode
+          Review this {{ isMovie ? "movie" : "episode" }}
         </RouterLink>
       </div>
     </div>

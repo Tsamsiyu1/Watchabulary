@@ -26,17 +26,18 @@ import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getEasyFirst, getLearningMode,
+  getEasyFirst, getLargePlayer, getLearningMode,
   getNewCardsPerDay,
   MAX_NEW_CARDS_PER_DAY,
-  setEasyFirst, setLearningMode,
+  setEasyFirst, setLargePlayer, setLearningMode,
   setNewCardsPerDay,
 } from "../users/settings.js";
-import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
+import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { isLearnable } from "../vocabulary/learnable.js";
-import { emptyProgress, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
+import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 export interface AppDependencies {
@@ -172,12 +173,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     learningMode: await getLearningMode(db, userId),
     newCardsPerDay: await getNewCardsPerDay(db, userId),
     easyFirst: await getEasyFirst(db, userId),
+    largePlayer: await getLargePlayer(db, userId),
   });
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; easyFirst?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, easyFirst } = request.body ?? {};
+  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; easyFirst?: boolean; largePlayer?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, easyFirst, largePlayer } = request.body ?? {};
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -190,9 +192,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (easyFirst !== undefined && typeof easyFirst !== "boolean") {
       return reply.code(400).send({ error: "easyFirst must be true or false" });
     }
-    if (mode !== undefined) await setLearningMode(db, request.userId, mode);
+    if (largePlayer !== undefined && typeof largePlayer !== "boolean") {
+      return reply.code(400).send({ error: "largePlayer must be true or false" });
+    }
+    if (mode !== undefined && mode !== (await getLearningMode(db, request.userId))) {
+      await setLearningMode(db, request.userId, mode);
+      // Formen und Grundformen sind eigene Karten
+      await syncStudies(db, { userId: request.userId });
+    }
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
     if (easyFirst !== undefined) await setEasyFirst(db, request.userId, easyFirst);
+    if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
     return await settingsOf(request.userId);
   });
 
@@ -226,6 +236,24 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       card: card && { ...card, examples: card.examples.map((example) => ({ ...example, furigana: tokenizer.furigana(example.text) })) },
       counts: await getReviewCounts(db, request.userId, scope),
     };
+  });
+
+  /** Vorlernen: heute noch ein paar neue Karten über das Tageslimit hinaus */
+  app.post<ReviewQuery & { Body: { count?: number } }>("/api/review/extra", async (request, reply) => {
+    try {
+      await addExtraNewCards(db, request.userId, request.body?.count ?? 0, await reviewScope(request));
+    } catch (error) {
+      if (error instanceof ReviewError) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(204).send();
+  });
+
+  /** Szene der voraussichtlich nächsten Karte. Eigene Anfrage, damit die aktuelle nicht darauf wartet. */
+  app.get<ReviewQuery & { Params: { id: string } }>("/api/review/:id/upcoming", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid ID" });
+    return { example: await getUpcomingExample(db, request.userId, id, await reviewScope(request)) };
   });
 
   const translator = createLineTranslator(db);
@@ -265,24 +293,38 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
-  app.post<{ Params: { id: string } }>("/api/media-units/:id/deck", async (request, reply) => {
-    const id = toId(request.params.id);
-    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
-    const added = await addToDeck(db, request.userId, { mediaUnitId: id }, await getLearningMode(db, request.userId));
-    return { added };
+  /** Eine Folge lernen (PUT) oder nicht mehr lernen (DELETE) */
+  app.route<{ Params: { id: string } }>({
+    method: ["PUT", "DELETE"],
+    url: "/api/media-units/:id/study",
+    async handler(request, reply) {
+      const id = toId(request.params.id);
+      if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+      return await changeStudy(request, { mediaUnitId: id });
+    },
   });
 
-  /** Ganze Serie in den Trainer, mit `season` nur eine Staffel ("none" = Folgen ohne Staffel). */
-  app.post<{ Params: { id: string }; Querystring: { season?: string } }>("/api/media/:id/deck", async (request, reply) => {
-    const id = toId(request.params.id);
-    const entry = id && (await getMedia(db, id));
-    if (!entry) return reply.code(404).send({ error: "Not found" });
-    const season = toSeason(request.query.season);
-    if (season !== undefined && !entry.units.some((unit) => unit.season === season)) {
-      return reply.code(404).send({ error: "Season not found" });
-    }
-    return { added: await addToDeck(db, request.userId, { mediaId: entry.id, season }, await getLearningMode(db, request.userId)) };
+  /** Ganze Serie oder Film lernen, mit `season` nur eine Staffel ("none" = Folgen ohne Staffel). */
+  app.route<{ Params: { id: string }; Querystring: { season?: string } }>({
+    method: ["PUT", "DELETE"],
+    url: "/api/media/:id/study",
+    async handler(request, reply) {
+      const id = toId(request.params.id);
+      const entry = id && (await getMedia(db, id));
+      if (!entry) return reply.code(404).send({ error: "Not found" });
+      const season = toSeason(request.query.season);
+      if (season !== undefined && !entry.units.some((unit) => unit.season === season)) {
+        return reply.code(404).send({ error: "Season not found" });
+      }
+      return await changeStudy(request, { mediaId: entry.id, season });
+    },
   });
+
+  async function changeStudy(request: { method: string; userId: number }, target: StudyTarget) {
+    if (request.method === "PUT") return { added: await startStudy(db, request.userId, target) };
+    await stopStudy(db, request.userId, target);
+    return { added: 0 };
+  }
 
   // --- Medien ----------------------------------------------------------
 
@@ -291,10 +333,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const mode = await getLearningMode(db, request.userId);
     const byUnit = await getProgress(db, request.userId, mode, "unit");
     const byMedia = await getProgress(db, request.userId, mode, "media");
+    const studied = await listStudies(db, request.userId);
     return (await listMedia(db)).map((entry) => ({
       ...entry,
       progress: byMedia.get(entry.id) ?? emptyProgress(),
-      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
+      studying: studyingMedia(studied, entry.id),
+      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress(), studying: studyingUnit(studied, unit) })),
     }));
   });
 
@@ -305,14 +349,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (!entry) return reply.code(404).send({ error: "Not found" });
     const mode = await getLearningMode(db, request.userId);
     const byUnit = await getProgress(db, request.userId, mode, "unit");
+    const studied = await listStudies(db, request.userId);
     return {
       ...entry,
+      studying: studyingMedia(studied, entry.id),
       progress: (await getProgress(db, request.userId, mode, "media", entry.id)).get(entry.id) ?? emptyProgress(),
-      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress() })),
+      units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress(), studying: studyingUnit(studied, unit) })),
       // Je Staffel zählt jedes Wort einmal, die Summe der Folgen wäre zu hoch
       seasons: [...(await getProgress(db, request.userId, mode, "season", entry.id))].map(([season, progress]) => ({
         season: season === NO_SEASON ? null : season,
         progress,
+        studying: studyingSeason(studied, entry.id, season === NO_SEASON ? null : season),
       })),
     };
   });
@@ -351,7 +398,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get("/api/progress", async (request) => {
     const mode = await getLearningMode(db, request.userId);
-    return { mode, ...(await getOverallProgress(db, request.userId, mode)) };
+    return { mode, ...(await getOverallProgress(db, request.userId, mode)), words: await getKnownWords(db, request.userId, mode) };
   });
 
   app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
@@ -359,7 +406,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const unit = id && (await getMediaUnit(db, id));
     if (!unit) return reply.code(404).send({ error: "Episode not found" });
     const progress = (await getProgress(db, request.userId, await getLearningMode(db, request.userId), "unit", unit.id)).get(unit.id);
-    return { ...unit, progress: progress ?? emptyProgress() };
+    return { ...unit, progress: progress ?? emptyProgress(), studying: studyingUnit(await listStudies(db, request.userId), unit) };
   });
 
   app.delete<{ Params: { id: string } }>("/api/media-units/:id", { onRequest: requireAdmin }, async (request, reply) => {

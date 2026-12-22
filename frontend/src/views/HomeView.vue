@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, type JlptLevelStats, type Media, type VocabularyProgress } from "../api/client";
+import { api, type JlptLevelStats, type Media, type OverallProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
 import JlptOverview from "../components/JlptOverview.vue";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
+import StudyButton from "../components/StudyButton.vue";
 import { dueCounts, learningMode, refreshDueCounts } from "../settings";
 
 const media = ref<Media[]>([]);
-const overall = ref<VocabularyProgress | null>(null);
+const overall = ref<OverallProgress | null>(null);
 const loading = ref(true);
 /** Ohne Wörterbuch hat kein Wort eine Bedeutung, dann ist nichts lernbar */
 const dictionary = ref<"ready" | "loading" | "missing">("ready");
@@ -19,6 +20,7 @@ const jlpt = ref<JlptLevelStats[]>([]);
 
 const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
 const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
+const studyState = { all: "on", some: "some" } as const;
 const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
 
 async function load() {
@@ -93,36 +95,44 @@ onMounted(load);
 
         <h2 v-if="series.length" class="section-title">Series</h2>
         <div v-if="series.length" class="poster-grid">
-          <RouterLink
-            v-for="entry in series"
-            :key="entry.id"
-            :to="{ name: 'series', params: { id: entry.id } }"
-            class="poster-link"
-          >
-            <MediaPoster
-              :src="entry.artwork.posterUrl"
-              :title="entry.title"
-              :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'episode' : 'episodes'}`"
-              :progress="entry.progress"
+          <div v-for="entry in series" :key="entry.id" class="poster-item">
+            <RouterLink :to="{ name: 'series', params: { id: entry.id } }" class="poster-link">
+              <MediaPoster
+                :src="entry.artwork.posterUrl"
+                :title="entry.title"
+                :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'episode' : 'episodes'}`"
+                :progress="entry.progress"
+              />
+            </RouterLink>
+            <StudyButton
+              overlay
+              :target="{ mediaId: entry.id }"
+              :name="entry.title"
+              :state="entry.studying ? studyState[entry.studying] : 'off'"
+              @changed="load"
             />
-          </RouterLink>
+          </div>
         </div>
 
         <h2 v-if="movies.length" class="section-title">Movies</h2>
         <div v-if="movies.length" class="poster-grid">
-          <RouterLink
-            v-for="entry in movies"
-            :key="entry.id"
-            :to="{ name: 'episode', params: { id: entry.units[0].id } }"
-            class="poster-link"
-          >
-            <MediaPoster
-              :src="entry.artwork.posterUrl"
-              :title="entry.title"
-              :subtitle="`${entry.progress.learned} / ${entry.progress.total - entry.progress.ignored} ${vocabWord}`"
-              :progress="entry.progress"
+          <div v-for="entry in movies" :key="entry.id" class="poster-item">
+            <RouterLink :to="{ name: 'episode', params: { id: entry.units[0].id } }" class="poster-link">
+              <MediaPoster
+                :src="entry.artwork.posterUrl"
+                :title="entry.title"
+                :subtitle="`${entry.progress.learned} / ${entry.progress.total - entry.progress.ignored} ${vocabWord}`"
+                :progress="entry.progress"
+              />
+            </RouterLink>
+            <StudyButton
+              overlay
+              :target="{ mediaId: entry.id }"
+              :name="entry.title"
+              :state="entry.studying ? studyState[entry.studying] : 'off'"
+              @changed="load"
             />
-          </RouterLink>
+          </div>
         </div>
       </template>
     </section>
@@ -142,6 +152,14 @@ onMounted(load);
           Start review
         </RouterLink>
         <p v-else class="muted">Nothing due right now.</p>
+      </div>
+      <div v-if="overall && media.length" class="card known-words">
+        <h2>Words you know</h2>
+        <strong>{{ overall.words.known.toLocaleString("en-US") }}</strong>
+        <p class="muted hint">
+          <template v-if="overall.words.started">{{ overall.words.started.toLocaleString("en-US") }} more started in the trainer.</template>
+          Different forms of a word count once.
+        </p>
       </div>
       <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
       <p v-if="currentUser?.isAdmin && authConfig.jellyfin && !authConfig.jellyfin.connected" class="card muted jf-hint">

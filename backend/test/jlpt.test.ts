@@ -3,13 +3,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
 import { createTestDb } from "./helpers/db.js";
-import { lemmas, users, wordForms } from "../src/db/schema.js";
+import { learningProgress, lemmas, users, wordForms } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { setProgress } from "../src/users/users.js";
 import { getEpisodeVocabulary } from "../src/vocabulary/episode-vocabulary.js";
 import { getJlptStats, jlptLevelsFor } from "../src/vocabulary/jlpt.js";
+import { getKnownWords } from "../src/vocabulary/progress.js";
+import { answerCard, ratings } from "../src/review/review.js";
 
 let tokenizer: Tokenizer;
 let db: Db;
@@ -80,5 +82,25 @@ describe("JLPT", () => {
     await setProgress(db, userId, "form", form.id, "known");
     expect((await getJlptStats(db, userId, "form")).find((s) => s.level === 5)!.learned).toBe(1);
     expect((await getJlptStats(db, userId, "lemma")).find((s) => s.level === 5)!.learned).toBe(0);
+  });
+
+  it("zählt, wie viele Wörter man insgesamt kennt", async () => {
+    // Zwei Formen von 見る zählen als ein Wort
+    const lemmaId = await lemma("見る");
+    await db.insert(wordForms).values({ lemmaId, surface: "見ない", grammar: [] }).run();
+    for (const { id } of await db.select().from(wordForms).where(eq(wordForms.lemmaId, lemmaId)).all()) {
+      await setProgress(db, userId, "form", id, "known");
+    }
+    // Aufgenommen, aber noch nie geübt, zählt noch nicht als angefangen
+    const cat = (await db.select().from(wordForms).where(eq(wordForms.lemmaId, await lemma("猫"))).get())!;
+    await setProgress(db, userId, "form", cat.id, "learning");
+    expect(await getKnownWords(db, userId, "form")).toEqual({ known: 1, started: 0 });
+
+    const card = (await db.select().from(learningProgress).where(eq(learningProgress.formId, cat.id)).get())!;
+    await answerCard(db, userId, card.id, ratings.again);
+    expect(await getKnownWords(db, userId, "form")).toEqual({ known: 1, started: 1 });
+    await answerCard(db, userId, card.id, ratings.easy);
+    expect(await getKnownWords(db, userId, "form")).toEqual({ known: 2, started: 0 });
+    expect(await getKnownWords(db, userId, "lemma")).toEqual({ known: 0, started: 0 });
   });
 });

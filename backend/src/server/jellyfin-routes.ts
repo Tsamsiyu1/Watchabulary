@@ -1,15 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from "fastify";
 
 import type { Db } from "../db/index.js";
+import { mediaUnits, subtitles } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
+import { createScenePlaybacks, cutScene, newPlaybackId } from "../jellyfin/scene.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
-import { getMediaUnit, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
+import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
   db: Db;
@@ -63,15 +65,39 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     return { client: jellyfin, session: jellyfinSession };
   }
 
-  /**
-   * Das gemeinsame Konto sieht vielleicht mehr, als in Watchabulary gezeigt werden soll. Deshalb bekommen
-   * Nutzer ohne Admin-Rechte nur Videos, die importiert sind.
-   */
-  async function mayWatch(request: FastifyRequest<{ Params: { itemId?: string; id?: string } }>, reply: FastifyReply) {
-    const itemId = request.params.itemId ?? request.params.id ?? "";
-    if (request.isAdmin || (await unitsByJellyfinItem(db, [itemId])).size > 0) return true;
-    reply.code(404).send({ error: "This video is not part of the library" });
-    return false;
+  const scenes = createScenePlaybacks();
+  /** Japanische Tonspur pro Video, damit nicht bei jeder Szene nachgefragt wird */
+  const audioTracks = new Map<string, number | null>();
+
+  /** Einstellungen für die Umwandlung im Browser, die legt der Server fest */
+  function playbackQuery(userId: number, options: { mediaSourceId: string; playSessionId: string; audio: number | null }) {
+    const query = new URLSearchParams({
+      MediaSourceId: options.mediaSourceId,
+      DeviceId: `watchabulary-${userId}`,
+      PlaySessionId: options.playSessionId,
+      VideoCodec: "h264",
+      AudioCodec: "aac",
+      TranscodingMaxAudioChannels: "2",
+      SegmentContainer: "ts",
+      MaxStreamingBitrate: String(MAX_STREAMING_BITRATE),
+      BreakOnNonKeyFrames: "true",
+      SubtitleMethod: "Drop",
+    });
+    if (options.audio !== null) query.set("AudioStreamIndex", String(options.audio));
+    return query;
+  }
+
+  /** Antwort von Jellyfin an den Browser weiterreichen */
+  function relay(response: Response, reply: FastifyReply, cacheControl?: string) {
+    // 401 hieße für den Browser, dass man in Watchabulary nicht mehr angemeldet ist
+    reply.code(response.status === 401 ? 403 : response.status);
+    for (const header of ["content-type", "content-length", "cache-control"]) {
+      const value = response.headers.get(header);
+      if (value) reply.header(header, value);
+    }
+    if (cacheControl && response.ok) reply.header("cache-control", cacheControl);
+    if (!response.body) return reply.send();
+    return reply.send(Readable.fromWeb(response.body as WebReadableStream));
   }
 
   const validId = (id: string, reply: FastifyReply) => {
@@ -100,9 +126,9 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     return episodes.map((episode) => ({ ...episode, mediaUnitId: imported.get(episode.id) ?? null }));
   });
 
-  app.get<{ Params: { id: string } }>("/api/jellyfin/items/:id/sources", async (request, reply) => {
+  app.get<{ Params: { id: string } }>("/api/jellyfin/items/:id/sources", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
-    if (!jf || !validId(request.params.id, reply) || !(await mayWatch(request, reply))) return reply;
+    if (!jf || !validId(request.params.id, reply)) return reply;
     return jf.client.mediaSources(jf.session, request.params.id);
   });
 
@@ -155,6 +181,8 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   app.get<{ Params: { id: string }; Querystring: { type?: string } }>("/api/jellyfin/items/:id/image", async (request, reply) => {
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
+    // Das gemeinsame Konto sieht vielleicht mehr, als in Watchabulary gezeigt werden soll
+    if (!request.isAdmin && !(await isLibraryImage(db, request.params.id))) return reply.code(404).send({ error: "No image" });
     const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
     const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";
     const response = await jf.client.fetchRaw(jf.session, `/Items/${request.params.id}/Images/${type}?${size}&quality=85`);
@@ -265,50 +293,104 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
    */
   app.get<{ Params: { itemId: string; "*": string }; Querystring: Record<string, string> }>(
     "/api/jellyfin/videos/:itemId/*",
+    { onRequest: requireAdmin },
     async (request, reply) => {
       const jf = session(reply);
-      if (!jf || !validId(request.params.itemId, reply) || !(await mayWatch(request, reply))) return reply;
+      if (!jf || !validId(request.params.itemId, reply)) return reply;
       const rest = request.params["*"];
       if (!VIDEO_PATH.test(rest)) return reply.code(400).send({ error: "Invalid path" });
 
-      const query = new URLSearchParams(request.query);
+      let query = new URLSearchParams(request.query);
       query.delete("api_key");
       query.delete("ApiKey");
       if (rest === "master.m3u8") {
-        // Einstellungen für die Wiedergabe im Browser legt der Server fest
-        const audio = query.get("audioStreamIndex");
-        const mediaSourceId = query.get("mediaSourceId") ?? request.params.itemId;
-        const playSessionId = query.get("playSessionId") ?? "";
-        for (const key of [...query.keys()]) query.delete(key);
-        query.set("MediaSourceId", mediaSourceId);
-        query.set("DeviceId", `watchabulary-${request.userId}`);
-        query.set("PlaySessionId", ITEM_ID.test(playSessionId) ? playSessionId : randomUUID().replaceAll("-", ""));
-        query.set("VideoCodec", "h264");
-        query.set("AudioCodec", "aac");
-        query.set("TranscodingMaxAudioChannels", "2");
-        query.set("SegmentContainer", "ts");
-        query.set("MaxStreamingBitrate", String(MAX_STREAMING_BITRATE));
-        query.set("BreakOnNonKeyFrames", "true");
-        query.set("SubtitleMethod", "Drop");
-        if (audio && /^\d+$/.test(audio)) query.set("AudioStreamIndex", audio);
+        const { audioStreamIndex = "", mediaSourceId = request.params.itemId, playSessionId = "" } = request.query;
+        query = playbackQuery(request.userId, {
+          mediaSourceId,
+          playSessionId: ITEM_ID.test(playSessionId) ? playSessionId : newPlaybackId(),
+          audio: /^\d+$/.test(audioStreamIndex) ? Number(audioStreamIndex) : null,
+        });
       }
 
       const response = await jf.client.fetchRaw(jf.session, `/Videos/${request.params.itemId}/${rest}?${query}`);
-      // 401 hieße für den Browser, dass man in Watchabulary nicht mehr angemeldet ist
-      reply.code(response.status === 401 ? 403 : response.status);
-      for (const header of ["content-type", "content-length", "cache-control"]) {
-        const value = response.headers.get(header);
-        if (value) reply.header(header, value);
-      }
-      if (!response.body) return reply.send();
-      return reply.send(Readable.fromWeb(response.body as WebReadableStream));
+      return relay(response, reply);
     },
   );
+
+  /**
+   * Szene zu einer Untertitelzeile vorbereiten. Alle Nutzer dürfen das, bekommen aber nur die Videostücke
+   * dieser Szene, nicht die ganze Folge.
+   */
+  app.post<{ Params: { subtitleId: string } }>("/api/jellyfin/scenes/:subtitleId", async (request, reply) => {
+    const jf = session(reply);
+    if (!jf) return reply;
+    const subtitleId = Number(request.params.subtitleId);
+    const line = Number.isInteger(subtitleId)
+      ? await db
+          .select({
+            startTime: subtitles.startTime,
+            endTime: subtitles.endTime,
+            itemId: mediaUnits.jellyfinItemId,
+            mediaSourceId: mediaUnits.jellyfinMediaSourceId,
+          })
+          .from(subtitles)
+          .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+          .where(eq(subtitles.id, subtitleId))
+          .get()
+      : undefined;
+    if (!line?.itemId) return reply.code(404).send({ error: "There is no video for this line" });
+    const { itemId } = line;
+
+    const trackKey = `${itemId}:${line.mediaSourceId ?? ""}`;
+    if (!audioTracks.has(trackKey)) {
+      const sources = await jf.client.mediaSources(jf.session, itemId);
+      const source = sources.find((s) => s.id === line.mediaSourceId) ?? sources[0];
+      if (!source) return reply.code(404).send({ error: "This episode has no video file in Jellyfin" });
+      audioTracks.set(trackKey, source.japaneseAudioIndex);
+    }
+
+    const id = newPlaybackId();
+    const query = playbackQuery(request.userId, {
+      mediaSourceId: line.mediaSourceId ?? itemId,
+      playSessionId: id,
+      audio: audioTracks.get(trackKey) ?? null,
+    });
+    const load = async (path: string) => {
+      const response = await jf.client.fetchRaw(jf.session, `/Videos/${itemId}/${path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new JellyfinError(`Jellyfin could not prepare the video (${response.status})`);
+      return await response.text();
+    };
+    const variant = (await load(`master.m3u8?${query}`)).split(/\r?\n/).find((text) => text && !text.startsWith("#"));
+    if (!variant || !/^main\.m3u8(\?|$)/.test(variant)) throw new JellyfinError("Unexpected response from Jellyfin");
+    const clip = cutScene(await load(variant), line.startTime, line.endTime);
+    if (!clip) return reply.code(404).send({ error: "This line is outside the video" });
+    if (!clip.segments.every((uri) => VIDEO_PATH.test(uri.split("?")[0]))) throw new JellyfinError("Unexpected response from Jellyfin");
+
+    scenes.add(id, request.userId, { ...clip, itemId });
+    return reply.code(201).send({ id, offset: clip.offset, start: clip.start, end: clip.end });
+  });
+
+  /** Playlist (scene.m3u8) und Videostücke (0.ts, 1.ts, …) einer vorbereiteten Szene */
+  app.get<{ Params: { id: string; file: string } }>("/api/jellyfin/playback/:id/:file", async (request, reply) => {
+    const jf = session(reply);
+    if (!jf) return reply;
+    const scene = scenes.get(request.params.id, request.userId);
+    if (!scene) return reply.code(404).send({ error: "This scene is no longer available" });
+    if (request.params.file === "scene.m3u8") {
+      return reply.header("content-type", "application/vnd.apple.mpegurl").header("cache-control", "no-store").send(scene.playlist);
+    }
+    const uri = /^\d+\.ts$/.test(request.params.file) ? scene.segments[Number.parseInt(request.params.file, 10)] : undefined;
+    if (!uri) return reply.code(404).send({ error: "Not part of the scene" });
+    const response = await jf.client.fetchRaw(jf.session, `/Videos/${scene.itemId}/${uri}`);
+    // Kurz im Browser behalten: So spielt er Vorgeladenes ab, ohne es noch einmal zu holen
+    return relay(response, reply, "private, max-age=3600");
+  });
 
   /** Wiedergabe beendet: Jellyfin hört auf umzuwandeln. Sonst liefe das beim Lernen für mehrere Folgen gleichzeitig. */
   app.delete<{ Params: { id: string } }>("/api/jellyfin/playback/:id", async (request, reply) => {
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
+    scenes.remove(request.params.id, request.userId);
     const query = new URLSearchParams({ deviceId: `watchabulary-${request.userId}`, playSessionId: request.params.id });
     const response = await jf.client.fetchRaw(jf.session, `/Videos/ActiveEncodings?${query}`, { method: "DELETE" });
     await response.body?.cancel();

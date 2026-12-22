@@ -2,13 +2,14 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { formatTime, type SceneRequest } from "../api/client";
+import { currentUser } from "../auth";
 import { useScenePlayback } from "../playback";
 import { closeScene } from "../scene";
 
 const props = defineProps<{ scene: SceneRequest }>();
 
 const video = ref<HTMLVideoElement | null>(null);
-const { error, loading, unlimited, show, replay, keepWatching, onTimeUpdate, resumeLoading, onPlaying } = useScenePlayback(video);
+const { error, loading, unlimited, show, replay, keepWatching, onTimeUpdate, onPlaying } = useScenePlayback(video);
 
 function onKey(event: KeyboardEvent) {
   if (event.key === "Escape") closeScene();
@@ -34,7 +35,7 @@ watch(() => props.scene, show);
       </header>
 
       <div class="scene-video">
-        <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @seeking="resumeLoading" @play="resumeLoading" @playing="onPlaying" />
+        <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @playing="onPlaying" />
         <p v-if="loading && !error" class="scene-status">Preparing video …</p>
         <p v-if="error" class="scene-status error">{{ error }}</p>
       </div>
@@ -42,8 +43,8 @@ watch(() => props.scene, show);
       <p v-if="scene.text" class="scene-text" lang="ja">{{ scene.text }}</p>
 
       <div class="scene-actions">
-        <button v-if="scene.startTime !== undefined" type="button" @click="replay">↺ Replay scene</button>
-        <button v-if="!unlimited" type="button" @click="keepWatching">Keep watching</button>
+        <button v-if="scene.subtitleId !== undefined" type="button" @click="replay">↺ Replay scene</button>
+        <button v-if="!unlimited && currentUser?.isAdmin" type="button" @click="keepWatching">Keep watching</button>
       </div>
     </div>
   </div>

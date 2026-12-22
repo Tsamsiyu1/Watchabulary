@@ -8,7 +8,7 @@ import { fillMeanings } from "../src/dictionary/fill-meanings.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings } from "../src/review/review.js";
+import { addExtraNewCards, addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, ratings } from "../src/review/review.js";
 import { setEasyFirst, setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 
@@ -111,6 +111,52 @@ describe("Vokabeltrainer", () => {
     // Am nächsten Tag gibt es wieder eine neue Karte
     const tomorrow = { dayStart: new Date(dayStart.getTime() + DAY), now: new Date(start.getTime() + DAY) };
     expect((await getReviewCounts(db, userId, scope(tomorrow))).new).toBe(1);
+  });
+
+  it("lernt auf Wunsch über das Tageslimit hinaus vor, nur heute", async () => {
+    await setNewCardsPerDay(db, userId, 1);
+    await addToDeck(db, userId, { mediaUnitId: episode1 }, "form");
+    const first = (await getNextCard(db, userId, scope()))!;
+    await answerCard(db, userId, first.progressId, ratings.easy, start);
+    const { newLater } = await getReviewCounts(db, userId, scope());
+    expect(newLater).toBeGreaterThanOrEqual(2);
+
+    await addExtraNewCards(db, userId, 1, scope());
+    expect(await getReviewCounts(db, userId, scope())).toMatchObject({ new: 1, newLater: newLater - 1 });
+    const second = (await getNextCard(db, userId, scope()))!;
+    await answerCard(db, userId, second.progressId, ratings.easy, start);
+    expect(await getNextCard(db, userId, scope())).toBeNull();
+
+    // Auch mehrmals, und wenn das Limit inzwischen kleiner ist als das schon Gelernte
+    await setNewCardsPerDay(db, userId, 0);
+    await addExtraNewCards(db, userId, 1, scope());
+    expect((await getReviewCounts(db, userId, scope())).new).toBe(1);
+
+    // Morgen gilt wieder nur das Limit
+    await setNewCardsPerDay(db, userId, 1);
+    const tomorrow = { dayStart: new Date(dayStart.getTime() + DAY), now: new Date(start.getTime() + DAY) };
+    expect((await getReviewCounts(db, userId, scope(tomorrow))).new).toBe(1);
+
+    await expect(addExtraNewCards(db, userId, 0, scope())).rejects.toThrow();
+    await expect(addExtraNewCards(db, userId, 1000, scope())).rejects.toThrow();
+  });
+
+  it("sagt den Satz der nächsten Karte voraus", async () => {
+    await addToDeck(db, userId, { mediaUnitId: episode1 }, "form");
+    const upcoming = async (id: number, extra = {}) => (await getUpcomingExample(db, userId, id, scope(extra)))?.text ?? null;
+
+    const first = (await getNextCard(db, userId, scope()))!;
+    const predicted = await getUpcomingExample(db, userId, first.progressId, scope());
+    await answerCard(db, userId, first.progressId, ratings.easy, start);
+    const second = (await getNextCard(db, userId, scope()))!;
+    expect(second.progressId).not.toBe(first.progressId);
+    expect(predicted).toEqual(second.examples[0]);
+
+    // Die aktuelle neue Karte ist die letzte für heute, danach kommt keine mehr
+    await setNewCardsPerDay(db, userId, 2);
+    expect(await upcoming(second.progressId)).toBeNull();
+    // Fremde Karten verraten nichts
+    expect(await getUpcomingExample(db, userId + 1, second.progressId, scope())).toBeNull();
   });
 
   it("filtert nach Episode und Lernmodus", async () => {

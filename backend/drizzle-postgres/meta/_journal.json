@@ -15,6 +15,27 @@
       "when": 1797937356363,
       "tag": "0001_easy_first",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797941049805,
+      "tag": "0002_large_player",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797941300890,
+      "tag": "0003_extra_new_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797941565556,
+      "tag": "0004_studies",
+      "breakpoints": true
     }
   ]
 }

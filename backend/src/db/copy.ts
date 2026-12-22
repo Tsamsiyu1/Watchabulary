@@ -23,6 +23,7 @@ export const copiedTables: SQLiteTable[] = [
   schema.lemmaKanji,
   schema.learningProgress,
   schema.reviewLogs,
+  schema.studies,
 ];
 
 const BATCH = 1000;

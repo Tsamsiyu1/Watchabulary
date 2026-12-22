@@ -6,6 +6,7 @@ import type { Db } from "../db/index.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
+import { syncStudies } from "../study/studies.js";
 import { listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
@@ -102,13 +103,18 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   app.patch("/api/admin/words", (request, reply) =>
     run(reply, async () => {
       const { ids, removed } = removeWordsSchema.parse(request.body);
-      return { changed: await setWordsRemoved(db, ids, removed) };
+      const changed = await setWordsRemoved(db, ids, removed);
+      if (!removed) await syncStudies(db, { lemmaIds: ids });
+      return { changed };
     }),
   );
 
   app.put<{ Params: { id: string } }>("/api/admin/words/:id", (request, reply) =>
     run(reply, async () => {
-      const found = await updateWord(db, idSchema.parse(request.params.id), wordSchema.parse(request.body));
+      const id = idSchema.parse(request.params.id);
+      const found = await updateWord(db, id, wordSchema.parse(request.body));
+      // Mit einer Bedeutung wird das Wort lernbar
+      if (found) await syncStudies(db, { lemmaIds: [id] });
       return found ? reply.code(204).send() : reply.code(404).send({ error: "Word not found" });
     }),
   );

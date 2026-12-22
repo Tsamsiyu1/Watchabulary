@@ -52,8 +52,13 @@ export const users = sqliteTable("users", {
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   /** Höchstens so viele neue Karten pro Tag im Vokabeltrainer */
   newCardsPerDay: integer("new_cards_per_day").notNull().default(20),
+  /** Heute zusätzlich zum Tageslimit gewünschte neue Karten, gilt nur am Tag von extraNewCardsAt */
+  extraNewCards: integer("extra_new_cards").notNull().default(0),
+  extraNewCardsAt: timestamp("extra_new_cards_at"),
   /** Neue Karten nach JLPT-Stufe (N5 zuerst) statt nach der Reihenfolge in der Serie */
   easyFirst: integer("easy_first", { mode: "boolean" }).notNull().default(false),
+  /** Video im Trainer über die ganze Breite der Karte */
+  largePlayer: integer("large_player", { mode: "boolean" }).notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()
@@ -371,6 +376,7 @@ export const learningProgress = sqliteTable(
     status: text("status").notNull().default("new"),
     correctCount: integer("correct_count").notNull().default(0),
     wrongCount: integer("wrong_count").notNull().default(0),
+    /** Zuletzt bewertet oder von Hand eingestuft. Leer bei Wörtern, die nur über "Study" dazukamen. */
     lastSeenAt: integer("last_seen_at", { mode: "timestamp" }),
     /** Fälligkeit im Vokabeltrainer (= card.dueAt), leer solange die Karte neu ist */
     nextReviewAt: integer("next_review_at", { mode: "timestamp" }),
@@ -435,4 +441,31 @@ export const jlptWords = sqliteTable(
     kana: text("kana").notNull(),
   },
   (table) => [index("jlpt_words_kanji_idx").on(table.kanji), index("jlpt_words_kana_idx").on(table.kana)],
+);
+
+export const studyKinds = ["series", "season", "episode"] as const;
+export type StudyKind = (typeof studyKinds)[number];
+
+/**
+ * Was ein Nutzer lernen will: eine ganze Serie (oder einen Film), eine Staffel oder eine Folge. Alle Wörter
+ * daraus kommen von selbst in den Trainer, auch die von später importierten Folgen.
+ */
+export const studies = sqliteTable(
+  "studies",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<StudyKind>().notNull(),
+    mediaId: integer("media_id")
+      .notNull()
+      .references(() => media.id, { onDelete: "cascade" }),
+    /** Nur bei kind "season", null = Folgen ohne Staffel */
+    season: integer("season"),
+    /** Nur bei kind "episode" */
+    mediaUnitId: integer("media_unit_id").references(() => mediaUnits.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [index("studies_user_idx").on(table.userId), index("studies_media_idx").on(table.mediaId)],
 );

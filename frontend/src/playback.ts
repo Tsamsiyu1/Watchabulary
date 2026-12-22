@@ -1,7 +1,7 @@
 import Hls from "hls.js";
 import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 
-import { api, type SceneRequest } from "./api/client";
+import { api, type PreparedScene, type SceneRequest } from "./api/client";
 
 /** Wie Szenen beim Lernen laufen. Gilt pro Gerät: am Handy will man oft etwas anderes als am PC. */
 export interface PlaybackSettings {
@@ -44,94 +44,106 @@ export function togglePlayback(key: keyof PlaybackSettings) {
   playback.value = next;
 }
 
-/** Etwas Vorlauf und Nachlauf, damit der Satz nicht abgeschnitten wirkt. */
-const LEAD_IN_MS = 2000;
-const LEAD_OUT_MS = 1000;
-
-/** Sekunden, die beim Weiterschauen ohne Ende im Voraus geladen werden (hls.js nimmt sonst bis zu zehn Minuten) */
+/** Sekunden, die bei einer ganzen Folge im Voraus geladen werden (hls.js nimmt sonst bis zu zehn Minuten) */
 const BUFFER_AHEAD = 30;
 
-/** Japanische Tonspur pro Video merken, damit nicht jedes Mal nachgefragt wird. */
-const audioCache = new Map<string, number | null>();
+// Jellyfin rechnet sonst noch eine Weile an einer Folge weiter, die niemand mehr sieht
+const release = (id: string) => void api.stopJellyfinPlayback(id).catch(() => {});
 
-const videoKey = (scene: SceneRequest) => `${scene.itemId}:${scene.mediaSourceId ?? ""}`;
+/** So lange gilt eine vorgeladene Szene. Der Server behält sie etwas länger. */
+const PRELOAD_MAX_AGE_MS = 45 * 60_000;
 
-async function audioIndex(scene: SceneRequest): Promise<number | null> {
-  const key = videoKey(scene);
-  if (!audioCache.has(key)) {
-    const sources = await api.jellyfinSources(scene.itemId).catch(() => null);
-    // Bei einem Fehler nichts merken, sonst fehlte die Tonspur bis zum Neuladen
-    if (!sources) return null;
-    const source = sources.find((s) => s.id === scene.mediaSourceId) ?? sources[0];
-    audioCache.set(key, source?.japaneseAudioIndex ?? null);
-  }
-  return audioCache.get(key) ?? null;
+interface Preload {
+  startedAt: number;
+  prepared: Promise<PreparedScene>;
+  abort: AbortController;
+}
+const preloads = new Map<number, Preload>();
+
+function discard(subtitleId: number) {
+  const preload = preloads.get(subtitleId);
+  if (!preload) return;
+  preloads.delete(subtitleId);
+  preload.abort.abort();
+  preload.prepared.then(({ id }) => release(id)).catch(() => {});
 }
 
 /**
- * Spielt Szenen in einem <video> ab. Liegt die nächste Szene in derselben Folge, wird nur gesprungen,
- * statt die Folge neu zu laden.
+ * Szene der nächsten Karte schon laden, damit sie sofort startet. Die Videostücke landen im Cache des Browsers.
+ * Vorgeladenes außer `next` und `keep` (Szene der aktuellen Karte) wird verworfen.
+ */
+export function preloadScene(next: SceneRequest | null, keep?: SceneRequest | null) {
+  const wanted = next?.subtitleId;
+  for (const id of [...preloads.keys()]) if (id !== wanted && id !== keep?.subtitleId) discard(id);
+  // Zwei Wörter aus demselben Satz: Die Szene ist schon da
+  if (wanted === undefined || wanted === keep?.subtitleId || preloads.has(wanted)) return;
+
+  const abort = new AbortController();
+  const prepared = api.prepareScene(wanted);
+  preloads.set(wanted, { startedAt: Date.now(), prepared, abort });
+  void (async () => {
+    const base = `/api/jellyfin/playback/${(await prepared).id}`;
+    const load = (file: string) => fetch(`${base}/${file}`, { credentials: "same-origin", signal: abort.signal });
+    const playlist = await (await load("scene.m3u8")).text();
+    // Nacheinander, so wie Jellyfin die Stücke auch erzeugt
+    for (const line of playlist.split("\n")) if (line && !line.startsWith("#")) await (await load(line)).arrayBuffer();
+  })().catch(() => {
+    // Klappt es nicht, wird die Szene erst beim Abspielen geladen
+  });
+}
+
+/** Vorgeladene Szene verwenden oder jetzt vorbereiten */
+async function takeScene(subtitleId: number): Promise<PreparedScene> {
+  const preload = preloads.get(subtitleId);
+  if (preload && Date.now() - preload.startedAt < PRELOAD_MAX_AGE_MS) {
+    preloads.delete(subtitleId);
+    const prepared = await preload.prepared.catch(() => null);
+    if (prepared) return prepared;
+  } else if (preload) {
+    discard(subtitleId);
+  }
+  return api.prepareScene(subtitleId);
+}
+
+const sceneKey = (scene: SceneRequest) =>
+  scene.subtitleId !== undefined ? `scene:${scene.subtitleId}` : `${scene.itemId}:${scene.mediaSourceId ?? ""}`;
+
+/** Adresse der ganzen Folge mit japanischer Tonspur. Der Server erlaubt sie nur Admins. */
+async function episodeUrl(scene: SceneRequest, playSessionId: string) {
+  const params = new URLSearchParams({ mediaSourceId: scene.mediaSourceId ?? scene.itemId, playSessionId });
+  const sources = await api.jellyfinSources(scene.itemId).catch(() => []);
+  const audio = (sources.find((s) => s.id === scene.mediaSourceId) ?? sources[0])?.japaneseAudioIndex;
+  if (audio !== null && audio !== undefined) params.set("audioStreamIndex", String(audio));
+  return `/api/jellyfin/videos/${scene.itemId}/master.m3u8?${params}`;
+}
+
+/**
+ * Spielt Szenen in einem <video> ab. Der Server gibt dafür nur die Videostücke der Szene heraus. Dieselbe
+ * Szene noch einmal abzuspielen lädt nichts neu.
  */
 export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
   const error = ref<string | null>(null);
   const loading = ref(false);
   /** Der Browser erlaubt Ton erst nach einem Klick auf die Seite */
   const blocked = ref(false);
-  /** Läuft über das Szenenende hinaus ("Keep watching") */
+  /** Ganze Folge statt einer Szene */
   const unlimited = ref(false);
 
+  /** Zuletzt verlangte Szene, auch wenn danach die Folge weiterläuft */
   let scene: SceneRequest | null = null;
   let hls: Hls | null = null;
   let loadedKey: string | null = null;
   let playSessionId: string | null = null;
-  /** Laden ruht, weil die Szene vollständig da ist */
-  let idle = false;
+  /** Beginn und Ende im geladenen Video und dessen Stelle in der Folge, in Sekunden */
+  let range = { start: 0, end: Number.POSITIVE_INFINITY, offset: 0 };
   /** Zählt mit, damit eine überholte Anfrage nichts mehr abspielt */
   let request = 0;
-
-  const start = () => Math.max(0, ((scene?.startTime ?? 0) - LEAD_IN_MS) / 1000);
-  const end = () => (scene?.endTime !== undefined ? (scene.endTime + LEAD_OUT_MS) / 1000 : Number.POSITIVE_INFINITY);
-
-  /** Liegt ab `from` alles bis zum Ende der Szene im Puffer? */
-  function covered(from: number): boolean {
-    const buffered = video.value?.buffered;
-    if (!buffered || unlimited.value) return false;
-    // Etwas mehr als die Szene, sonst bleibt das Video kurz vor ihrem Ende hängen, statt anzuhalten
-    const last = Math.min(end() + 0.5, (video.value?.duration || Number.POSITIVE_INFINITY) - 0.1);
-    for (let i = 0; i < buffered.length; i++) {
-      if (buffered.start(i) <= from + 0.1 && buffered.end(i) >= last) return true;
-    }
-    return false;
-  }
-
-  /** Nicht mehr laden als die Szene: Sonst holt hls.js im Hintergrund die nächsten Minuten der Folge. */
-  function rest() {
-    if (!hls || idle || !covered(video.value?.currentTime ?? 0)) return;
-    idle = true;
-    hls.stopLoad();
-  }
-
-  function limitBuffer() {
-    const ahead = unlimited.value ? BUFFER_AHEAD : Math.min(BUFFER_AHEAD, end() - start() + 1);
-    if (hls) Object.assign(hls.config, { maxBufferLength: ahead, maxMaxBufferLength: ahead });
-    return ahead;
-  }
-
-  /** Ab dieser Stelle weiterladen, falls dort noch etwas fehlt. */
-  function load(from: number) {
-    if (!hls) return;
-    limitBuffer();
-    if (covered(from)) return rest();
-    idle = false;
-    hls.startLoad(from);
-  }
 
   function unload() {
     hls?.destroy();
     hls = null;
     loadedKey = null;
-    // Jellyfin rechnet sonst noch eine Weile an einer Folge weiter, die niemand mehr sieht
-    if (playSessionId) api.stopJellyfinPlayback(playSessionId).catch(() => {});
+    if (playSessionId) release(playSessionId);
     playSessionId = null;
   }
 
@@ -151,38 +163,49 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     });
   }
 
-  async function show(next: SceneRequest) {
+  async function open(next: SceneRequest) {
     const current = ++request;
-    scene = next;
     error.value = null;
     blocked.value = false;
-    unlimited.value = next.endTime === undefined;
+    unlimited.value = next.subtitleId === undefined;
     loading.value = true;
 
     const el = video.value;
     if (!el) return;
-    if (loadedKey === videoKey(next)) {
-      el.currentTime = start();
-      load(start());
+    if (loadedKey === sceneKey(next)) {
+      el.currentTime = range.start;
       run();
       return;
     }
 
     el.pause();
     unload();
-    const params = new URLSearchParams({ mediaSourceId: next.mediaSourceId ?? next.itemId });
-    const audio = await audioIndex(next);
-    if (current !== request) return;
-    if (audio !== null) params.set("audioStreamIndex", String(audio));
-    playSessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-    params.set("playSessionId", playSessionId);
-    const url = `/api/jellyfin/videos/${next.itemId}/master.m3u8?${params}`;
+    let url: string;
+    if (next.subtitleId !== undefined) {
+      try {
+        const { id, ...times } = await takeScene(next.subtitleId);
+        if (current !== request) return release(id);
+        playSessionId = id;
+        range = times;
+        url = `/api/jellyfin/playback/${id}/scene.m3u8`;
+      } catch (e) {
+        if (current === request) fail(e instanceof Error ? e.message : String(e));
+        return;
+      }
+    } else {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      url = await episodeUrl(next, id);
+      if (current !== request) return;
+      playSessionId = id;
+      range = { start: (next.startTime ?? 0) / 1000, end: Number.POSITIVE_INFINITY, offset: 0 };
+    }
 
+    const { start } = range;
     if (Hls.isSupported()) {
       hls = new Hls({
-        startPosition: start(),
-        maxBufferLength: limitBuffer(),
-        maxMaxBufferLength: limitBuffer(),
+        startPosition: start,
+        maxBufferLength: BUFFER_AHEAD,
+        maxMaxBufferLength: BUFFER_AHEAD,
         // Schon Gesehenes wieder freigeben
         backBufferLength: BUFFER_AHEAD,
         xhrSetup: (xhr) => {
@@ -197,55 +220,49 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
             : "The video could not be loaded.",
         );
       });
-      idle = false;
-      hls.on(Hls.Events.FRAG_BUFFERED, rest);
       hls.loadSource(url);
       hls.attachMedia(el);
     } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
       // Safari spielt HLS selbst ab
       el.src = url;
-      el.addEventListener("loadedmetadata", () => (el.currentTime = start()), { once: true });
+      el.addEventListener("loadedmetadata", () => (el.currentTime = start), { once: true });
     } else {
       fail("This browser cannot play the video.");
       return;
     }
-    loadedKey = videoKey(next);
+    loadedKey = sceneKey(next);
     run();
   }
 
-  /** Anhalten, auch wenn gerade noch geladen wird. Die Folge bleibt für die nächste Szene geladen. */
+  function show(next: SceneRequest) {
+    scene = next;
+    return open(next);
+  }
+
+  /** Anhalten, auch wenn gerade noch geladen wird. Die Szene bleibt geladen. */
   function stop() {
     request++;
     loading.value = false;
     blocked.value = false;
     video.value?.pause();
-    if (hls && !idle) {
-      idle = true;
-      hls.stopLoad();
-    }
   }
 
   function replay() {
-    if (scene) void show(scene);
+    if (scene) void open(scene);
   }
 
+  /** Die Folge ab hier weiterschauen (nur Admins) */
   function keepWatching() {
-    unlimited.value = true;
-    load(video.value?.currentTime ?? start());
-    run();
+    if (!scene) return;
+    const { itemId, mediaSourceId, title } = scene;
+    void open({ itemId, mediaSourceId, title, startTime: (range.offset + (video.value?.currentTime ?? range.start)) * 1000 });
   }
 
   function onTimeUpdate() {
     const el = video.value;
     if (!el || el.paused || el.seeking) return;
     loading.value = false;
-    rest();
-    if (!unlimited.value && el.currentTime >= end()) el.pause();
-  }
-
-  /** Abspielen oder Sprung über die Leiste des Players: Dort kann noch etwas fehlen */
-  function resumeLoading() {
-    if (idle) load(video.value?.currentTime ?? 0);
+    if (el.currentTime >= range.end) el.pause();
   }
 
   function onPlaying() {
@@ -258,5 +275,5 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     unload();
   });
 
-  return { error, loading, blocked, unlimited, show, stop, replay, keepWatching, onTimeUpdate, resumeLoading, onPlaying };
+  return { error, loading, blocked, unlimited, show, stop, replay, keepWatching, onTimeUpdate, onPlaying };
 }

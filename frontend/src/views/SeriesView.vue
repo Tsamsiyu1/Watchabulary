@@ -5,6 +5,7 @@ import { api, seasonLabel, unitLabel, type MediaDetails, type MediaUnit, type Vo
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import StudyBar from "../components/StudyBar.vue";
+import StudyButton from "../components/StudyButton.vue";
 import { currentUser } from "../auth";
 import { learningMode } from "../settings";
 
@@ -25,6 +26,10 @@ interface Season {
   posterUrl: string | null;
   units: MediaUnit[];
   progress: VocabularyProgress | undefined;
+  /** Wodurch die ganze Staffel gelernt wird */
+  studying: "series" | "season" | null;
+  /** ganz, zum Teil (einzelne Folgen) oder gar nicht */
+  state: "on" | "some" | "off";
 }
 
 const seasons = computed<Season[]>(() => {
@@ -37,19 +42,25 @@ const seasons = computed<Season[]>(() => {
   }
   return [...groups.entries()]
     .sort(([a], [b]) => (a ?? 9999) - (b ?? 9999))
-    .map(([key, units]) => ({
-      key,
-      label: seasonLabel(key),
-      progress: media.value!.seasons.find((s) => s.season === key)?.progress,
-      posterUrl: units.find((u) => u.artwork.seasonPosterUrl)?.artwork.seasonPosterUrl ?? media.value!.artwork.posterUrl,
-      units: [...units].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
-    }));
+    .map(([key, units]) => {
+      const studying = media.value!.seasons.find((s) => s.season === key)?.studying ?? null;
+      return {
+        key,
+        studying,
+        state: studying ? ("on" as const) : units.some((u) => u.studying) ? ("some" as const) : ("off" as const),
+        label: seasonLabel(key),
+        progress: media.value!.seasons.find((s) => s.season === key)?.progress,
+        posterUrl: units.find((u) => u.artwork.seasonPosterUrl)?.artwork.seasonPosterUrl ?? media.value!.artwork.posterUrl,
+        units: [...units].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
+      };
+    });
 });
 
 const currentSeason = computed(
   () => seasons.value.find((s) => s.key === activeSeason.value) ?? seasons.value[0] ?? null,
 );
 const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
+const mediaState = computed(() => ({ all: "on", some: "some", none: "off" })[media.value?.studying ?? "none"] as "on" | "some" | "off");
 const heroStyle = computed(() =>
   media.value?.artwork.backdropUrl ? { backgroundImage: `url("${media.value.artwork.backdropUrl}")` } : {},
 );
@@ -127,25 +138,34 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       kind="series"
       :media-id="media.id"
       :progress="media.progress"
-      @added="load"
+      :state="mediaState"
+      @changed="load"
     />
 
     <section v-if="seasons.length > 1">
       <h2 class="section-title">Seasons</h2>
       <div class="poster-grid season-grid">
-        <button
-          v-for="season in seasons"
-          :key="String(season.key)"
-          type="button"
-          :class="['poster-link', { active: currentSeason?.key === season.key }]"
-          @click="activeSeason = season.key"
-        >
-          <MediaPoster
-            :src="season.posterUrl"
-            :title="season.label"
-            :subtitle="`${season.units.length} ${season.units.length === 1 ? 'episode' : 'episodes'}`"
+        <div v-for="season in seasons" :key="String(season.key)" class="poster-item">
+          <button
+            type="button"
+            :class="['poster-link', { active: currentSeason?.key === season.key }]"
+            @click="activeSeason = season.key"
+          >
+            <MediaPoster
+              :src="season.posterUrl"
+              :title="season.label"
+              :subtitle="`${season.units.length} ${season.units.length === 1 ? 'episode' : 'episodes'}`"
+            />
+          </button>
+          <StudyButton
+            overlay
+            :target="{ mediaId: media.id, season: season.key }"
+            :name="`${media.title}, ${season.label}`"
+            :state="season.state"
+            :included-by="season.studying === 'series' ? 'series' : null"
+            @changed="load"
           />
-        </button>
+        </div>
       </div>
     </section>
 
@@ -159,27 +179,34 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         :media-id="media.id"
         :season="currentSeason.key"
         :progress="currentSeason.progress"
-        @added="load"
+        :state="currentSeason.state"
+        :included-by="currentSeason.studying === 'series' ? 'series' : null"
+        @changed="load"
       />
       <div class="poster-grid thumbs">
-        <RouterLink
-          v-for="unit in currentSeason.units"
-          :key="unit.id"
-          :to="{ name: 'episode', params: { id: unit.id } }"
-          class="poster-link"
-        >
-          <MediaPoster
-            shape="thumb"
-            :src="unit.artwork.thumbUrl"
-            :title="episodeName(unit)"
-            :subtitle="
-              unit.progress
-                ? `${unit.progress.learned} / ${unit.progress.total - unit.progress.ignored} ${vocabWord} learned${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
-                : undefined
-            "
-            :progress="unit.progress"
+        <div v-for="unit in currentSeason.units" :key="unit.id" class="poster-item">
+          <RouterLink :to="{ name: 'episode', params: { id: unit.id } }" class="poster-link">
+            <MediaPoster
+              shape="thumb"
+              :src="unit.artwork.thumbUrl"
+              :title="episodeName(unit)"
+              :subtitle="
+                unit.progress
+                  ? `${unit.progress.learned} / ${unit.progress.total - unit.progress.ignored} ${vocabWord} learned${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
+                  : undefined
+              "
+              :progress="unit.progress"
+            />
+          </RouterLink>
+          <StudyButton
+            overlay
+            :target="{ mediaUnitId: unit.id }"
+            :name="`${media.title}, ${episodeName(unit)}`"
+            :state="unit.studying ? 'on' : 'off'"
+            :included-by="unit.studying === 'episode' ? null : unit.studying"
+            @changed="load"
           />
-        </RouterLink>
+        </div>
       </div>
     </section>
   </div>

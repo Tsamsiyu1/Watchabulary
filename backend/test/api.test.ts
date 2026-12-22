@@ -111,7 +111,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, easyFirst: false });
+    expect((await app.inject("/api/settings")).json()).toEqual({ learningMode: "form", newCardsPerDay: 20, easyFirst: false, largePlayer: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -128,6 +128,8 @@ describe("API", () => {
     expect(bad.statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: "yes" } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { easyFirst: true } })).json()).toMatchObject({ easyFirst: true });
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: 1 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ easyFirst: true, largePlayer: true });
   });
 
   it("liefert Vorkommen mit Satz und Zeit, und Kontext", async () => {
@@ -176,7 +178,7 @@ describe("API", () => {
 
   it("lernt eine Episode im Vokabeltrainer", async () => {
     await app.inject({ method: "PUT", url: "/api/settings", payload: { learningMode: "lemma", newCardsPerDay: 5 } });
-    const deck = await app.inject({ method: "POST", url: `/api/media-units/${unitId}/deck` });
+    const deck = await app.inject({ method: "PUT", url: `/api/media-units/${unitId}/study` });
     expect(deck.json().added).toBeGreaterThan(0);
 
     const next = (await app.inject(`/api/review/next?mediaUnitId=${unitId}`)).json();
@@ -184,6 +186,9 @@ describe("API", () => {
     expect(example.furigana).toContainEqual({ start: example.text.indexOf("食べ"), end: example.text.indexOf("食べ") + 2, reading: "たべ" });
     expect(next.counts.new).toBeGreaterThan(0);
     expect(next.card).toMatchObject({ kind: "lemma", state: "new" });
+
+    expect((await app.inject({ method: "POST", url: "/api/review/extra", payload: { count: "5" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/api/review/extra", payload: { count: 5 } })).statusCode).toBe(204);
 
     const bad = await app.inject({ method: "POST", url: `/api/review/${next.card.progressId}`, payload: { rating: "super" } });
     expect(bad.statusCode).toBe(400);
@@ -196,14 +201,17 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardsPerDay: -1 } })).statusCode).toBe(400);
   });
 
-  it("nimmt eine ganze Staffel in den Trainer auf", async () => {
+  it("nimmt eine ganze Staffel zum Lernen auf", async () => {
     const { mediaId } = (await app.inject(`/api/media-units/${unitId}`)).json();
     const seasons = (await app.inject(`/api/media/${mediaId}`)).json().seasons;
-    expect(seasons).toEqual([{ season: 1, progress: expect.objectContaining({ new: 0 }) }]);
+    expect(seasons).toEqual([{ season: 1, studying: null, progress: expect.objectContaining({ new: 0 }) }]);
 
-    const add = (url: string) => app.inject({ method: "POST", url });
-    expect((await add(`/api/media/${mediaId}/deck?season=1`)).json()).toEqual({ added: 0 });
-    for (const url of [`/api/media/${mediaId}/deck?season=7`, `/api/media/${mediaId}/deck?season=x`, "/api/media/999/deck"]) {
+    const add = (url: string) => app.inject({ method: "PUT", url });
+    expect((await add(`/api/media/${mediaId}/study?season=1`)).json()).toEqual({ added: 0 });
+    const after = (await app.inject(`/api/media/${mediaId}`)).json();
+    expect([after.studying, after.seasons[0].studying, after.units[0].studying]).toEqual(["some", "season", "season"]);
+    expect((await app.inject("/api/media")).json()[0]).toMatchObject({ studying: "some", units: [{ studying: "season" }] });
+    for (const url of [`/api/media/${mediaId}/study?season=7`, `/api/media/${mediaId}/study?season=x`, "/api/media/999/study", "/api/media-units/999/study"]) {
       expect((await add(url)).statusCode).toBe(404);
     }
     const counts = async (query: string) => (await app.inject(`/api/review/counts?mediaId=${mediaId}${query}`)).json();

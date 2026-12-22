@@ -92,6 +92,11 @@ export function createFakeJellyfin() {
       if (path.includes("master.m3u8")) {
         return new Response("#EXTM3U\nmain.m3u8?DeviceId=x\n", { headers: { "content-type": "application/x-mpegURL" } });
       }
+      if (path.includes("main.m3u8")) {
+        // 20 Stücke zu 3 Sekunden
+        const parts = Array.from({ length: 20 }, (_, i) => `#EXTINF:3.000000,\nhls1/main/${i}.ts?DeviceId=x&runtimeTicks=${i * 30_000_000}`);
+        return new Response(["#EXTM3U", ...parts, "#EXT-X-ENDLIST", ""].join("\n"));
+      }
       return new Response("segment", { headers: { "content-type": "video/mp2t" } });
     },
   };

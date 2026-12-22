@@ -9,11 +9,13 @@ import {
   media,
   mediaUnits,
   occurrences,
+  studies,
   subtitles,
   wordForms,
 } from "../db/schema.js";
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { LearningUnit, Tokenizer } from "../lib/japanese/tokenize.js";
+import { syncUnit } from "../study/studies.js";
 import { cleanSubtitleText } from "../lib/subtitles/clean.js";
 import { parseSubtitles, type SubtitleFormat } from "../lib/subtitles/parse.js";
 
@@ -80,10 +82,12 @@ export async function importSubtitles(
   dictionary: Dictionary | null,
   input: ImportSubtitlesInput,
 ): Promise<ImportSubtitlesResult> {
-  return await writeSubtitles(db, tokenizer, dictionary, input, async (tx) => {
+  const result = await writeSubtitles(db, tokenizer, dictionary, input, async (tx) => {
     const mediaId = await upsertMedia(tx, input.media);
 
     const existingUnit = await findMediaUnit(tx, mediaId, input.unit);
+    // Wer die Folge lernt, lernt auch die ersetzte
+    const studied = existingUnit ? await tx.select().from(studies).where(eq(studies.mediaUnitId, existingUnit)).all() : [];
     if (existingUnit) {
       if (!input.replace) throw new ImportConflictError(existingUnit);
       await tx.delete(mediaUnits).where(eq(mediaUnits.id, existingUnit)).run();
@@ -100,8 +104,11 @@ export async function importSubtitles(
       })
       .returning({ id: mediaUnits.id })
       .all();
+    for (const { id: _, ...study } of studied) await tx.insert(studies).values({ ...study, mediaUnitId: unitRow.id }).run();
     return { mediaId, unitId: unitRow.id };
   });
+  await syncUnit(db, result.mediaUnitId);
+  return result;
 }
 
 /**
@@ -120,7 +127,7 @@ export async function replaceSubtitles(
     await from.select({ mediaId: mediaUnits.mediaId }).from(mediaUnits).where(eq(mediaUnits.id, mediaUnitId)).get();
   if (!(await find(db))) return null;
 
-  return await writeSubtitles(db, tokenizer, dictionary, { content }, async (tx, lineCount) => {
+  const result = await writeSubtitles(db, tokenizer, dictionary, { content }, async (tx, lineCount) => {
     // Eine unbrauchbare Datei darf die vorhandenen Untertitel nicht löschen
     if (lineCount === 0) throw new NoJapaneseTextError();
     const unit = await find(tx);
@@ -128,6 +135,8 @@ export async function replaceSubtitles(
     await tx.delete(subtitles).where(eq(subtitles.mediaUnitId, mediaUnitId)).run();
     return { mediaId: unit.mediaId, unitId: mediaUnitId };
   });
+  await syncUnit(db, mediaUnitId);
+  return result;
 }
 
 /** Analysiert die Datei und schreibt sie in die Episode, die `target` liefert. */

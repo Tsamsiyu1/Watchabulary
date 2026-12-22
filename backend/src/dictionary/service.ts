@@ -6,6 +6,7 @@ import { ChainedDictionary, JmdictDictionary, JmnedictDictionary, type Dictionar
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { buildIndex, buildIndexFromFile } from "./build-index.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { syncStudies } from "../study/studies.js";
 import { fillMeanings } from "./fill-meanings.js";
 import { refreshWords } from "./refresh-words.js";
 import { downloadDictionary, latestRelease } from "./release.js";
@@ -96,6 +97,8 @@ export function createDictionaryService(options: {
     // Vor allem anderen: Hier kommen die Schreibungen her, mit denen auch fillMeanings sucht
     if (options.tokenizer) await refreshWords(db, options.tokenizer, current, step("Checking your words"));
     await fillMeanings(db, current, step("Adding meanings to your words"));
+    // Was jetzt eine Bedeutung hat, lässt sich auch lernen
+    await syncStudies(db);
   }
 
   /** Startet eine Arbeit, wenn gerade keine läuft. */

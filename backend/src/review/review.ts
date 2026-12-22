@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { DefaultScheduler, Rating, type Grade } from "ts-fsrs";
 
 import type { Db } from "../db/index.js";
@@ -75,7 +75,7 @@ const episodeRank = sql`(coalesce(nullif(${mediaUnits.season}, 0), 9000) * 10000
 const occurrenceRank = sql`(${episodeRank} + ${subtitles.startTime} * 1000 + ${occurrences.positionStart})`;
 
 /** Bedingung auf media_units, undefined ohne Einschränkung. */
-function episodeFilter({ mediaUnitId, mediaId, season }: EpisodeScope): SQL | undefined {
+export function episodeFilter({ mediaUnitId, mediaId, season }: EpisodeScope): SQL | undefined {
   if (mediaUnitId) return eq(mediaUnits.id, mediaUnitId);
   if (!mediaId) return undefined;
   return and(
@@ -94,6 +94,8 @@ export interface ReviewScope extends EpisodeScope {
 export interface ReviewCounts {
   /** Neue Karten, die heute noch drankommen */
   new: number;
+  /** Weitere neue Karten, die erst an den nächsten Tagen drankommen */
+  newLater: number;
   /** Fällige Karten in den Lernschritten (1 Min, 10 Min) */
   learning: number;
   /** Fällige Wiederholungen */
@@ -137,8 +139,31 @@ async function newCardsStartedToday(db: Db, userId: number, dayStart: Date): Pro
 }
 
 async function newCardsLeftToday(db: Db, userId: number, dayStart: Date): Promise<number> {
-  const user = await db.select({ limit: users.newCardsPerDay }).from(users).where(eq(users.id, userId)).get();
-  return Math.max(0, (user?.limit ?? 20) - (await newCardsStartedToday(db, userId, dayStart)));
+  const user = await db
+    .select({ limit: users.newCardsPerDay, extra: users.extraNewCards, extraAt: users.extraNewCardsAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  const extra = user?.extraAt && user.extraAt >= dayStart ? user.extra : 0;
+  return Math.max(0, (user?.limit ?? 20) + extra - (await newCardsStartedToday(db, userId, dayStart)));
+}
+
+/** So viele Karten lassen sich auf einmal vorlernen */
+export const MAX_EXTRA_NEW_CARDS = 100;
+
+/** Vorlernen: heute noch `count` neue Karten mehr. Das Tageslimit bleibt, wie es ist. */
+export async function addExtraNewCards(db: Db, userId: number, count: number, scope: { dayStart: Date; now?: Date }) {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_EXTRA_NEW_CARDS) {
+    throw new ReviewError(`Extra cards: 1 to ${MAX_EXTRA_NEW_CARDS}`);
+  }
+  const { limit } = (await db.select({ limit: users.newCardsPerDay }).from(users).where(eq(users.id, userId)).get())!;
+  // Vom Stand jetzt aus gerechnet, falls das Limit heute schon überschritten ist (z. B. weil es verkleinert wurde)
+  const wanted = (await newCardsStartedToday(db, userId, scope.dayStart)) + (await newCardsLeftToday(db, userId, scope.dayStart)) + count;
+  await db
+    .update(users)
+    .set({ extraNewCards: Math.max(0, wanted - limit), extraNewCardsAt: scope.now ?? new Date() })
+    .where(eq(users.id, userId))
+    .run();
 }
 
 export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope): Promise<ReviewCounts> {
@@ -166,8 +191,10 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     .limit(1)
     .get();
 
+  const newToday = Math.min(newAvailable, await newCardsLeftToday(db, userId, scope.dayStart));
   return {
-    new: Math.min(newAvailable, await newCardsLeftToday(db, userId, scope.dayStart)),
+    new: newToday,
+    newLater: newAvailable - newToday,
     learning: due.filter((d) => [1, 3].includes(cardState(d.card))).length,
     review: due.filter((d) => cardState(d.card) === 2).length,
     nextDueAt: next?.at ? next.at.toISOString() : null,
@@ -267,17 +294,17 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     .get();
 }
 
-/** Nächste Karte: zuerst fällige, dann neue (im Tageslimit), zuletzt bald fällige Lernkarten. */
-export async function getNextCard(
-  db: Db,
-  userId: number,
-  scope: ReviewScope & { language?: string },
-): Promise<ReviewCard | null> {
-  const now = scope.now ?? new Date();
-  const filter = scopeFilter(db, userId, scope);
+/**
+ * Zuerst fällige Karten, dann neue (im Tageslimit), zuletzt bald fällige Lernkarten.
+ * Mit `after` die Karte, die voraussichtlich auf diese folgt.
+ */
+async function pickCard(db: Db, userId: number, scope: ReviewScope, now: Date, after?: { id: number; card: StoredCard | null }) {
+  const filter = and(scopeFilter(db, userId, scope), after ? ne(learningProgress.id, after.id) : undefined);
   const columns = { id: learningProgress.id, card: learningProgress.card };
+  // Ist die Karte davor selbst neu, zählt sie schon zum Tageslimit
+  const reserved = after && !after.card ? 1 : 0;
 
-  const pick =
+  return (
     (await db
       .select(columns)
       .from(learningProgress)
@@ -285,7 +312,7 @@ export async function getNextCard(
       .orderBy(asc(learningProgress.nextReviewAt))
       .limit(1)
       .get()) ??
-    ((await newCardsLeftToday(db, userId, scope.dayStart)) > 0
+    ((await newCardsLeftToday(db, userId, scope.dayStart)) > reserved
       ? (await firstNewCard(db, userId, scope, filter))
       : undefined) ??
     (await db
@@ -301,8 +328,36 @@ export async function getNextCard(
       )
       .orderBy(asc(learningProgress.nextReviewAt))
       .limit(1)
-      .get());
+      .get())
+  );
+}
 
+/** Beispielsatz der Karte, die voraussichtlich auf `progressId` folgt, damit der Browser ihre Szene schon laden kann. */
+export async function getUpcomingExample(db: Db, userId: number, progressId: number, scope: ReviewScope): Promise<ReviewExample | null> {
+  const columns = { id: learningProgress.id, card: learningProgress.card, formId: learningProgress.formId, lemmaId: learningProgress.lemmaId };
+  const find = (id: number) =>
+    db
+      .select(columns)
+      .from(learningProgress)
+      .where(and(eq(learningProgress.id, id), eq(learningProgress.userId, userId)))
+      .get();
+  const current = await find(progressId);
+  if (!current) return null;
+  const pick = await pickCard(db, userId, scope, scope.now ?? new Date(), current);
+  const next = pick && (await find(pick.id));
+  const target = next?.formId ?? next?.lemmaId;
+  if (!next || target == null) return null;
+  return (await findExamples(db, userId, next.formId != null ? "form" : "lemma", target, episodeFilter(scope)))[0] ?? null;
+}
+
+/** Nächste Karte des Trainers */
+export async function getNextCard(
+  db: Db,
+  userId: number,
+  scope: ReviewScope & { language?: string },
+): Promise<ReviewCard | null> {
+  const now = scope.now ?? new Date();
+  const pick = await pickCard(db, userId, scope, now);
   if (!pick) return null;
   return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), language: scope.language });
 }
@@ -450,7 +505,7 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
  * Nimmt alle noch nicht bewerteten Vokabeln einer Episode, Staffel oder Serie in den Trainer auf
  * (ohne Funktionswörter und Wörter ohne Bedeutung; "gekannt" und "ignoriert" bleiben draußen).
  */
-export async function addToDeck(db: Db, userId: number, scope: EpisodeScope, mode: LearningMode): Promise<number> {
+export async function addToDeck(db: Db, userId: number, scope: EpisodeScope & { lemmaIds?: number[] }, mode: LearningMode): Promise<number> {
   const column = mode === "form" ? wordForms.id : wordForms.lemmaId;
   return db.transaction(async (tx) => {
     const ids = (await tx
@@ -460,7 +515,7 @@ export async function addToDeck(db: Db, userId: number, scope: EpisodeScope, mod
       .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
       .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
       .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
-      .where(and(episodeFilter(scope), notInArray(lemmas.pos, FUNCTION_WORD_POS), lemmaIsLearnable(lemmas.id)))
+      .where(and(episodeFilter(scope), scope.lemmaIds && inArray(lemmas.id, scope.lemmaIds), notInArray(lemmas.pos, FUNCTION_WORD_POS), lemmaIsLearnable(lemmas.id)))
       .orderBy(sql`min(${occurrenceRank})`)
       .groupBy(column)
       .all())
@@ -485,7 +540,7 @@ export async function addToDeck(db: Db, userId: number, scope: EpisodeScope, mod
       const row = existing.get(id);
       if (row && row.status !== "new") continue;
       if (row) {
-        await tx.update(learningProgress).set({ status: "learning", addedAt }).where(eq(learningProgress.id, row.id)).run();
+        await tx.update(learningProgress).set({ status: "learning", addedAt, lastSeenAt: null }).where(eq(learningProgress.id, row.id)).run();
       } else {
         await tx.insert(learningProgress)
           .values({

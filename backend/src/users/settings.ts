@@ -30,6 +30,14 @@ export async function setEasyFirst(db: Db, userId: number, value: boolean) {
   await db.update(users).set({ easyFirst: value }).where(eq(users.id, userId)).run();
 }
 
+export async function getLargePlayer(db: Db, userId: number): Promise<boolean> {
+  return (await db.select({ value: users.largePlayer }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+}
+
+export async function setLargePlayer(db: Db, userId: number, value: boolean) {
+  await db.update(users).set({ largePlayer: value }).where(eq(users.id, userId)).run();
+}
+
 export const MAX_NEW_CARDS_PER_DAY = 500;
 
 export async function getNewCardsPerDay(db: Db, userId: number): Promise<number> {

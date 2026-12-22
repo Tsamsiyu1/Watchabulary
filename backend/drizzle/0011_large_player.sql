@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `large_player` integer DEFAULT false NOT NULL;

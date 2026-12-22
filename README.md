@@ -37,7 +37,7 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 
 ## Vokabeltrainer (Spaced Repetition)
 
-Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt „Add all new to trainer“ sämtliche noch nicht bewerteten Vokabeln auf, in der Reihenfolge, in der sie vorkommen. Auf der Serienseite geht dasselbe für die ganze Serie oder eine Staffel, und „Study this series“ bzw. „Study this season“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Der Schalter „Easy words first“ über der Lernkarte sortiert die neuen Wörter der Serie, Staffel oder Folge stattdessen nach JLPT-Stufe: N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Gelernt wird wie in Anki:
+Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auch der Beispielsatz stammt aus der frühesten Folge. Der Schalter „Easy words first“ über der Lernkarte sortiert die neuen Wörter der Serie, Staffel oder Folge stattdessen nach JLPT-Stufe: N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
@@ -48,7 +48,7 @@ Wörter mit dem Status „Learning“ landen im Trainer. In einer Episode nimmt 
 
 ## Dashboard und Lernfortschritt
 
-Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
+Die Startseite zeigt Serien und Filme als Poster (wie in Jellyfin), jeweils mit Prozent und Fortschrittsbalken. Oben steht der Gesamtstand, daneben, wie viele Wörter man insgesamt schon kennt, und die JLPT-Übersicht. Ein Klick auf eine Serie öffnet die Serienseite mit Hintergrundbild, Staffelpostern und den Folgen als Vorschaubilder.
 
 - Der Lernstand hängt am Wort, nicht an der Folge: Wer ein Wort lernt, hat es überall gelernt, wo es vorkommt. Eine neue Folge startet also nicht bei 0 %, wenn man ihre Wörter schon kennt.
 - **Gelernt** = „Known“ oder im Trainer bestanden (Karte in der Wiederholungsphase). **In Arbeit** = im Trainer, aber noch in den Lernschritten. Ignorierte Wörter zählen nicht mit.
@@ -215,7 +215,7 @@ Nur Admins können Untertitel importieren und die gemeinsame Bibliothek ändern 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
 
-Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ meldet ein Admin dafür ein Jellyfin-Konto an. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Gespeichert wird nur das Token, nicht das Passwort. Am besten eignet sich ein eigener Jellyfin-Benutzer, der nur die Anime-Bibliothek sieht. Nutzer ohne Admin-Rechte können nur importierte Folgen abspielen.
+Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ meldet ein Admin dafür ein Jellyfin-Konto an. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Gespeichert wird nur das Token, nicht das Passwort. Am besten eignet sich ein eigener Jellyfin-Benutzer, der nur die Anime-Bibliothek sieht. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen und andere Videos sehen nur Admins.
 
 Jellyfin muss nur für den Watchabulary-Server erreichbar sein, nicht für den Browser. Wer ein Jellyfin-Konto hat, kann sich damit auch bei Watchabulary anmelden (beim ersten Mal wird ein Konto angelegt).
 
@@ -254,11 +254,11 @@ Unter „Server settings“ → „Subtitles“ lassen sich importierte Untertit
 
 Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 
-- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Keep watching“ läuft weiter),
-- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät. Geladen wird nur die Szene, nicht die Folge im Voraus,
-- auf der Episodenseite „▶ Watch episode“.
+- in der Vokabelliste bei jedem Vorkommen ▶: spielt die Szene ab (2 Sekunden Vorlauf, hält nach dem Satz an, „Keep watching“ läuft bei Admins weiter),
+- im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal). Drei Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton. Die Schalter gelten pro Gerät. Wie groß das Video auf der Karte ist (klein oder über die ganze Breite), stellt jeder unter „Account“ ein. Geladen wird nur die Szene, nicht die Folge im Voraus. Die Szene der nächsten Karte lädt schon im Hintergrund,
+- für Admins auf der Episodenseite „▶ Watch episode“.
 
-Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token bleibt auf dem Server.
+Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token bleibt auf dem Server.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
@@ -302,15 +302,17 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/videos/..
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
-| `POST` | `/api/media-units/:id/deck` | Alle neuen Vokabeln der Episode in den Trainer |
-| `POST` | `/api/media/:id/deck?season=` | Alle neuen Vokabeln der Serie oder einer Staffel in den Trainer |
+| `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
+| `PUT`, `DELETE` | `/api/media/:id/study?season=` | Serie, Film oder eine Staffel lernen, samt späterer Folgen, bzw. nicht mehr lernen |
 | `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
 | `GET` | `/api/jellyfin/series/:id/episodes` | Folgen einer Serie (mit `mediaUnitId`, falls importiert) |
 | `GET` | `/api/jellyfin/items/:id/sources` | Versionen einer Folge mit Untertitel- und japanischer Tonspur |
 | `GET` | `/api/jellyfin/items/:id/subtitle-search?source=` | Japanische Untertitel suchen, `source`: `jellyfin`, `opensubtitles` oder `jimaku` (nur Admins) |
 | `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex` oder `remoteSubtitleId`, `replace`; mit `mediaUnitId` werden die Untertitel dieser Episode ersetzt) |
 | `PUT` | `/api/media-units/:id/jellyfin` | Episode mit einem Jellyfin-Video verknüpfen oder lösen |
-| `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für Szenen und ganze Folgen |
+| `POST` | `/api/jellyfin/scenes/:subtitleId` | Szene zu einer Untertitelzeile vorbereiten |
+| `GET` | `/api/jellyfin/playback/:id/scene.m3u8` | Video (HLS) einer vorbereiteten Szene, nur ihre Stücke |
+| `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für ganze Folgen (nur Admins) |
 | `DELETE` | `/api/jellyfin/playback/:id` | Wiedergabe beendet, Jellyfin hört auf umzuwandeln |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |
 | `GET` | `/api/auth/app-config` | Einrichtung nötig (`setupRequired`)? Registrierung offen? Jellyfin eingerichtet? |

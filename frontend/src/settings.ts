@@ -8,6 +8,8 @@ export const learningMode = ref<LearningMode>("form");
 export const newCardsPerDay = ref(20);
 /** Einfache Wörter (N5) zuerst statt in der Reihenfolge der Serie */
 export const easyFirst = ref(false);
+/** Video über die ganze Breite der Lernkarte */
+export const largePlayer = ref(false);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 
@@ -16,6 +18,7 @@ export async function loadSettings() {
   learningMode.value = settings.learningMode;
   newCardsPerDay.value = settings.newCardsPerDay;
   easyFirst.value = settings.easyFirst;
+  largePlayer.value = settings.largePlayer;
   await refreshDueCounts();
 }
 
@@ -32,7 +35,9 @@ export async function saveEasyFirst(value: boolean) {
   easyFirst.value = (await api.saveSettings({ easyFirst: value })).easyFirst;
 }
 
-export async function saveNewCardsPerDay(value: number) {
-  newCardsPerDay.value = (await api.saveSettings({ newCardsPerDay: value })).newCardsPerDay;
+export async function saveTrainerSettings(values: { newCardsPerDay: number; largePlayer: boolean }) {
+  const settings = await api.saveSettings(values);
+  newCardsPerDay.value = settings.newCardsPerDay;
+  largePlayer.value = settings.largePlayer;
   await refreshDueCounts();
 }

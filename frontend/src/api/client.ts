@@ -25,9 +25,16 @@ export interface MediaUnit {
   jellyfinMediaSourceId: string | null;
   artwork: { thumbUrl: string | null; seasonPosterUrl: string | null };
   progress?: VocabularyProgress;
+  /** Wodurch die Folge gelernt wird, null = gar nicht */
+  studying: "series" | "season" | "episode" | null;
 }
 
+/** Was gelernt werden soll: Serie oder Film, mit season nur eine Staffel (null = Folgen ohne Staffel), oder eine Folge */
+export type StudyTarget = { mediaId: number; season?: number | null; mediaUnitId?: undefined } | { mediaUnitId: number };
+
 export interface Media {
+  /** Ganz oder zum Teil unter dem, was gelernt wird */
+  studying: "all" | "some" | null;
   id: number;
   title: string;
   type: string;
@@ -59,6 +66,12 @@ export interface VocabularyItem {
   jlpt: number | null;
 }
 
+export interface OverallProgress extends VocabularyProgress {
+  mode: LearningMode;
+  /** Wörter insgesamt (Grundformen): gekannt und im Trainer angefangen */
+  words: { known: number; started: number };
+}
+
 export interface JlptLevelStats {
   level: number;
   listTotal: number;
@@ -86,7 +99,7 @@ export interface ContextLine {
 
 /** Einzelne Serie, zusätzlich mit Fortschritt je Staffel */
 export interface MediaDetails extends Media {
-  seasons: { season: number | null; progress: VocabularyProgress }[];
+  seasons: { season: number | null; progress: VocabularyProgress; studying: "series" | "season" | null }[];
 }
 
 export interface ImportResult {
@@ -102,6 +115,8 @@ export type Rating = "again" | "hard" | "good" | "easy";
 
 export interface ReviewCounts {
   new: number;
+  /** Weitere neue Karten, die erst an den nächsten Tagen drankommen */
+  newLater: number;
   learning: number;
   review: number;
   nextDueAt: string | null;
@@ -150,6 +165,8 @@ export interface Settings {
   newCardsPerDay: number;
   /** Neue Karten nach JLPT-Stufe statt nach der Reihenfolge in der Serie */
   easyFirst: boolean;
+  /** Video im Trainer über die ganze Breite der Karte */
+  largePlayer: boolean;
 }
 
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
@@ -309,11 +326,23 @@ export interface SceneRequest {
   itemId: string;
   mediaSourceId: string | null;
   title: string;
-  /** Millisekunden; leer = ganze Folge von vorn */
+  /** Untertitelzeile der Szene. Leer = ganze Folge ab startTime, das dürfen nur Admins */
+  subtitleId?: number;
+  /** Millisekunden */
   startTime?: number;
   endTime?: number;
   /** Untertitelzeile, die unter dem Video steht */
   text?: string;
+}
+
+/** Vorbereitete Szene: ein kurzer Ausschnitt der Folge, Zeiten in Sekunden */
+export interface PreparedScene {
+  id: string;
+  /** Stelle der Folge, an der der Ausschnitt beginnt */
+  offset: number;
+  /** Beginn und Ende der Szene im Ausschnitt */
+  start: number;
+  end: number;
 }
 
 export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
@@ -352,8 +381,14 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+const studyPath = (target: StudyTarget) =>
+  target.mediaUnitId !== undefined
+    ? `/api/media-units/${target.mediaUnitId}/study`
+    : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
+
 export const api = {
   getSettings: () => request<Settings>("/api/settings"),
+  prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
   /** Jellyfin soll aufhören, das Video umzuwandeln */
   stopJellyfinPlayback: (id: string) => request<void>(`/api/jellyfin/playback/${id}`, { method: "DELETE", keepalive: true }),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
@@ -410,13 +445,16 @@ export const api = {
   reviewCounts: (scope?: StudyScope) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(scope)}`),
   nextReview: (scope?: StudyScope) =>
     request<{ card: ReviewCard | null; counts: ReviewCounts }>(`/api/review/next?${reviewQuery(scope)}`),
+  /** Heute noch so viele neue Karten über das Tageslimit hinaus */
+  learnExtra: (count: number) => request<void>(`/api/review/extra?${reviewQuery()}`, json("POST", { count })),
+  /** Beispielsatz der Karte, die voraussichtlich als nächste kommt */
+  upcomingReview: (progressId: number, scope?: StudyScope) =>
+    request<{ example: ReviewExample | null }>(`/api/review/${progressId}/upcoming?${reviewQuery(scope)}`),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
-  addEpisodeToDeck: (mediaUnitId: number) =>
-    request<{ added: number }>(`/api/media-units/${mediaUnitId}/deck`, { method: "POST" }),
-
-  addMediaToDeck: ({ mediaId, season }: { mediaId: number; season?: number | null }) =>
-    request<{ added: number }>(`/api/media/${mediaId}/deck${season === undefined ? "" : `?season=${season ?? "none"}`}`, { method: "POST" }),
+  /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */
+  startStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "PUT" }),
+  stopStudy: (target: StudyTarget) => request<{ added: number }>(studyPath(target), { method: "DELETE" }),
 
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
@@ -424,7 +462,7 @@ export const api = {
   features: () => request<{ tmdb: boolean; jellyfin: boolean; dictionary: "ready" | "loading" | "missing"; translation: boolean }>("/api/features"),
   refreshArtwork: (id: number, override?: { tmdbId: number; type: "tv" | "movie" }) =>
     request<Media>(`/api/media/${id}/artwork`, json("POST", override ?? {})),
-  overallProgress: () => request<VocabularyProgress & { mode: LearningMode }>("/api/progress"),
+  overallProgress: () => request<OverallProgress>("/api/progress"),
   getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 

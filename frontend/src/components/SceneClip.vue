@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import type { SceneRequest } from "../api/client";
-import { useScenePlayback } from "../playback";
+import { preloadScene, useScenePlayback } from "../playback";
 import { currentScene, playScene } from "../scene";
 
 /** Szene direkt in der Lernkarte, mit Bild oder nur mit Ton. Bleibt über die Karten hinweg bestehen. */
-const props = defineProps<{ scene: SceneRequest | null; audioOnly: boolean; autoplay: boolean }>();
+const props = defineProps<{
+  scene: SceneRequest | null;
+  /** Szene der nächsten Karte, wird im Hintergrund geladen */
+  next: SceneRequest | null;
+  audioOnly: boolean;
+  autoplay: boolean;
+  /** Über die ganze Breite der Karte */
+  large: boolean;
+}>();
 
 const video = ref<HTMLVideoElement | null>(null);
 const playing = ref(false);
 /** Szene dieser Karte wurde schon gestartet (sonst wäre noch das Bild der letzten zu sehen) */
 const started = ref(false);
-const { error, loading, blocked, show, stop, onTimeUpdate, resumeLoading, onPlaying } = useScenePlayback(video);
+const { error, loading, blocked, show, stop, onTimeUpdate, onPlaying } = useScenePlayback(video);
 
 function play() {
   if (!props.scene) return;
@@ -39,6 +47,11 @@ watch(
     if (on && !started.value) play();
   },
 );
+// Erst die aktuelle Szene laden, dann die nächste
+watch([() => props.next, loading], () => {
+  if (props.next && !loading.value) preloadScene(props.next, props.scene);
+});
+onBeforeUnmount(() => preloadScene(null));
 // Im großen Player läuft der Ton sonst doppelt
 watch(currentScene, (open) => {
   if (open) stop();
@@ -48,16 +61,15 @@ defineExpose({ play });
 </script>
 
 <template>
-  <div v-show="scene" :class="['clip', { 'clip-audio': audioOnly }]">
+  <div v-show="scene" :class="['clip', { 'clip-audio': audioOnly, 'clip-large': large && !audioOnly }]">
     <div class="clip-screen">
       <video
         ref="video"
         playsinline
         :controls="!audioOnly && started && !blocked"
         @timeupdate="onTimeUpdate"
-        @seeking="resumeLoading"
         @playing="onPlaying"
-        @play="((playing = true), resumeLoading())"
+        @play="playing = true"
         @pause="playing = false"
       />
       <button v-if="!audioOnly && (!started || blocked)" type="button" class="clip-cover" @click="play">

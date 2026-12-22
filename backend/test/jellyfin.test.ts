@@ -2,11 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
+import { subtitles } from "../src/db/schema.js";
 import { createTestDb } from "./helpers/db.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createJellyfinClient, type JellyfinSession } from "../src/jellyfin/client.js";
+import { createScenePlaybacks, cutScene } from "../src/jellyfin/scene.js";
 import { createFakeJellyfin, EPISODE_ID, REMOTE_SUBTITLE, REMOTE_SUBTITLE_ENGLISH, SERIES_ID, SHARED_SESSION } from "./helpers/fake-jellyfin.js";
 
 let tokenizer: Tokenizer;
@@ -226,28 +228,86 @@ describe("Video-Proxy", () => {
     expect(fake.rawCalls.at(-1)!.path).not.toContain("PlaySessionId=x");
   });
 
-  it("zeigt Nutzern ohne Admin-Rechte nur importierte Videos", async () => {
+  it("gibt Nutzern ohne Admin-Rechte nur die Szene, nicht die Folge", async () => {
     link();
     const admin = cookie;
-    const user = cookieOf(
-      await app.inject({
-        method: "POST",
-        url: "/api/auth/sign-up/email",
-        headers: { origin: ORIGIN },
-        payload: { username: "berta", password: "geheim123" },
-      }),
-    );
-    const paths = [`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8`, `/api/jellyfin/items/${EPISODE_ID}/sources`];
-    cookie = user;
-    for (const path of paths) expect((await get(path)).statusCode).toBe(404);
+    const signUp = async (username: string) =>
+      cookieOf(
+        await app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers: { origin: ORIGIN }, payload: { username, password: "geheim123" } }),
+      );
+    const [berta, carl] = [await signUp("berta"), await signUp("carl")];
+    const { mediaUnitId } = (await post("/api/jellyfin/import", { itemId: EPISODE_ID })).json();
+    const line = (await db.select().from(subtitles).get())!;
+    expect(line).toMatchObject({ mediaUnitId, startTime: 1000, endTime: 3000 });
+
+    cookie = berta;
+    fake.rawCalls.length = 0;
+    for (const path of [
+      `/api/jellyfin/videos/${EPISODE_ID}/master.m3u8`,
+      `/api/jellyfin/videos/${EPISODE_ID}/hls1/main/9.ts`,
+      `/api/jellyfin/items/${EPISODE_ID}/sources`,
+      "/api/jellyfin/library",
+      `/api/jellyfin/series/${SERIES_ID}/episodes`,
+    ]) {
+      expect((await get(path)).statusCode).toBe(403);
+    }
+    // Bilder nur von Importiertem
+    expect((await get(`/api/jellyfin/items/${"d".repeat(32)}/image`)).statusCode).toBe(404);
     expect(fake.rawCalls).toEqual([]);
-    expect((await get("/api/jellyfin/library")).statusCode).toBe(403);
-    expect((await get(`/api/jellyfin/series/${SERIES_ID}/episodes`)).statusCode).toBe(403);
+    expect((await get(`/api/jellyfin/items/${SERIES_ID}/image`)).statusCode).toBe(200);
+
+    expect((await post("/api/jellyfin/scenes/999", {})).statusCode).toBe(404);
+    const prepared = await post(`/api/jellyfin/scenes/${line.id}`, {});
+    expect(prepared.statusCode).toBe(201);
+    const { id, ...times } = prepared.json();
+    expect(times).toEqual({ offset: 0, start: 0, end: 4 });
+    const master = new URLSearchParams(fake.rawCalls.at(-2)!.path.split("?")[1]);
+    expect(Object.fromEntries(master)).toMatchObject({ PlaySessionId: id, AudioStreamIndex: "1", VideoCodec: "h264" });
+
+    const playlist = (await get(`/api/jellyfin/playback/${id}/scene.m3u8`)).body;
+    expect(playlist.split("\n").filter((text) => text.endsWith(".ts"))).toEqual(["0.ts", "1.ts"]);
+    expect(playlist).not.toContain("main");
+    const segment = await get(`/api/jellyfin/playback/${id}/1.ts?runtimeTicks=99`);
+    expect(segment.body).toBe("segment");
+    expect(segment.headers["cache-control"]).toBe("private, max-age=3600");
+    expect(fake.rawCalls.at(-1)!.path).toBe(`/Videos/${EPISODE_ID}/hls1/main/1.ts?DeviceId=x&runtimeTicks=30000000`);
+    for (const file of ["2.ts", "-1.ts", "main.m3u8", "..%2Fmaster.m3u8"]) {
+      expect((await get(`/api/jellyfin/playback/${id}/${file}`)).statusCode).toBe(404);
+    }
+
+    // Die Szene gehört dem, der sie angefordert hat
+    cookie = carl;
+    expect((await get(`/api/jellyfin/playback/${id}/0.ts`)).statusCode).toBe(404);
+    cookie = berta;
+    await app.inject({ method: "DELETE", url: `/api/jellyfin/playback/${id}`, headers: { cookie, origin: ORIGIN } });
+    expect((await get(`/api/jellyfin/playback/${id}/0.ts`)).statusCode).toBe(404);
 
     cookie = admin;
-    await post("/api/jellyfin/import", { itemId: EPISODE_ID });
-    cookie = user;
-    for (const path of paths) expect((await get(path)).statusCode).toBe(200);
+    expect((await get(`/api/jellyfin/videos/${EPISODE_ID}/master.m3u8`)).statusCode).toBe(200);
+  });
+
+  it("schneidet nur die Stücke der Szene aus", () => {
+    const playlist = ["#EXTM3U", ...Array.from({ length: 10 }, (_, i) => `#EXTINF:6.0,nodesc\r\nhls1/main/${i}.ts?a=${i}`), "#EXT-X-ENDLIST"].join("\r\n");
+    // 20 bis 23 Sekunden, mit Vor- und Nachlauf 18 bis 24
+    expect(cutScene(playlist, 20_000, 23_000)).toMatchObject({ segments: ["hls1/main/3.ts?a=3"], offset: 18, start: 0, end: 6 });
+    expect(cutScene(playlist, 21_000, 23_500)).toMatchObject({ segments: ["hls1/main/3.ts?a=3", "hls1/main/4.ts?a=4"], offset: 18, start: 1, end: 6.5 });
+    expect(cutScene(playlist, 58_000, 70_000)?.segments).toEqual(["hls1/main/9.ts?a=9"]);
+    expect(cutScene(playlist, 90_000, 91_000)).toBeNull();
+  });
+
+  it("vergisst alte und überzählige Szenen", () => {
+    let time = 0;
+    const scenes = createScenePlaybacks(() => time);
+    const playback = { itemId: EPISODE_ID, playlist: "", segments: [], offset: 0, start: 0, end: 1 };
+    for (let i = 0; i < 11; i++) {
+      time = i;
+      scenes.add(`s${i}`, 1, playback);
+    }
+    scenes.add("fremd", 2, playback);
+    expect(scenes.get("s0", 1)).toBeNull();
+    expect(scenes.get("s1", 1)).not.toBeNull();
+    time += 3_600_001;
+    expect(scenes.get("s10", 1)).toBeNull();
   });
 
   it("braucht eine Anmeldung", async () => {

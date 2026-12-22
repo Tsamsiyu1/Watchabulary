@@ -994,8 +994,15 @@ a.button.disabled {
 }
 
 .flash-base {
-  font-size: 1.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
   margin: 0 0 0.5rem;
+}
+
+.flash-base-word {
+  font-size: 1.6rem;
 }
 
 .flash-meanings {
@@ -1318,6 +1325,14 @@ button.play {
   top: 0;
 }
 
+/* Vorlernen */
+.review-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
 /* Szene in der Lernkarte */
 .playback-switches {
   display: flex;
@@ -1385,6 +1400,31 @@ button.play {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* Großer Player: bis an die Ränder der Karte (gleicht deren Innenabstand aus) */
+.clip-large {
+  width: auto;
+  margin: -2.5rem -2rem 1rem;
+}
+
+.clip-large .clip-screen {
+  width: 100%;
+  /* Das Wort darunter soll ohne Scrollen zu sehen sein */
+  max-height: max(240px, 100vh - 26rem);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+/* Die Marken liegen sonst über dem Bild */
+.flashcard:has(.clip-large) .state-badges {
+  position: static;
+  order: 1;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
+.flashcard:has(.clip-large) > :not(.clip-large, .state-badges) {
+  order: 2;
 }
 
 /* Nur Ton: Das Video läuft unsichtbar mit. display: none würde es in manchen Browsern anhalten. */
@@ -1650,6 +1690,22 @@ button.play {
   font-size: 0.8rem;
 }
 
+.known-words {
+  margin-bottom: 1rem;
+}
+
+.known-words strong {
+  font-size: 2rem;
+  line-height: 1.2;
+  color: var(--known);
+}
+
+.known-words .hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
+.known-words h2,
 .jlpt-overview h2 {
   margin: 0 0 0.75rem;
   font-size: 1.05rem;
@@ -1771,6 +1827,48 @@ button.play {
 
 .media-poster.thumb .poster-placeholder {
   font-size: 1.6rem;
+}
+
+/* Knopf auf dem Bild, liegt neben dem Link statt darin */
+.poster-item {
+  position: relative;
+}
+
+.poster-item > .poster-link {
+  display: block;
+  width: 100%;
+}
+
+.study-button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.study-button.on:disabled {
+  opacity: 0.75;
+}
+
+.study-button.overlay {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  z-index: 1;
+  padding: 0.2rem 0.55rem;
+  border: none;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 70%);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.study-button.overlay:hover:not(:disabled) {
+  background: rgb(0 0 0 / 88%);
+}
+
+.study-button.overlay.on {
+  background: var(--accent);
 }
 
 .poster-percent {

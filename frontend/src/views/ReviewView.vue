@@ -11,7 +11,7 @@ import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { playback } from "../playback";
 import { currentScene, playScene } from "../scene";
-import { easyFirst, learningMode, refreshDueCounts } from "../settings";
+import { easyFirst, largePlayer, learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{
   episode: number | null;
@@ -58,6 +58,25 @@ async function loadNext() {
   }
 }
 
+/** Vorlernen: Auswahl, wie viele neue Wörter heute noch dazukommen */
+const extraChoices = computed(() => {
+  const later = counts.value?.newLater ?? 0;
+  return later > 0 ? [...new Set([5, 10, 20].map((count) => Math.min(count, later)))] : [];
+});
+
+async function learnExtra(count: number) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await api.learnExtra(count);
+    await loadNext();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function answer(rating: Rating) {
   if (!card.value || !revealed.value || busy.value) return;
   busy.value = true;
@@ -100,6 +119,7 @@ function sceneOf(example: ReviewExample | undefined): SceneRequest | null {
     itemId: example.jellyfinItemId,
     mediaSourceId: example.jellyfinMediaSourceId,
     title: example.source,
+    subtitleId: example.subtitleId,
     startTime: example.startTime,
     endTime: example.endTime,
     text: example.text,
@@ -136,6 +156,16 @@ const canPlay = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 /** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
 const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly));
 const cardScene = computed(() => sceneOf(card.value?.examples[0]));
+/** Szene der voraussichtlich nächsten Karte */
+const nextScene = ref<SceneRequest | null>(null);
+watch([card, inline], async () => {
+  nextScene.value = null;
+  const current = card.value;
+  if (!current || !inline.value) return;
+  const scope = { mediaUnitId: props.episode, mediaId: props.series, season: props.season };
+  const upcoming = await api.upcomingReview(current.progressId, scope).catch(() => null);
+  if (card.value === current) nextScene.value = sceneOf(upcoming?.example ?? undefined);
+});
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 
 function onKey(event: KeyboardEvent) {
@@ -232,9 +262,17 @@ watch(
       <h2>{{ reviewedThisSession ? "Done for now!" : "Nothing to study right now" }}</h2>
       <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
       <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
-      <p v-else class="muted">
-        In an episode, mark words with “Learn”, or add a whole episode, season or series with “Add all new to trainer”.
+      <p v-else-if="!extraChoices.length" class="muted">
+        Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
       </p>
+      <template v-if="extraChoices.length">
+        <p>You have reached today's limit for new words. Learn some more?</p>
+        <div class="review-extra">
+          <button v-for="count in extraChoices" :key="count" type="button" :disabled="busy" @click="learnExtra(count)">
+            {{ count }} more {{ count === 1 ? "word" : "words" }}
+          </button>
+        </div>
+      </template>
     </div>
 
     <article v-else class="card flashcard" :class="`state-${card.state}`">
@@ -243,7 +281,7 @@ watch(
         <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
       </span>
 
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :audio-only="playback.audioOnly" :autoplay="playback.autoplay" />
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="playback.audioOnly" :autoplay="playback.autoplay" :large="largePlayer" />
 
       <div class="flash-front">
         <!-- Eine Form liest sich wie im Satz, die Grundform hat ihre eigene Lesung -->
@@ -269,10 +307,10 @@ watch(
       </div>
 
       <div v-if="revealed" class="flash-back">
-        <p v-if="card.kind === 'form' && (card.text !== card.baseForm || card.reading)" class="flash-base" lang="ja">
-          <template v-if="card.text !== card.baseForm">Base form </template>
-          <FuriganaText :text="card.baseForm" :reading="card.reading" />
-          <span v-if="card.baseMeanings.length" class="muted" lang="en">&ensp;{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
+        <p v-if="card.kind === 'form'" class="flash-base">
+          <span class="muted">Base form</span>
+          <FuriganaText class="flash-base-word" :text="card.baseForm" :reading="card.reading" />
+          <span v-if="card.baseMeanings.length">{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
         <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
         <p v-if="translation" class="flash-in-sentence" lang="en">

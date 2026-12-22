@@ -112,6 +112,30 @@ export async function getProgress(
   return new Map(rows.map(({ key: id, ...row }) => [id, toProgress(row)]));
 }
 
+/**
+ * Wie viele Wörter der Nutzer insgesamt kennt, als Grundformen gezählt wie in der JLPT-Übersicht: Im Formen-Modus
+ * reicht eine gelernte Form. Auch Wörter, deren Folge inzwischen gelöscht ist, zählen weiter.
+ */
+export async function getKnownWords(db: Db, userId: number, mode: LearningMode): Promise<{ known: number; started: number }> {
+  const [from, lemmaId] =
+    mode === "form"
+      ? [sql`learning_progress lp JOIN word_forms wf ON wf.id = lp.form_id`, sql`wf.lemma_id`]
+      : [sql`learning_progress lp`, sql`lp.lemma_id`];
+  const [row] = await db.rows<{ known: number; started: number }>(sql`
+    WITH per_lemma AS (
+      SELECT l.id,
+        max(CASE WHEN lp.status = 'known' OR (lp.status = 'learning' AND ${state} = 2) THEN 1 ELSE 0 END) AS known,
+        max(CASE WHEN lp.status = 'learning' AND lp.card IS NOT NULL THEN 1 ELSE 0 END) AS started
+      FROM ${from} JOIN lemmas l ON l.id = ${lemmaId}
+      WHERE lp.user_id = ${userId} AND NOT l.removed
+      GROUP BY l.id
+    )
+    SELECT count(*) FILTER (WHERE known = 1) AS known, count(*) FILTER (WHERE known = 0 AND started = 1) AS started
+    FROM per_lemma
+  `);
+  return row ?? { known: 0, started: 0 };
+}
+
 /** Fortschritt über alles, was importiert ist (jede Vokabel einmal). */
 export async function getOverallProgress(db: Db, userId: number, mode: LearningMode): Promise<VocabularyProgress> {
   const target = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
