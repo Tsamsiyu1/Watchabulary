@@ -11,10 +11,12 @@ export interface PlaybackSettings {
   video: boolean;
   /** Nur den Ton abspielen. Schließt `video` aus. */
   audioOnly: boolean;
+  /** Hörmodus: Bis zur Antwort läuft nur der Ton, der Text der Karte bleibt verdeckt */
+  listening: boolean;
 }
 
 const STORAGE_KEY = "watchabulary.playback";
-const defaults: PlaybackSettings = { autoplay: true, video: true, audioOnly: false };
+const defaults: PlaybackSettings = { autoplay: true, video: true, audioOnly: false, listening: false };
 
 function stored(): PlaybackSettings {
   try {
@@ -38,9 +40,11 @@ export function togglePlayback(key: keyof PlaybackSettings) {
   const next = { ...playback.value, [key]: !playback.value[key] };
   if (key === "video" && next.video) next.audioOnly = false;
   if (key === "audioOnly" && next.audioOnly) next.video = false;
+  // Im Hörmodus beginnt jede Karte mit dem Ton
+  if (key === "listening" && next.listening) next.autoplay = true;
   // Autoplay braucht etwas zum Abspielen
-  if (key === "autoplay" && next.autoplay && !next.video && !next.audioOnly) next.video = true;
-  if (!next.video && !next.audioOnly) next.autoplay = false;
+  if (key === "autoplay" && next.autoplay && !next.video && !next.audioOnly && !next.listening) next.video = true;
+  if (!next.video && !next.audioOnly && !next.listening) next.autoplay = false;
   playback.value = next;
 }
 

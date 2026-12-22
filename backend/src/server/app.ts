@@ -22,6 +22,7 @@ import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerBackupRoutes } from "./backup-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
@@ -38,6 +39,7 @@ import {
 import { jlptCards } from "../study/jlpt-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { getLearningStats, learningDayIn } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
@@ -419,6 +421,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
+  /** Serie, Wiederholungen pro Tag und Vorschau. `timeZone` wie "Europe/Berlin", sonst gilt die des Servers. */
+  app.get<{ Querystring: { timeZone?: string } }>("/api/stats", async (request, reply) => {
+    const timeZone = request.query.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      learningDayIn(timeZone);
+    } catch {
+      return reply.code(400).send({ error: "Unknown time zone" });
+    }
+    return await getLearningStats(db, request.userId, { mode: await getLearningMode(db, request.userId), timeZone });
+  });
+
   app.get("/api/jlpt", async (request) => await getJlptStats(db, request.userId, await getLearningMode(db, request.userId)));
 
   /** Alle Wörter einer Stufe, die in den Medien vorkommen */
@@ -575,6 +588,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
       throw error;
     }
+  });
+
+  // --- Backup und Anki -------------------------------------------------
+
+  registerBackupRoutes(app, {
+    db,
+    tokenizer,
+    get dictionary() {
+      return deps.dictionary;
+    },
   });
 
   // --- Jellyfin -------------------------------------------------------

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, type JlptLevelStats, type Media, type OverallProgress } from "../api/client";
+import { api, type JlptLevelStats, type LearningStats, type Media, type OverallProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
 import JlptOverview from "../components/JlptOverview.vue";
 import MediaPoster from "../components/MediaPoster.vue";
@@ -17,6 +17,7 @@ const dictionary = ref<"ready" | "loading" | "missing">("ready");
 let dictionaryTimer: ReturnType<typeof setTimeout> | undefined;
 let left = false;
 const jlpt = ref<JlptLevelStats[]>([]);
+const streak = ref<LearningStats["streak"] | null>(null);
 
 const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
 const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
@@ -52,6 +53,8 @@ onBeforeUnmount(() => {
 watch(learningMode, load);
 
 onMounted(load);
+// Nur eine Zugabe: Fehlt sie, bleibt die Startseite trotzdem nutzbar
+onMounted(async () => (streak.value = (await api.learningStats().catch(() => null))?.streak ?? null));
 </script>
 
 <template>
@@ -153,6 +156,16 @@ onMounted(load);
           Start review
         </RouterLink>
         <p v-else class="muted">Nothing due right now.</p>
+        <RouterLink v-if="streak" :to="{ name: 'stats' }" class="streak-link">
+          <template v-if="streak.current">
+            <strong>{{ streak.current }}-day streak</strong>
+            <span class="muted">{{ streak.today ? "You have reviewed today" : "Review today to keep it" }}</span>
+          </template>
+          <template v-else>
+            <strong>No streak yet</strong>
+            <span class="muted">Review today to start one</span>
+          </template>
+        </RouterLink>
       </div>
       <div v-if="overall && media.length" class="card known-words">
         <h2>Words you know</h2>
