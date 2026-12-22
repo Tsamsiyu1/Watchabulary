@@ -97,6 +97,42 @@ export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime
   hasScene: boolean;
 }
 
+/** Folge, aus der ein Wort einer Vokabelliste stammt */
+export interface WordSource {
+  title: string;
+  season: number | null;
+  episode: number | null;
+}
+
+/** Wort in einer eigenen Vokabelliste */
+export interface ListVocabularyItem extends JlptVocabularyItem {
+  listWordId: number;
+  /** Die Liste gibt selbst Bedeutungen an, statt die aus dem Wörterbuch zu nehmen */
+  ownMeanings: boolean;
+  note: string;
+  source: WordSource | null;
+}
+
+export interface ListDetails {
+  name: string;
+  description: string;
+  author: string;
+}
+
+export interface VocabularyListSummary extends ListDetails {
+  id: number;
+  words: number;
+  learned: number;
+  learning: number;
+  planned: number;
+}
+
+export interface AddToListResult {
+  added: number;
+  /** Schon in der Liste oder kein japanisches Wort */
+  skipped: number;
+}
+
 export interface OverallProgress extends VocabularyProgress {
   mode: LearningMode;
   /** Wörter insgesamt (Grundformen): gekannt und im Trainer angefangen */
@@ -208,6 +244,8 @@ export interface ReviewCard {
   /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
   baseMeanings: string[];
   jlpt: number | null;
+  /** Eigene Bedeutungen und Notizen aus den Vokabellisten des Nutzers */
+  listNotes: { list: string; meanings: string[]; note: string }[];
   examples: ReviewExample[];
   intervals: Record<Rating, string>;
 }
@@ -328,18 +366,21 @@ export interface StudyScope {
   season?: number | null;
   /** Wörter dieser JLPT-Stufe aus allen Serien, auch noch nicht aufgenommene */
   jlpt?: number | "all" | null;
+  /** Wörter dieser Vokabelliste */
+  list?: number | null;
   /** Mit mediaUnitId: nur die Wörter, die für diese Folge am meisten bringen */
   prepare?: boolean;
 }
 
 const aheadQuery = (ahead?: string | null) => (ahead ? `&ahead=${encodeURIComponent(ahead)}` : "");
 
-const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare }: StudyScope = {}) => {
+const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare, list }: StudyScope = {}) => {
   const params = new URLSearchParams({ dayStart: learningDayStart().toISOString() });
   if (mediaUnitId) params.set("mediaUnitId", String(mediaUnitId));
   if (mediaId) params.set("mediaId", String(mediaId));
   if (mediaId && season !== undefined) params.set("season", String(season ?? "none"));
   if (jlpt) params.set("jlpt", String(jlpt));
+  if (list) params.set("list", String(list));
   if (prepare) params.set("prepare", "true");
   return params.toString();
 };
@@ -443,6 +484,9 @@ export interface PreparedScene {
   start: number;
   end: number;
 }
+
+/** Lädt die Liste als Datei herunter */
+export const listExportUrl = (id: number) => `/api/lists/${id}/export`;
 
 export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
 
@@ -587,6 +631,21 @@ export const api = {
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
   jlptVocabulary: (level: number) => request<{ mode: LearningMode; items: JlptVocabularyItem[] }>(`/api/jlpt/${level}/vocabulary`),
+  lists: () => request<VocabularyListSummary[]>("/api/lists"),
+  getList: (id: number) => request<VocabularyListSummary & { mode: LearningMode; items: ListVocabularyItem[] }>(`/api/lists/${id}`),
+  createList: (details: Partial<ListDetails> & { name: string }) => request<{ id: number }>("/api/lists", json("POST", details)),
+  updateList: (id: number, details: ListDetails) => request<void>(`/api/lists/${id}`, json("PUT", details)),
+  deleteList: (id: number) => request<void>(`/api/lists/${id}`, { method: "DELETE" }),
+  /** Inhalt einer exportierten Datei als neue Liste */
+  importList: (content: unknown) => request<AddToListResult & { id: number }>("/api/lists/import", json("POST", content)),
+  addListWord: (id: number, word: { word: string; meanings: string[]; note: string }) =>
+    request<AddToListResult>(`/api/lists/${id}/words`, json("POST", word)),
+  /** Wörter aus einer Vokabelliste der App, mediaUnitId = Folge, aus der sie stammen */
+  addToList: (id: number, words: { kind: LearningMode; ids: number[]; mediaUnitId?: number }) =>
+    request<AddToListResult>(`/api/lists/${id}/words`, json("POST", words)),
+  updateListWord: (id: number, wordId: number, change: { reading: string | null; meanings: string[]; note: string }) =>
+    request<void>(`/api/lists/${id}/words/${wordId}`, json("PUT", change)),
+  removeListWord: (id: number, wordId: number) => request<void>(`/api/lists/${id}/words/${wordId}`, { method: "DELETE" }),
   /** Sätze mit einem Wort aus allen Medien */
   wordPlaces: (lemmaId: number) => request<{ total: number; places: ReviewExample[] }>(`/api/words/${lemmaId}/places`),
   /** Zufällige Videostelle, möglichst nicht wieder `previous` */

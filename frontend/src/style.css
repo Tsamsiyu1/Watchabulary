@@ -2370,6 +2370,143 @@ button.play {
   margin: 0;
 }
 
+/* --- Vokabellisten --------------------------------------------------- */
+
+textarea {
+  font: inherit;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  resize: vertical;
+}
+
+label.button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.45rem 0.85rem;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+label.button:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.list-form {
+  margin: 0 0 1rem;
+}
+
+.list-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.list-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  height: 100%;
+}
+
+.list-card:hover {
+  border-color: var(--accent);
+}
+
+.list-card .jlpt-bar {
+  margin-top: auto;
+}
+
+.list-card strong,
+.list-description,
+.list-note,
+.flash-list-note {
+  overflow-wrap: anywhere;
+}
+
+.list-description {
+  white-space: pre-line;
+}
+
+.lists .success a,
+.add-to-list a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.add-word {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.4fr auto;
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.add-word label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.add-to-list form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.add-to-list select,
+.add-to-list input {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+
+.add-to-list p {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  white-space: normal;
+}
+
+.panel .add-to-list,
+.panel .list-word {
+  margin-top: 0.75rem;
+}
+
+.list-word h3,
+.list-word p {
+  margin: 0;
+}
+
+.flash-list-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  white-space: pre-line;
+}
+
+@media (max-width: 720px) {
+  .add-word {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Statistik */
 .streak-link {
   display: flex;

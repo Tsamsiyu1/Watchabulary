@@ -508,3 +508,50 @@ export const pushDevices = sqliteTable(
   },
   (table) => [index("push_devices_user_idx").on(table.userId)],
 );
+
+/** Eigene Vokabelliste eines Nutzers, von Hand angelegt oder aus einer Datei importiert (siehe lists/). */
+export const vocabularyLists = sqliteTable(
+  "vocabulary_lists",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Wer die Liste erstellt hat, frei eingetragen. Steht auch in der exportierten Datei. */
+    author: text("author").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (table) => [index("vocabulary_lists_user_idx").on(table.userId)],
+);
+
+/**
+ * Wörter einer Liste. Lesung und Bedeutungen stehen hier nur, wenn sie von denen des Wortes abweichen: Die gelten
+ * für alle Nutzer, eine Liste darf sie nicht ändern.
+ */
+export const vocabularyListWords = sqliteTable(
+  "vocabulary_list_words",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    listId: integer("list_id")
+      .notNull()
+      .references(() => vocabularyLists.id, { onDelete: "cascade" }),
+    lemmaId: integer("lemma_id")
+      .notNull()
+      .references(() => lemmas.id, { onDelete: "cascade" }),
+    /** Reihenfolge in der Liste */
+    position: integer("position").notNull(),
+    reading: text("reading"),
+    meanings: text("meanings", { mode: "json" }).$type<string[]>(),
+    note: text("note").notNull().default(""),
+    /** Aus welcher Folge das Wort stammt. Als Text, denn beim Empfänger gibt es sie vielleicht nicht. */
+    sourceTitle: text("source_title"),
+    sourceSeason: integer("source_season"),
+    sourceEpisode: integer("source_episode"),
+  },
+  (table) => [
+    uniqueIndex("vocabulary_list_words_list_lemma_idx").on(table.listId, table.lemmaId),
+    index("vocabulary_list_words_lemma_idx").on(table.lemmaId),
+  ],
+);

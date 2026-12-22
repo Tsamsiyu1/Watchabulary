@@ -20,11 +20,13 @@ const props = defineProps<{
   season?: number | null;
   /** Nur Wörter dieser JLPT-Stufe, aus allen Serien */
   jlpt?: number | "all" | null;
+  /** Nur Wörter dieser Vokabelliste */
+  list?: number | null;
   /** Vorbereitung auf die Folge: nur die Wörter, die dort am meisten bringen */
   prepare?: boolean;
 }>();
 
-const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare }));
+const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare, list: props.list }));
 const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
 
 const card = ref<ReviewCard | null>(null);
@@ -230,7 +232,11 @@ function onKey(event: KeyboardEvent) {
 
 async function loadScopeTitle() {
   scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your series` : null;
-  if (props.episode) {
+  if (props.list) {
+    const { list } = props;
+    const found = (await api.lists().catch(() => [])).find((entry) => entry.id === list);
+    if (found) scopeTitle.value = found.name;
+  } else if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
     if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
   } else if (props.series) {
@@ -240,6 +246,7 @@ async function loadScopeTitle() {
 }
 
 const back = computed(() => {
+  if (props.list) return { label: "List", to: { name: "list", params: { id: props.list } } };
   if (props.episode) return { label: "Episode", to: { name: "episode", params: { id: props.episode } } };
   if (props.series) return { label: "Series", to: { name: "series", params: { id: props.series } } };
   return { label: "Library", to: "/" };
@@ -255,7 +262,7 @@ onBeforeUnmount(() => {
   refreshDueCounts();
 });
 watch(
-  () => [props.episode, props.series, props.season, props.jlpt, props.prepare, learningMode.value],
+  () => [props.episode, props.series, props.season, props.jlpt, props.prepare, props.list, learningMode.value],
   () => {
     loading.value = true;
     ahead.value = null;
@@ -295,6 +302,7 @@ watch(
       <p v-else-if="jlpt && !extraChoices.length" class="muted">
         No more {{ jlptName }} words in your series. Import more episodes to find new ones.
       </p>
+      <p v-else-if="list && !extraChoices.length" class="muted">No more words to learn in this list.</p>
       <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy watching!</p>
       <p v-else-if="!extraChoices.length" class="muted">
         Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
@@ -365,6 +373,12 @@ watch(
           <li v-for="meaning in card.meanings.slice(0, 5)" :key="meaning">{{ meaning }}</li>
         </ol>
         <p v-else class="muted">No meaning in the dictionary.</p>
+
+        <p v-for="entry in card.listNotes" :key="entry.list" class="flash-list-note">
+          <span class="muted">{{ entry.list }}</span>
+          <strong v-if="entry.meanings.length">{{ entry.meanings.join("; ") }}</strong>
+          <span v-if="entry.note">{{ entry.note }}</span>
+        </p>
 
         <ul v-if="card.examples.length > 1" class="flash-examples">
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">

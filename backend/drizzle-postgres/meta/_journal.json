@@ -57,6 +57,13 @@
       "when": 1797948127694,
       "tag": "0007_push_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797948398861,
+      "tag": "0008_vocabulary_lists",
+      "breakpoints": true
     }
   ]
 }

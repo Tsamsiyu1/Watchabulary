@@ -33,7 +33,7 @@ watch(
     const { unit, item } = props;
     if ("lemmaId" in item) {
       const found = await api.wordPlaces(item.lemmaId);
-      if (item !== props.item) return;
+      if (item.id !== props.item.id) return;
       occurrences.value = found.places;
       total.value = found.total;
     } else if (unit) {
@@ -119,6 +119,8 @@ const actions: { status: ProgressStatus; label: string }[] = [
         {{ action.label }}
       </button>
     </div>
+
+    <slot />
 
     <RouterLink
       v-if="currentUser?.isAdmin"

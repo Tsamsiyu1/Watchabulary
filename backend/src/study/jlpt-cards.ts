@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, type LearningMode } from "../db/schema.js";
@@ -18,8 +18,9 @@ interface Form extends FormChoice {
   lemmaId: number;
 }
 
-/** Welche Form für ein Wort gelernt wird: mit Video vor ohne, die Grundform vor gebeugten, dann die häufigste. */
-export const better = (a: FormChoice, b: FormChoice) => b.hasVideo - a.hasVideo || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
+/** Welche Form für ein Wort gelernt wird: mit Video vor ohne, vorkommende vor anderen, die Grundform vor gebeugten, dann die häufigste. */
+export const better = (a: FormChoice, b: FormChoice) =>
+  b.hasVideo - a.hasVideo || Math.sign(b.count) - Math.sign(a.count) || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
 
 /**
  * Karten des JLPT-Modus: alle Wörter der Stufe, die in irgendeiner importierten Folge vorkommen, auch ohne dass
@@ -28,19 +29,41 @@ export const better = (a: FormChoice, b: FormChoice) => b.hasVideo - a.hasVideo 
  *
  * Neue Wörter bekommen einen Eintrag mit Status "new". In den allgemeinen Trainer kommen sie erst mit der ersten Antwort.
  */
-export async function jlptCards(db: Db, userId: number, mode: LearningMode, level: JlptChoice): Promise<number[]> {
+export const jlptCards = (db: Db, userId: number, mode: LearningMode, level: JlptChoice): Promise<number[]> =>
+  wordCards(
+    db,
+    userId,
+    mode,
+    sql`l.id IN (SELECT lemma_id FROM lemma_jlpt WHERE ${level === "all" ? sql`level IS NOT NULL` : sql`level = ${level}`})
+      AND l.pos NOT IN (${sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `)})`,
+  );
+
+/** Karten einer Vokabelliste des Nutzers, nach denselben Regeln. Die Wörter müssen in keiner Folge vorkommen. */
+export const listCards = (db: Db, userId: number, mode: LearningMode, listId: number): Promise<number[]> =>
+  wordCards(
+    db,
+    userId,
+    mode,
+    sql`l.id IN (
+      SELECT lw.lemma_id FROM vocabulary_list_words lw JOIN vocabulary_lists vl ON vl.id = lw.list_id
+      WHERE vl.id = ${listId} AND vl.user_id = ${userId}
+    )`,
+    { unused: true },
+  );
+
+/** Karten aller Wörter (lemmas als l), auf die `filter` zutrifft. Mit `unused` auch solche ohne Fundstelle. */
+async function wordCards(db: Db, userId: number, mode: LearningMode, filter: SQL, { unused = false } = {}): Promise<number[]> {
+  const join = unused ? sql`LEFT JOIN` : sql`JOIN`;
   const forms = await db.rows<Form>(sql`
-    SELECT wf.id, wf.lemma_id AS "lemmaId", count(*) AS count,
+    SELECT wf.id, wf.lemma_id AS "lemmaId", count(o.id) AS count,
       CASE WHEN wf.surface = l.base_form THEN 1 ELSE 0 END AS "isBase",
       max(CASE WHEN mu.jellyfin_item_id IS NOT NULL THEN 1 ELSE 0 END) AS "hasVideo"
-    FROM occurrences o
-    JOIN subtitles s ON s.id = o.subtitle_id
-    JOIN media_units mu ON mu.id = s.media_unit_id
-    JOIN word_forms wf ON wf.id = o.form_id
-    JOIN lemmas l ON l.id = wf.lemma_id
-    WHERE l.id IN (SELECT lemma_id FROM lemma_jlpt WHERE ${level === "all" ? sql`level IS NOT NULL` : sql`level = ${level}`})
-      AND l.pos NOT IN (${sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `)})
-      AND ${lemmaIsLearnable(sql`l.id`)}
+    FROM lemmas l
+    JOIN word_forms wf ON wf.lemma_id = l.id
+    ${join} occurrences o ON o.form_id = wf.id
+    ${join} subtitles s ON s.id = o.subtitle_id
+    ${join} media_units mu ON mu.id = s.media_unit_id
+    WHERE ${filter} AND ${lemmaIsLearnable(sql`l.id`, userId)}
     GROUP BY wf.id, wf.lemma_id, wf.surface, l.base_form
   `);
   const words = new Map<number, Form[]>();
