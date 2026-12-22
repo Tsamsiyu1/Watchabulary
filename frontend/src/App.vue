@@ -36,6 +36,7 @@ async function signOut() {
       <RouterLink to="/review" class="review-link">
         Review<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
       </RouterLink>
+      <RouterLink to="/lists" class="review-link">Lists</RouterLink>
       <span class="muted">Learn by</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
       <RouterLink v-if="currentUser.isAdmin" to="/settings" class="icon-link" title="Server settings" aria-label="Server settings">

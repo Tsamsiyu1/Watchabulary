@@ -65,7 +65,7 @@ interface PreparedSubtitle {
 
 const lemmaKey = (baseForm: string, pos: string) => `${pos}\u0000${baseForm}`;
 const HAN = /\p{Script=Han}/u;
-const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+export const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 const CHUNK = 500;
 
 /**
@@ -213,37 +213,8 @@ async function writeSubtitles(
     // Grundformen inkl. Bedeutungen und Kanji
     for (const [key, { baseForm, pos, reading, dictionaryForm }] of missing) {
       const entry = lookups.get(key) ?? null;
-      const [row] = await tx
-        .insert(lemmas)
-        .values({
-          baseForm,
-          pos,
-          // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
-          reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null,
-          dictionaryForm,
-          jmdictId: entry?.jmdictId ?? null,
-        })
-        .onConflictDoNothing()
-        .returning({ id: lemmas.id })
-        .all();
-
-      if (!row) continue;
-
-      if (entry?.meanings.length) {
-        await tx.insert(lemmaMeanings)
-          .values(
-            entry.meanings.map((m, position) => ({
-              lemmaId: row.id,
-              language: m.language,
-              meaning: m.text,
-              position,
-            })),
-          )
-          .onConflictDoNothing()
-          .run();
-      }
-
-      await insertKanji(tx, row.id, baseForm);
+      // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
+      await insertLemma(tx, { baseForm, pos, dictionaryForm, reading: reading ?? entry?.reading ?? furiganaReadings.get(baseForm) ?? null }, entry);
     }
 
     const lemmaIds = new Map(
@@ -345,6 +316,29 @@ async function findMediaUnit(tx: Db, mediaId: number, unit: ImportSubtitlesInput
   return found?.id ?? null;
 }
 
+/** Legt eine Grundform mit Bedeutungen und Kanji an. Gibt es sie schon, bleibt sie unverändert. */
+export async function insertLemma(
+  tx: Db,
+  lemma: { baseForm: string; pos: string; reading: string | null; dictionaryForm: string | null },
+  entry: DictionaryEntry | null,
+): Promise<void> {
+  const [row] = await tx
+    .insert(lemmas)
+    .values({ ...lemma, jmdictId: entry?.jmdictId ?? null })
+    .onConflictDoNothing()
+    .returning({ id: lemmas.id })
+    .all();
+  if (!row) return;
+
+  if (entry?.meanings.length) {
+    await tx.insert(lemmaMeanings)
+      .values(entry.meanings.map((m, position) => ({ lemmaId: row.id, language: m.language, meaning: m.text, position })))
+      .onConflictDoNothing()
+      .run();
+  }
+  await insertKanji(tx, row.id, lemma.baseForm);
+}
+
 async function insertKanji(tx: Db, lemmaId: number, baseForm: string) {
   const characters = [...baseForm];
   for (const [position, character] of characters.entries()) {
@@ -366,12 +360,12 @@ function lemmaFilter(refs: LemmaRef[]) {
   return inArray(lemmas.baseForm, baseForms);
 }
 
-async function selectLemmas(db: Db, refs: LemmaRef[]) {
-  const result: { id: number; baseForm: string; pos: string }[] = [];
+export async function selectLemmas(db: Db, refs: LemmaRef[]) {
+  const result: { id: number; baseForm: string; pos: string; reading: string | null }[] = [];
   for (const batch of chunks(refs)) {
     result.push(
       ...(await db
-        .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos })
+        .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos, reading: lemmas.reading })
         .from(lemmas)
         .where(lemmaFilter(batch))
         .all()),

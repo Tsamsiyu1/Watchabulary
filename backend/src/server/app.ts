@@ -23,6 +23,7 @@ import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerJellyfinRoutes } from "./jellyfin-routes.js";
+import { registerListRoutes } from "./list-routes.js";
 import type { ServerSettings } from "./settings.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
@@ -32,7 +33,7 @@ import {
   setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
 } from "../users/settings.js";
-import { jlptCards } from "../study/jlpt-cards.js";
+import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
@@ -211,9 +212,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; dayStart?: string; ahead?: string; lang?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; list?: string; dayStart?: string; ahead?: string; lang?: string } };
 
-  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel oder JLPT-Stufe, Tagesbeginn beim Nutzer. */
+  /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel, JLPT-Stufe oder Vokabelliste, Tagesbeginn beim Nutzer. */
   const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
     const dayStart = new Date(request.query.dayStart ?? "");
     const ahead = new Date(request.query.ahead ?? "");
@@ -222,8 +223,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const mode = await getLearningMode(db, request.userId);
     const { jlpt } = request.query;
     const level = jlpt === "all" ? jlpt : /^[1-5]$/.test(jlpt ?? "") ? Number(jlpt) : null;
+    const listId = request.query.list ? toId(request.query.list) : null;
     return {
       mode,
+      ...(listId ? { listId, cards: await listCards(db, request.userId, mode, listId) } : {}),
       ...(level ? { cards: await jlptCards(db, request.userId, mode, level) } : {}),
       mediaUnitId: request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null,
       mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
@@ -509,12 +512,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (!itemId || !isMode(kind) || !isStatus(status)) {
         return reply.code(400).send({ error: `status must be one of ${progressStatuses.join(", ")}` });
       }
-      if (status === "learning" && !(await isLearnable(db, kind, itemId))) {
+      if (status === "learning" && !(await isLearnable(db, kind, itemId, request.userId))) {
         return reply.code(422).send({ error: "This word has no meaning or was removed, so it cannot be learned" });
       }
       return { kind, id: itemId, status, stage: await setProgress(db, request.userId, kind, itemId, status) };
     },
   );
+
+  registerListRoutes(app, {
+    db,
+    tokenizer,
+    get dictionary() {
+      return deps.dictionary;
+    },
+  });
 
   // --- Import ----------------------------------------------------------
 

@@ -13,6 +13,8 @@ import {
   reviewLogs,
   subtitles,
   users,
+  vocabularyLists,
+  vocabularyListWords,
   wordForms,
   type LearningMode,
 } from "../db/schema.js";
@@ -97,6 +99,8 @@ export interface ReviewScope extends EpisodeScope {
   ahead?: Date | null;
   /** Nur diese Karten (IDs), auch solche, die noch nicht im Trainer sind: der JLPT-Modus, siehe study/jlpt-cards.ts */
   cards?: number[];
+  /** Mit cards: Sie stammen aus dieser Vokabelliste, neue Wörter kommen in deren Reihenfolge */
+  listId?: number | null;
 }
 
 export interface ReviewCounts {
@@ -125,7 +129,7 @@ function scopeFilter(db: Db, userId: number, scope: ReviewScope) {
       ? and(inArray(learningProgress.status, ["learning", "new"]), inArray(learningProgress.id, scope.cards))
       : eq(learningProgress.status, "learning"),
     isNotNull(target),
-    targetIsLearnable(scope.mode, target),
+    targetIsLearnable(scope.mode, target, userId),
   ];
   const episodes = episodeFilter(scope);
   if (episodes) {
@@ -263,6 +267,8 @@ export interface ReviewCard {
   baseMeanings: string[];
   /** JLPT-Stufe (5 = N5 … 1 = N1), sonst null */
   jlpt: number | null;
+  /** Was die Vokabellisten des Nutzers zu diesem Wort sagen: eigene Bedeutungen und Notizen */
+  listNotes: { list: string; meanings: string[]; note: string }[];
   /** Beispielsätze aus den Untertiteln */
   examples: ReviewExample[];
   /** Nächste Fälligkeit je Bewertung (ISO-Zeit), für die Beschriftung der Knöpfe */
@@ -307,6 +313,8 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
  * - easy: je Serie zuerst nach JLPT-Stufe (N5 bis N1, dann Wörter ohne Stufe)
  *   (im JLPT-Modus geht die Stufe immer vor)
  * - common: was in den gewählten Folgen (sonst in allen) am häufigsten vorkommt, über alle Serien hinweg
+ * Beim Lernen einer Vokabelliste zählt statt des Vorkommens der Platz in der Liste. Wörter aus Listen, die in keiner
+ * Folge vorkommen, sind sonst zuletzt dran.
  */
 async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: SQL | undefined) {
   const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
@@ -324,22 +332,30 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     .as("frequency");
   const series = episodes ? [] : [await seriesRank(db, userId, scope.mode)];
   const level = sql`coalesce((select level from lemma_jlpt where lemma_id = ${wordForms.lemmaId}), 0) desc`;
+  const missing = sql`CASE WHEN ${occurrences.id} IS NULL THEN 1 ELSE 0 END`;
+  const place = scope.listId
+    ? [sql`(select lw.position from vocabulary_list_words lw where lw.list_id = ${scope.listId} and lw.lemma_id = ${wordForms.lemmaId})`]
+    : [missing, ...series];
   const orderBy = {
-    appearance: [...series],
-    easy: [...series, level],
-    common: [sql`${frequency.times} desc`, ...series],
+    appearance: [...place],
+    easy: scope.listId ? [level, ...place] : [...place, level],
+    common: [sql`coalesce(${frequency.times}, 0) desc`, ...place],
   }[order];
-  if (scope.cards) orderBy.unshift(level);
+  if (scope.cards && !scope.listId) orderBy.unshift(level);
+  const inOwnList = sql`EXISTS (
+    SELECT 1 FROM vocabulary_list_words lw JOIN vocabulary_lists vl ON vl.id = lw.list_id
+    WHERE lw.lemma_id = ${wordForms.lemmaId} AND vl.user_id = ${userId}
+  )`;
   const query = db
     .select({ id: learningProgress.id, card: learningProgress.card })
     .from(learningProgress)
     .innerJoin(wordForms, eq(column, target))
-    .innerJoin(occurrences, eq(occurrences.formId, wordForms.id))
-    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
-    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .leftJoin(occurrences, eq(occurrences.formId, wordForms.id))
+    .leftJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .leftJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .$dynamic();
-  return await (order === "common" ? query.innerJoin(frequency, eq(frequency.target, target)) : query)
-    .where(and(filter, isNull(learningProgress.card), episodes))
+  return await (order === "common" ? query.leftJoin(frequency, eq(frequency.target, target)) : query)
+    .where(and(filter, isNull(learningProgress.card), episodes, or(isNotNull(occurrences.id), inOwnList)))
     .orderBy(...orderBy, occurrenceRank, asc(learningProgress.id))
     .limit(1)
     .get();
@@ -433,11 +449,20 @@ async function describeCard(
     .orderBy(asc(lemmaMeanings.position))
     .all();
   const preferred = allMeanings.filter((m) => m.language === language);
+  const inLists = await db
+    .select({ list: vocabularyLists.name, reading: vocabularyListWords.reading, meanings: vocabularyListWords.meanings, note: vocabularyListWords.note })
+    .from(vocabularyListWords)
+    .innerJoin(vocabularyLists, eq(vocabularyListWords.listId, vocabularyLists.id))
+    .where(and(eq(vocabularyListWords.lemmaId, lemma.id), eq(vocabularyLists.userId, progress.userId)))
+    .orderBy(asc(vocabularyLists.id))
+    .all();
   const base = (preferred.length ? preferred : allMeanings.filter((m) => m.language === "eng")).map((m) => m.meaning);
+  // Ohne Eintrag im Wörterbuch gilt die Bedeutung aus der Liste
+  const onlyInList = base.length ? undefined : inLists.find((entry) => entry.meanings);
+  const inflected = form && preferred.every((m) => m.language === "eng");
   const meanings =
-    form && preferred.every((m) => m.language === "eng")
-      ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base)
-      : base;
+    onlyInList?.meanings ??
+    (inflected ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base);
 
   const card = stored ? reviveCard(stored) : scheduler.newCard({ now: options.now });
   const intervals = {} as Record<keyof typeof ratings, string>;
@@ -452,11 +477,15 @@ async function describeCard(
     state: STATE_NAMES[cardState(stored)] ?? "new",
     text: form?.surface ?? lemma.baseForm,
     baseForm: lemma.baseForm,
-    reading: lemma.reading,
+    reading: inLists.find((entry) => entry.reading)?.reading ?? lemma.reading,
     pos: lemma.pos,
     grammar: form && form.grammar.length ? formatGrammar(form.grammar) : null,
     meanings,
     baseMeanings: meanings.join() === base.join() ? [] : base,
+    listNotes: inLists
+      // Was schon als Bedeutung auf der Karte steht, nicht wiederholen
+      .map((entry) => ({ list: entry.list, note: entry.note, meanings: entry === onlyInList ? [] : (entry.meanings ?? []) }))
+      .filter((entry) => entry.note || entry.meanings.length > 0),
     jlpt: (await jlptLevelsFor(db, [lemma.id])).get(lemma.id) ?? null,
     examples: await findExamples(db, progress.userId, kind, form?.id ?? lemma.id, { progressId, card: stored, video: options.video }, options.episodes),
     intervals,

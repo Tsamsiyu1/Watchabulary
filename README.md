@@ -17,6 +17,7 @@ backend/
     server/              Fastify-API (und Auslieferung des Frontends)
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
+    lists/               Eigene Vokabellisten, Export und Import als Datei
     users/               Nutzereinstellungen (Lernmodus)
     vocabulary/          Vokabellisten pro Episode
   test/                  Vitest
@@ -62,6 +63,20 @@ Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: i
 „Learn“ neben einer Stufe startet einen eigenen Lernmodus: Er fragt nur Wörter dieser Stufe ab, die in irgendeiner importierten Serie vorkommen, auch wenn man sie nicht mit „+ Study“ lernt. Der Beispielsatz kommt, wenn möglich, aus einer Folge mit Video. „Learn all“ nimmt alle Stufen, N5 zuerst. Beim Lernen nach Formen kommt je Wort nur eine Form dran. Das Tageslimit gilt gemeinsam mit dem übrigen Trainer. Beantwortete Wörter gehören danach zum Trainer und werden auch dort wiederholt, die übrigen nicht.
 
 Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) mit JMdict-IDs, Lizenz CC BY-SA 4.0 (siehe `backend/resources/README.md`). Zugeordnet wird über die JMdict-ID, sonst über Schreibung und Lesung. Die offiziellen JLPT-Listen gibt es seit 2010 nicht mehr, die Stufen sind also eine gute Näherung.
+
+### Eigene Vokabellisten
+
+Unter „Lists“ legt jeder Nutzer eigene Listen an, zum Beispiel für einen Anime. Wörter kommen hinein, indem man sie eintippt oder in einer Folge bzw. JLPT-Stufe „+ Add to list“ drückt. „+ Add all to list“ nimmt alle gerade angezeigten Wörter auf. Getippte Formen werden zur Grundform (食べました → 食べる), Ausdrücke aus mehreren Wörtern bleiben ganz (影分身の術). Zu solchen Ausdrücken findet die App keine Beispielsätze, denn Untertitel sind in einzelne Wörter zerlegt.
+
+Lesung, Bedeutungen und Notiz lassen sich je Liste ändern. Das gilt nur dort, das gemeinsame Wörterbuch bleibt, wie es ist. Mit eigener Bedeutung sind auch Wörter lernbar, die in keinem Wörterbuch stehen. „Learn this list“ fragt nur die Wörter der Liste ab, neue in deren Reihenfolge und auch solche, die in keiner importierten Folge vorkommen. Notizen erscheinen auf der Rückseite der Karte. Wird eine Liste gelöscht, bleibt der Lernstand.
+
+„Export“ lädt die Liste als `.watchabulary.json` herunter, „Import list“ legt aus so einer Datei eine neue Liste an. Darin stehen Wörter, Lesungen, Bedeutungen, Notizen und die Folge, aus der ein Wort stammt, aber keine Untertitelsätze, keine Videos und kein Lernstand. Sätze und Szenen holt sich die App beim Empfänger aus dessen eigenen Folgen. Von Hand geschrieben genügt:
+
+```json
+{ "format": "watchabulary-list", "version": 1, "name": "Naruto", "words": [{ "word": "影分身の術", "meanings": ["Shadow Clone Technique"] }] }
+```
+
+Eine Liste fasst höchstens 5000 Wörter.
 
 ### Bilder (Jellyfin oder TMDB)
 
@@ -303,9 +318,15 @@ Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known`, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
-| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
-| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&dayStart=` | Nur die Zähler |
+| `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nächste Karte und Zähler (neu, lernen, wiederholen), optional nur für eine Folge, Serie oder Staffel (`season=none`: ohne Staffel) oder JLPT-Stufe (`jlpt`: `1` bis `5` oder `all`) |
+| `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Nur die Zähler |
 | `POST` | `/api/review/:progressId` | Karte bewerten (`rating`: `again`, `hard`, `good`, `easy`) |
+| `GET`, `POST` | `/api/lists` | Eigene Vokabellisten mit Lernstand auflisten / anlegen (`name`, `description`, `author`) |
+| `GET`, `PUT`, `DELETE` | `/api/lists/:id` | Eine Liste mit ihren Wörtern lesen, ändern, löschen |
+| `GET` | `/api/lists/:id/export` | Liste als Datei |
+| `POST` | `/api/lists/import` | Inhalt so einer Datei als neue Liste anlegen |
+| `POST` | `/api/lists/:id/words` | Wort eintippen (`word`, optional `reading`, `meanings`, `note`) oder Wörter der App aufnehmen (`kind`, `ids`, optional `mediaUnitId`) |
+| `PUT`, `DELETE` | `/api/lists/:id/words/:wordId` | Lesung, Bedeutungen und Notiz in der Liste ändern / Wort herausnehmen |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
 | `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
 | `PUT`, `DELETE` | `/api/media/:id/study?season=` | Serie, Film oder eine Staffel lernen, samt späterer Folgen, bzw. nicht mehr lernen |
