@@ -164,12 +164,16 @@ export const verifications = sqliteTable(
   (table) => [index("verifications_identifier_idx").on(table.identifier)],
 );
 
+/** media.type und media_units.type von Büchern: Das Buch ist das Werk, seine Kapitel sind die Folgen. */
+export const BOOK = "book";
+export const BOOK_UNIT = "chapter";
+
 export const media = sqliteTable(
   "media",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     title: text("title").notNull(),
-    /** z. B. "anime", "series", "movie" */
+    /** z. B. "anime", "series", "movie", "book" */
     type: text("type").notNull(),
     language: text("language").notNull().default("ja"),
     /** Serie bzw. Film in Jellyfin (für Poster) */
@@ -178,10 +182,26 @@ export const media = sqliteTable(
     tmdbType: text("tmdb_type"),
     tmdbId: integer("tmdb_id"),
     tmdbPosterPath: text("tmdb_poster_path"),
+    /** Nur bei Büchern */
+    author: text("author"),
+    /** Buch in BookOrbit, aus dem importiert wurde */
+    bookorbitId: integer("bookorbit_id"),
+    /** Prüfsumme des Titelbilds in media_covers, leer = keins. Steht hier, damit die Bibliothek die Bilder nicht laden muss. */
+    coverVersion: text("cover_version"),
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex("media_title_type_idx").on(table.title, table.type)],
 );
+
+/** Titelbilder von Büchern, aus der Buchdatei. Serien und Filme zeigen Bilder aus Jellyfin oder von TMDB. */
+export const mediaCovers = sqliteTable("media_covers", {
+  mediaId: integer("media_id")
+    .primaryKey()
+    .references(() => media.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  /** Base64, damit es in SQLite und Postgres dasselbe ist */
+  data: text("data").notNull(),
+});
 
 export const mediaUnits = sqliteTable(
   "media_units",
@@ -192,10 +212,10 @@ export const mediaUnits = sqliteTable(
       .references(() => media.id, { onDelete: "cascade" }),
     /** Staffel, bei Filmen leer */
     season: integer("season"),
-    /** Episodennummer, bei Filmen leer */
+    /** Episodennummer, bei Büchern das Kapitel, bei Filmen leer */
     number: integer("number"),
     title: text("title"),
-    /** z. B. "episode", "movie" */
+    /** z. B. "episode", "movie", "chapter" (siehe BOOK_UNIT) */
     type: text("type").notNull(),
     /** Verknüpftes Video in Jellyfin (Item-ID), z. B. für Szenen zu einer Vokabel */
     jellyfinItemId: text("jellyfin_item_id"),
@@ -219,6 +239,7 @@ export const mediaUnits = sqliteTable(
   ],
 );
 
+/** Untertitelzeilen, bei Büchern die Sätze. Ein Buch hat keine Zeiten, dort steht in beiden Zeitspalten die Nummer des Satzes. */
 export const subtitles = sqliteTable(
   "subtitles",
   {

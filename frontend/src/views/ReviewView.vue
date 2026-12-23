@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, formatTime, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
+import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
@@ -43,6 +43,8 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 /** Name der Folge, Staffel oder Serie, auf die sich das Lernen beschränkt */
 const scopeTitle = ref<string | null>(null);
+/** Es geht um ein Buch oder eines seiner Kapitel */
+const scopeIsBook = ref(false);
 const reviewedThisSession = ref(0);
 
 const buttons: { rating: Rating; label: string; key: string }[] = [
@@ -192,6 +194,11 @@ watch([card, inline], async () => {
   const upcoming = await api.upcomingReview(current.progressId, scope.value, ahead.value).catch(() => null);
   if (card.value === current) nextScene.value = sceneOf(upcoming?.example ?? undefined);
 });
+/** Satz aus einem Buch, er steht dort, wo sonst das Video ist */
+const passage = computed(() => {
+  const example = card.value?.examples[0];
+  return example && isChapter(example.unitType) ? example : null;
+});
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 
 /** Es gibt noch eine andere Stelle mit Video als die gezeigte */
@@ -266,24 +273,27 @@ function onKey(event: KeyboardEvent) {
 }
 
 async function loadScopeTitle() {
-  scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your series` : null;
+  scopeIsBook.value = false;
+  scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your media` : null;
   if (props.list) {
     const { list } = props;
     const found = (await api.lists().catch(() => [])).find((entry) => entry.id === list);
     if (found) scopeTitle.value = found.name;
   } else if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
+    scopeIsBook.value = unit !== null && isChapter(unit.type);
     if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
   } else if (props.series) {
     const media = await api.getMedia(props.series).catch(() => null);
+    scopeIsBook.value = media !== null && isBook(media);
     if (media) scopeTitle.value = props.season === undefined ? media.title : `${media.title} · ${seasonLabel(props.season)}`;
   }
 }
 
 const back = computed(() => {
   if (props.list) return { label: "List", to: { name: "list", params: { id: props.list } } };
-  if (props.episode) return { label: "Episode", to: { name: "episode", params: { id: props.episode } } };
-  if (props.series) return { label: "Series", to: { name: "series", params: { id: props.series } } };
+  if (props.episode) return { label: scopeIsBook.value ? "Chapter" : "Episode", to: { name: "episode", params: { id: props.episode } } };
+  if (props.series) return { label: scopeIsBook.value ? "Book" : "Series", to: { name: "series", params: { id: props.series } } };
   return { label: "Library", to: "/" };
 });
 
@@ -339,12 +349,12 @@ watch(
       <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
       <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
       <p v-else-if="jlpt && !extraChoices.length" class="muted">
-        No more {{ jlptName }} words in your series. Import more episodes to find new ones.
+        No more {{ jlptName }} words in your media. Import more episodes or books to find new ones.
       </p>
       <p v-else-if="list && !extraChoices.length" class="muted">No more words to learn in this list.</p>
-      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy watching!</p>
+      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy {{ scopeIsBook ? "reading" : "watching" }}!</p>
       <p v-else-if="!extraChoices.length" class="muted">
-        Press “+ Study” on a series, season, episode or movie to learn its words, or mark single words with “Learn” in an episode.
+        Press “+ Study” on a series, movie or book to learn its words, or mark single words with “Learn” in an episode or chapter.
       </p>
       <div v-if="counts?.learningSoon" class="review-extra">
         <button type="button" :disabled="busy" @click="reviewSoon">
@@ -369,6 +379,11 @@ watch(
 
       <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
 
+      <figure v-if="passage" class="book-passage">
+        <blockquote><SentenceText :example="passage" /></blockquote>
+        <figcaption v-if="revealed && translation" class="flash-translation" lang="en">{{ translation.sentence }}</figcaption>
+      </figure>
+
       <div v-if="concealed" class="flash-front">
         <p class="flash-listen">Which word do you hear?</p>
         <p v-if="gapShown && card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" gap /></p>
@@ -383,14 +398,14 @@ watch(
           :text="card.text"
           :reading="(revealed || showFurigana) && card.kind === 'lemma' ? card.reading : null"
         />
-        <p v-if="card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
-        <p v-if="revealed && translation" class="flash-translation" lang="en">{{ translation.sentence }}</p>
+        <p v-if="card.examples[0] && !passage" class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
+        <p v-if="revealed && translation && !passage" class="flash-translation" lang="en">{{ translation.sentence }}</p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
           class="muted source"
         >
-          {{ card.examples[0].source }} · {{ formatTime(card.examples[0].startTime) }}
+          {{ card.examples[0].source }} · {{ positionLabel(card.examples[0].unitType, card.examples[0].startTime) }}
         </RouterLink>
         <button v-if="canPlay && !inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
           ▶ Watch scene <kbd>S</kbd>
@@ -427,7 +442,7 @@ watch(
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
             <SentenceText :example="example" />
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
-              {{ example.source }} · {{ formatTime(example.startTime) }}
+              {{ example.source }} · {{ positionLabel(example.unitType, example.startTime) }}
             </RouterLink>
             <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
           </li>

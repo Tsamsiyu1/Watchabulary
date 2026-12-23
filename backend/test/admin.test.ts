@@ -247,6 +247,8 @@ describe("Server-Einstellungen", () => {
       openSubtitlesUsername: null,
       openSubtitlesPasswordSet: false,
       deeplConfigured: false,
+      bookorbitUrl: null,
+      bookorbitConfigured: false,
       oidcConfigured: false,
       oidcIssuer: null,
       oidcClientId: null,
@@ -264,12 +266,12 @@ describe("Server-Einstellungen", () => {
       registration: false,
       jellyfin: { url: "https://jellyfin.test" },
     });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true, dictionary: "missing", translation: false });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: true, jellyfin: true, dictionary: "missing", translation: false, bookorbit: false });
     // Bleibt gespeichert
     expect((await createServerSettings(db)).values).toMatchObject({ allowRegistration: false, tmdbApiKey: "good-key" });
 
     await put({ jellyfinUrl: "", tmdbApiKey: null });
-    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing", translation: false });
+    expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing", translation: false, bookorbit: false });
   });
 
   it("meldet ein Jellyfin-Konto für alle an, nur für den eingestellten Server", async () => {

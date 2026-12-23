@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, type JlptLevelStats, type LearningStats, type Media, type OverallProgress } from "../api/client";
+import { api, countLabel, isBook, type JlptLevelStats, type LearningStats, type Media, type OverallProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
 import JlptOverview from "../components/JlptOverview.vue";
 import MediaPoster from "../components/MediaPoster.vue";
@@ -19,8 +19,9 @@ let left = false;
 const jlpt = ref<JlptLevelStats[]>([]);
 const streak = ref<LearningStats["streak"] | null>(null);
 
-const series = computed(() => media.value.filter((m) => m.units.some((u) => u.number !== null)));
-const movies = computed(() => media.value.filter((m) => m.units.every((u) => u.number === null)));
+const series = computed(() => media.value.filter((m) => !isBook(m) && m.units.some((u) => u.number !== null)));
+const movies = computed(() => media.value.filter((m) => !isBook(m) && m.units.every((u) => u.number === null)));
+const books = computed(() => media.value.filter(isBook));
 const studyState = { all: "on", some: "some" } as const;
 const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
 
@@ -73,9 +74,9 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
       <div v-else-if="media.length === 0" class="card empty">
         <p>Nothing imported yet.</p>
         <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'import' } }" class="button primary">
-          Import series or movies
+          Import series, movies or books
         </RouterLink>
-        <p v-else class="muted">An admin can import series and movies.</p>
+        <p v-else class="muted">An admin can import series, movies and books.</p>
       </div>
 
       <template v-else>
@@ -92,7 +93,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
             <div><dt><span class="swatch" aria-hidden="true" />New</dt><dd>{{ overall.new }}</dd></div>
           </dl>
           <p class="muted hint">
-            A learned word counts in every episode and movie it appears in.
+            A learned word counts in every episode, movie and book it appears in.
           </p>
         </div>
 
@@ -133,6 +134,28 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
               :target="{ mediaId: entry.id }"
               :name="entry.title"
               :state="entry.studying ? studyState[entry.studying] : 'off'"
+              @changed="load"
+            />
+          </div>
+        </div>
+
+        <h2 v-if="books.length" class="section-title">Books</h2>
+        <div v-if="books.length" class="poster-grid">
+          <div v-for="entry in books" :key="entry.id" class="poster-item">
+            <RouterLink :to="{ name: 'series', params: { id: entry.id } }" class="poster-link">
+              <MediaPoster
+                :src="entry.artwork.posterUrl"
+                :title="entry.title"
+                :subtitle="[entry.author, countLabel(entry.units.length, 'chapter')].filter(Boolean).join(' · ')"
+                :progress="entry.progress"
+              />
+            </RouterLink>
+            <StudyButton
+              overlay
+              :target="{ mediaId: entry.id }"
+              :name="entry.title"
+              :state="entry.studying ? studyState[entry.studying] : 'off'"
+              book
               @changed="load"
             />
           </div>

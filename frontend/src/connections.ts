@@ -1,4 +1,4 @@
-/** Verbindungen zu anderen Diensten, nach Zweck auf Tabs verteilt. */
+/** Verbindungen zu anderen Diensten, nach Zweck auf Unterpunkte der Navigation verteilt. */
 export const connectionTabs = [
   { id: "media", label: "Media" },
   { id: "subtitles", label: "Subtitles" },

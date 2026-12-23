@@ -54,6 +54,9 @@ const app = await buildApp({
   get deepl() {
     return settings.deepl;
   },
+  get bookorbit() {
+    return settings.bookorbit;
+  },
   auth: createAuth({
     db,
     secret: config.authSecret,

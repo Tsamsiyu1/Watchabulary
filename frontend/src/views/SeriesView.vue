@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, seasonLabel, unitLabel, type MediaDetails, type MediaUnit, type VocabularyProgress } from "../api/client";
+import { api, countLabel, isBook, seasonLabel, unitLabel, type MediaDetails, type MediaUnit, type VocabularyProgress } from "../api/client";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import StudyBar from "../components/StudyBar.vue";
@@ -59,6 +59,8 @@ const seasons = computed<Season[]>(() => {
 const currentSeason = computed(
   () => seasons.value.find((s) => s.key === activeSeason.value) ?? seasons.value[0] ?? null,
 );
+/** Ein Buch hat statt Staffeln und Folgen nur Kapitel */
+const book = computed(() => media.value !== null && isBook(media.value));
 const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
 const mediaState = computed(() => ({ all: "on", some: "some", none: "off" })[media.value?.studying ?? "none"] as "on" | "some" | "off");
 const heroStyle = computed(() =>
@@ -111,7 +113,10 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       <div>
         <RouterLink to="/" class="back">← Library</RouterLink>
         <h1>{{ media.title }}</h1>
-        <p class="muted">
+        <p v-if="book" class="muted">
+          <span v-if="media.author" lang="ja">{{ media.author }} · </span>{{ countLabel(media.units.length, "chapter") }}
+        </p>
+        <p v-else class="muted">
           {{ seasons.length }} {{ seasons.length === 1 ? "season" : "seasons" }} · {{ media.units.length }}
           {{ media.units.length === 1 ? "episode" : "episodes" }}
         </p>
@@ -122,7 +127,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           </span>
         </div>
         <ProgressBar :progress="media.progress" />
-        <div v-if="tmdbAvailable && currentUser?.isAdmin" class="series-actions">
+        <div v-if="tmdbAvailable && currentUser?.isAdmin && !book" class="series-actions">
           <button type="button" :disabled="artworkBusy" @click="loadArtwork">
             {{ artworkBusy ? "Loading …" : "Load images from TMDB" }}
           </button>
@@ -133,16 +138,39 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     </header>
 
     <StudyBar
-      :label="seasons.length > 1 ? 'Whole series' : 'Vocabulary trainer'"
+      :label="book ? 'Whole book' : seasons.length > 1 ? 'Whole series' : 'Vocabulary trainer'"
       :name="media.title"
-      kind="series"
+      :kind="book ? 'book' : 'series'"
       :media-id="media.id"
       :progress="media.progress"
       :state="mediaState"
       @changed="load"
     />
 
-    <section v-if="seasons.length > 1">
+    <section v-if="book">
+      <h2 class="section-title">Chapters</h2>
+      <ol class="card chapter-list">
+        <li v-for="unit in currentSeason?.units" :key="unit.id">
+          <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">
+            <strong lang="ja">{{ unitLabel(unit) }}</strong>
+            <span class="muted">
+              {{ countLabel(unit.subtitleCount, "sentence") }}<template v-if="unit.progress"> · {{ unit.progress.learned }} / {{ unit.progress.total - unit.progress.ignored }} {{ vocabWord }} learned</template>
+            </span>
+            <ProgressBar v-if="unit.progress" :progress="unit.progress" compact />
+          </RouterLink>
+          <StudyButton
+            book
+            :target="{ mediaUnitId: unit.id }"
+            :name="`${media.title}, ${unitLabel(unit)}`"
+            :state="unit.studying ? 'on' : 'off'"
+            :included-by="unit.studying === 'episode' ? null : unit.studying"
+            @changed="load"
+          />
+        </li>
+      </ol>
+    </section>
+
+    <section v-if="!book && seasons.length > 1">
       <h2 class="section-title">Seasons</h2>
       <div class="poster-grid season-grid">
         <div v-for="season in seasons" :key="String(season.key)" class="poster-item">
@@ -169,7 +197,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       </div>
     </section>
 
-    <section v-if="currentSeason">
+    <section v-if="!book && currentSeason">
       <h2 class="section-title">{{ currentSeason.label }}</h2>
       <StudyBar
         v-if="seasons.length > 1 && currentSeason.progress"

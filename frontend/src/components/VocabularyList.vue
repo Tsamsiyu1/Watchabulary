@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="Item extends VocabularyItem | JlptVocabularyItem">
 import { computed, ref, watch, type Ref } from "vue";
 
-import { api, formatTime, type JlptVocabularyItem, type ListVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
+import { api, positionLabel, type JlptVocabularyItem, type ListVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import { learningMode } from "../settings";
@@ -147,7 +147,7 @@ const showScene = (lemmaId: number) =>
             ▶ Scene
           </button>
           <span title="Occurrences">{{ item.occurrenceCount }}×</span>
-          <span v-if="'firstStartTime' in item" title="First occurrence">{{ formatTime(item.firstStartTime) }}</span>
+          <span v-if="unit && 'firstStartTime' in item" title="First occurrence">{{ positionLabel(unit.type, item.firstStartTime) }}</span>
           <span v-if="!item.meanings.length && ['new', 'learning'].includes(item.status)" class="badge">not learnable</span>
           <span v-else :class="['badge', `badge-${item.stage}`]">{{ stageLabels[item.stage] }}</span>
         </div>

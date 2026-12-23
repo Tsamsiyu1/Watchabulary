@@ -3,9 +3,9 @@ import { computed, reactive, ref, watch } from "vue";
 
 import { api, type ServerSettings } from "../api/client";
 import { authConfig } from "../auth";
-import { connectionTabs, type ConnectionTab } from "../connections";
+import type { ConnectionTab } from "../connections";
 
-/** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Tabs verteilt. */
+/** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Unterpunkte der Navigation verteilt. */
 type Patch = Parameters<typeof api.saveServerSettings>[0];
 const props = defineProps<{
   tab: ConnectionTab;
@@ -23,6 +23,7 @@ const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
 const deeplApiKey = ref("");
 const deeplUsage = ref<{ used: number; limit: number } | null>(null);
+const bookorbit = reactive({ url: props.settings.bookorbitUrl ?? "", apiKey: "" });
 const openSubtitles = reactive({ apiKey: "", username: props.settings.openSubtitlesUsername ?? "", password: "" });
 const oidcFields = ({ settings } = props) => ({
   issuer: settings.oidcIssuer ?? "",
@@ -47,6 +48,7 @@ async function store(patch: Patch, success: string) {
   if ("tmdbLanguage" in patch) tmdbLanguage.value = settings.tmdbLanguage;
   if ("jimakuApiKey" in patch) jimakuApiKey.value = "";
   if ("deeplApiKey" in patch) deeplApiKey.value = "";
+  if (Object.keys(patch).some((key) => key.startsWith("bookorbit"))) Object.assign(bookorbit, { url: settings.bookorbitUrl ?? "", apiKey: "" });
   if (Object.keys(patch).some((key) => key.startsWith("oidc"))) Object.assign(oidc, oidcFields());
   if (Object.keys(patch).some((key) => key.startsWith("openSubtitles"))) {
     Object.assign(openSubtitles, { apiKey: "", username: settings.openSubtitlesUsername ?? "", password: "" });
@@ -95,6 +97,17 @@ function saveOpenSubtitles() {
 const removeOpenSubtitles = () =>
   store({ openSubtitlesApiKey: null, openSubtitlesUsername: null, openSubtitlesPassword: null }, "OpenSubtitles removed.");
 
+const bookorbitLocked = computed(() => props.settings.locked.some((key) => key.startsWith("bookorbit")));
+
+const saveBookorbit = () =>
+  store(
+    {
+      ...(isLocked("bookorbitUrl") ? {} : { bookorbitUrl: bookorbit.url }),
+      ...(bookorbit.apiKey.trim() ? { bookorbitApiKey: bookorbit.apiKey } : {}),
+    },
+    "BookOrbit settings saved.",
+  );
+
 const oidcLocked = computed(() => props.settings.locked.some((key) => key.startsWith("oidc")));
 
 function saveOidc() {
@@ -118,12 +131,6 @@ const removeOidc = () =>
 </script>
 
 <template>
-  <nav class="tabs" aria-label="Connections">
-    <RouterLink v-for="entry in connectionTabs" :key="entry.id" :to="{ name: 'connections', params: { tab: entry.id } }" :class="{ active: tab === entry.id }">
-      {{ entry.label }}
-    </RouterLink>
-  </nav>
-
   <template v-if="tab === 'media'">
     <section class="card">
       <h2>Jellyfin</h2>
@@ -224,6 +231,47 @@ const removeOidc = () =>
             @click="store({ tmdbApiKey: null }, 'TMDB key removed.')"
           >
             Remove key
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>BookOrbit</h2>
+      <p class="muted">
+        Import books directly from your <a href="https://github.com/bookorbit/bookorbit" target="_blank" rel="noopener noreferrer">BookOrbit</a> library.
+        {{ settings.bookorbitConfigured ? "BookOrbit is connected." : "Not connected." }}
+      </p>
+      <p class="muted">
+        Create a key in BookOrbit in your account settings under “API keys”: access “Read only”, and under “Extra
+        permissions” tick “Download books”. When the key expires, enter a new one here.
+      </p>
+      <form class="stack" @submit.prevent="saveBookorbit">
+        <label>
+          Server URL
+          <input v-model="bookorbit.url" type="url" placeholder="https://books.example.org" required :disabled="isLocked('bookorbitUrl')" />
+        </label>
+        <label>
+          API key
+          <input
+            v-model="bookorbit.apiKey"
+            type="password"
+            autocomplete="off"
+            :required="!settings.bookorbitConfigured && !isLocked('bookorbitApiKey')"
+            :placeholder="settings.bookorbitConfigured ? 'Leave empty to keep the current key' : 'bok_…'"
+            :disabled="isLocked('bookorbitApiKey')"
+          />
+        </label>
+        <p v-if="bookorbitLocked" class="muted hint">Disabled fields are set by environment variables (BOOKORBIT_…).</p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy || (isLocked('bookorbitUrl') && isLocked('bookorbitApiKey'))">Save</button>
+          <button
+            v-if="settings.bookorbitConfigured && !bookorbitLocked"
+            type="button"
+            :disabled="busy"
+            @click="store({ bookorbitUrl: null, bookorbitApiKey: null }, 'BookOrbit removed.')"
+          >
+            Remove
           </button>
         </div>
       </form>

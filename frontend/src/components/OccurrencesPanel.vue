@@ -3,7 +3,8 @@ import { computed, ref, watch } from "vue";
 
 import {
   api,
-  formatTime,
+  isChapter,
+  positionLabel,
   unitLabel,
   type ContextLine,
   type JlptVocabularyItem,
@@ -42,6 +43,7 @@ watch(
       if (item !== props.item) return;
       occurrences.value = found.map((place) => ({
         ...place,
+        unitType: unit.type,
         source: `${unit.mediaTitle} · ${unitLabel(unit)}`,
         jellyfinItemId: unit.jellyfinItemId,
         jellyfinMediaSourceId: unit.jellyfinMediaSourceId,
@@ -108,7 +110,7 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
     <p v-if="!item.meanings.length" class="muted">No meaning in the dictionary, so this word cannot be learned.</p>
 
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
-      Forms in {{ unit ? "this episode" : "your media" }}: {{ item.forms.join("、") }}
+      Forms in {{ unit ? (isChapter(unit.type) ? "this chapter" : "this episode") : "your media" }}: {{ item.forms.join("、") }}
     </p>
 
     <div class="actions">
@@ -142,7 +144,7 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
       <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
         <div class="occurrence-buttons">
           <button type="button" class="time" title="Show context" @click="toggleContext(o.subtitleId)">
-            {{ formatTime(o.startTime) }}
+            {{ positionLabel(o.unitType, o.startTime) }}
           </button>
           <button v-if="canPlay && o.jellyfinItemId && (!unit || unit.studying)" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
         </div>

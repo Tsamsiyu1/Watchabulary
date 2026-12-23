@@ -63,6 +63,6 @@ const rows = computed(() =>
       <li><span class="swatch seen" aria-hidden="true" />In your media, not picked yet</li>
       <li><span class="swatch" aria-hidden="true" />Not in your media</li>
     </ul>
-    <p class="muted hint">Click N5 to N1 for the word list. “Learn” takes words from all series and movies.</p>
+    <p class="muted hint">Click N5 to N1 for the word list. “Learn” takes words from all series, movies and books.</p>
   </div>
 </template>

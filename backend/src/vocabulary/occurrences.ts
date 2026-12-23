@@ -1,11 +1,11 @@
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { occurrences, subtitles, wordForms, type LearningMode } from "../db/schema.js";
+import { BOOK_UNIT, mediaUnits, occurrences, subtitles, wordForms, type LearningMode } from "../db/schema.js";
 
 export interface Occurrence {
   subtitleId: number;
-  /** Millisekunden */
+  /** Millisekunden, bei Büchern die Nummer des Satzes */
   startTime: number;
   endTime: number;
   text: string;
@@ -48,10 +48,19 @@ export async function getOccurrences(
     .all();
 }
 
-/** Untertitel rund um einen Untertitel (für den Satzkontext), in Millisekunden-Fenster. */
+/** So viele Sätze davor und danach zeigt der Kontext bei Büchern */
+const SENTENCES_AROUND = 2;
+
+/** Untertitel rund um einen Untertitel (für den Satzkontext), in Millisekunden-Fenster. Bei Büchern die Sätze daneben. */
 export async function getSubtitleContext(db: Db, subtitleId: number, beforeMs = 5000, afterMs = 5000) {
-  const target = await db.select().from(subtitles).where(eq(subtitles.id, subtitleId)).get();
+  const target = await db
+    .select({ mediaUnitId: subtitles.mediaUnitId, startTime: subtitles.startTime, endTime: subtitles.endTime, type: mediaUnits.type })
+    .from(subtitles)
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .where(eq(subtitles.id, subtitleId))
+    .get();
   if (!target) return null;
+  const [before, after] = target.type === BOOK_UNIT ? [SENTENCES_AROUND, SENTENCES_AROUND] : [beforeMs, afterMs];
 
   return await db
     .select({ id: subtitles.id, startTime: subtitles.startTime, endTime: subtitles.endTime, text: subtitles.text })
@@ -59,8 +68,8 @@ export async function getSubtitleContext(db: Db, subtitleId: number, beforeMs = 
     .where(
       and(
         eq(subtitles.mediaUnitId, target.mediaUnitId),
-        lte(subtitles.startTime, target.endTime + afterMs),
-        gte(subtitles.endTime, target.startTime - beforeMs),
+        lte(subtitles.startTime, target.endTime + after),
+        gte(subtitles.endTime, target.startTime - before),
       ),
     )
     .orderBy(asc(subtitles.startTime))

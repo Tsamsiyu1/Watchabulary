@@ -5,12 +5,12 @@ import { api, type ReviewCounts, type VocabularyProgress } from "../api/client";
 import { learningMode } from "../settings";
 import StudyButton from "./StudyButton.vue";
 
-/** Eine ganze Serie oder eine Staffel lernen und nur deren Karten abfragen. */
+/** Eine ganze Serie, ein Buch oder eine Staffel lernen und nur deren Karten abfragen. */
 const props = defineProps<{
   label: string;
   /** Name für Screenreader, z. B. "Detektiv Conan, Season 2" */
   name: string;
-  kind: "series" | "season";
+  kind: "series" | "season" | "book";
   mediaId: number;
   /** Staffel, null = Folgen ohne Staffel, weglassen = ganze Serie */
   season?: number | null;
@@ -43,7 +43,7 @@ watch(() => [props.mediaId, props.season, learningMode.value, props.progress], l
       <span v-if="counts" class="muted">{{ counts.new }} new · {{ counts.learning + counts.review }} due</span>
     </div>
     <div class="deck-actions">
-      <StudyButton :target="scope" :name="name" :state="state" :included-by="includedBy" @changed="$emit('changed')" />
+      <StudyButton :target="scope" :name="name" :state="state" :included-by="includedBy" :book="kind === 'book'" @changed="$emit('changed')" />
       <RouterLink :to="{ name: 'review', query }" class="button primary" :class="{ disabled: !due }">Review this {{ kind }}</RouterLink>
     </div>
   </div>

@@ -101,6 +101,8 @@ export const config = {
     openSubtitlesUsername: process.env.OPENSUBTITLES_USERNAME?.trim() || undefined,
     openSubtitlesPassword: process.env.OPENSUBTITLES_PASSWORD || undefined,
     deeplApiKey: process.env.DEEPL_API_KEY?.trim() || undefined,
+    bookorbitUrl: process.env.BOOKORBIT_URL?.trim() || undefined,
+    bookorbitApiKey: process.env.BOOKORBIT_API_KEY?.trim() || undefined,
     allowRegistration: flag(process.env.ALLOW_REGISTRATION),
     oidcIssuer: process.env.OIDC_ISSUER?.trim() || undefined,
     oidcClientId: process.env.OIDC_CLIENT_ID?.trim() || undefined,
