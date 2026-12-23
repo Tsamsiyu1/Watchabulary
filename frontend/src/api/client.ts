@@ -1,4 +1,5 @@
 import type { LearningLanguage, NativeLanguage } from "../languages";
+import { serverText, t, type MessageKey } from "../i18n";
 
 export type LearningMode = "form" | "lemma";
 export type ProgressStatus = "new" | "learning" | "known" | "ignored";
@@ -829,7 +830,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   if (response.status === 401 && !path.startsWith("/api/auth/")) unauthorizedHandler();
-  throw new ApiError(body.error ?? `Error ${response.status}`, response.status, body);
+  throw new ApiError(body.error ? serverText(body.error) : t("Error {status}", { status: response.status }), response.status, body);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1082,20 +1083,33 @@ export const isChapter = (unitType: string) => unitType === "chapter";
 
 /** Stelle in der Folge ("1:23") oder im Kapitel ("Sentence 12") */
 export const positionLabel = (unitType: string, position: number) =>
-  isChapter(unitType) ? `Sentence ${position}` : formatTime(position);
+  isChapter(unitType) ? t("Sentence {position}", { position }) : formatTime(position);
 
 /** "1 chapter", "12 episodes" */
-export const countLabel = (count: number, noun: string) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+const counted = {
+  episode: "{n} episode|{n} episodes",
+  season: "{n} season|{n} seasons",
+  chapter: "{n} chapter|{n} chapters",
+  sentence: "{n} sentence|{n} sentences",
+  "subtitle line": "{n} subtitle line|{n} subtitle lines",
+  title: "{n} title|{n} titles",
+  word: "{n} word|{n} words",
+  form: "{n} form|{n} forms",
+  place: "{n} place|{n} places",
+  day: "{n} day|{n} days",
+} as const satisfies Record<string, MessageKey>;
+
+export const countLabel = (count: number, noun: keyof typeof counted) => t(counted[noun], { n: count });
 
 export const seasonLabel = (season: number | null) =>
-  season === null ? "No season" : season === 0 ? "Specials" : `Season ${season}`;
+  season === null ? t("No season") : season === 0 ? t("Specials") : t("Season {season}", { season });
 
 export function unitLabel(unit: Pick<MediaUnit, "season" | "number" | "title" | "type">): string {
   // Überschriften nennen das Kapitel meist selbst ("第一章 …")
-  if (isChapter(unit.type)) return unit.title ?? `Chapter ${unit.number}`;
+  if (isChapter(unit.type)) return unit.title ?? t("Chapter {number}", { number: unit.number ?? "" });
   const parts: string[] = [];
-  if (unit.season !== null) parts.push(`Season ${unit.season}`);
-  if (unit.number !== null) parts.push(`Episode ${unit.number}`);
-  if (parts.length === 0) parts.push(unit.type === "movie" ? "Movie" : "Single");
+  if (unit.season !== null) parts.push(t("Season {season}", { season: unit.season }));
+  if (unit.number !== null) parts.push(t("Episode {number}", { number: unit.number }));
+  if (parts.length === 0) parts.push(unit.type === "movie" ? t("Movie") : t("Single"));
   return unit.title ? `${parts.join(", ")}: ${unit.title}` : parts.join(", ");
 }

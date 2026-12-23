@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { onUnauthorized } from "./api/client";
 import { authConfig, currentUser, loadSession } from "./auth";
+import { browserLanguage, setUiLanguage } from "./i18n";
 import { languagesChosen, settingsOf } from "./settings";
 import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
@@ -76,6 +77,8 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const user = await loadSession();
+  // Ohne Konto gibt es noch keine Einstellung
+  if (!user) await setUiLanguage(browserLanguage());
   // Erster Start: zuerst das Admin-Konto anlegen
   if (!user && authConfig.value.setupRequired) return to.name === "setup" ? undefined : { name: "setup" };
   if (to.name === "setup") return { name: "home" };

@@ -20,6 +20,8 @@ import { canPlay } from "../videos";
 import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
 import KanjiLinks from "./KanjiLinks.vue";
+import TextWith from "./TextWith.vue";
+import { grammarText, sourceText, t, type MessageKey } from "../i18n";
 
 /** Stellen des Wortes in einer Folge oder, ohne `unit`, in allen Medien */
 const props = defineProps<{ unit: (MediaUnit & { mediaTitle: string }) | null; item: VocabularyItem | JlptVocabularyItem }>();
@@ -78,7 +80,7 @@ function play(o: Place) {
   if (scene) playScene(scene);
 }
 
-const actions: { status: ProgressStatus; label: string; title?: string }[] = [
+const actions: { status: ProgressStatus; label: MessageKey; title?: MessageKey }[] = [
   { status: "known", label: "Learned", title: "I know this word, don't review it" },
   { status: "learning", label: "Learn" },
   { status: "ignored", label: "Ignore" },
@@ -92,16 +94,16 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
 
 <template>
   <aside class="card panel">
-    <button type="button" class="close" aria-label="Close" @click="$emit('close')">×</button>
+    <button type="button" class="close" :aria-label="t('Close')" @click="$emit('close')">×</button>
 
     <h2 :lang="learningLanguage" class="panel-word">
       <FuriganaText :text="item.baseForm" :reading="item.reading" />
       <JlptBadge :level="item.jlpt" />
     </h2>
     <p v-if="item.kind === 'form' && item.text !== item.baseForm" class="panel-form" :lang="learningLanguage">
-      Form: <strong>{{ item.text }}</strong>
+      <TextWith text="Form: {bold}"><template #bold><strong>{{ item.text }}</strong></template></TextWith>
     </p>
-    <p v-if="item.grammar" class="grammar">{{ item.grammar }}</p>
+    <p v-if="item.grammar" class="grammar">{{ grammarText(item.grammar) }}</p>
 
     <ul v-if="item.meanings.length" class="meanings">
       <li v-for="meaning in item.meanings" :key="meaning">{{ meaning }}</li>
@@ -109,10 +111,10 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
     <p v-if="item.baseMeanings.length" class="muted">
       <span :lang="learningLanguage">{{ item.baseForm }}</span>: {{ item.baseMeanings.slice(0, 5).join(", ") }}
     </p>
-    <p v-if="!item.meanings.length" class="muted">No meaning in the dictionary, so this word cannot be learned.</p>
+    <p v-if="!item.meanings.length" class="muted">{{ t("No meaning in the dictionary, so this word cannot be learned.") }}</p>
 
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" :lang="learningLanguage">
-      Forms in {{ unit ? (isChapter(unit.type) ? "this chapter" : "this episode") : "your media" }}: {{ item.forms.join("、") }}
+      {{ unit ? (isChapter(unit.type) ? t("Forms in this chapter:") : t("Forms in this episode:")) : t("Forms in your media:") }} {{ item.forms.join("、") }}
     </p>
 
     <KanjiLinks :text="item.baseForm" />
@@ -123,14 +125,14 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
         :key="action.status"
         type="button"
         :class="{ active: activeStatus === action.status }"
-        :title="action.title"
+        :title="action.title && t(action.title)"
         :disabled="action.status === 'learning' && !item.meanings.length"
         @click="$emit('status', action.status)"
       >
-        {{ action.label }}
+        {{ t(action.label) }}
       </button>
     </div>
-    <p v-if="learnedInTrainer" class="muted">Learned in the trainer, so it still comes up every few months. Click “Learned” to stop reviewing it.</p>
+    <p v-if="learnedInTrainer" class="muted">{{ t("Learned in the trainer, so it still comes up every few months. Click “Learned” to stop reviewing it.") }}</p>
 
     <slot />
 
@@ -139,21 +141,21 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
       class="muted edit-word"
       :to="{ name: 'settings', params: { section: 'words' }, query: { search: item.baseForm } }"
     >
-      Edit or remove this word
+      {{ t("Edit or remove this word") }}
     </RouterLink>
 
-    <h3>Occurrences ({{ total }})</h3>
-    <p v-if="total > occurrences.length" class="muted occurrence-source">The first {{ occurrences.length }} are shown.</p>
+    <h3>{{ t("Occurrences ({total})", { total }) }}</h3>
+    <p v-if="total > occurrences.length" class="muted occurrence-source">{{ t("The first {n} are shown.", { n: occurrences.length }) }}</p>
     <ul class="occurrences">
       <li v-for="o in occurrences" :key="`${o.subtitleId}-${o.positionStart}`">
         <div class="occurrence-buttons">
-          <button type="button" class="time" title="Show context" @click="toggleContext(o.subtitleId)">
+          <button type="button" class="time" :title="t('Show context')" @click="toggleContext(o.subtitleId)">
             {{ positionLabel(o.unitType, o.startTime) }}
           </button>
-          <button v-if="canPlay && o.jellyfinItemId && (!unit || unit.studying)" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
+          <button v-if="canPlay && o.jellyfinItemId && (!unit || unit.studying)" type="button" class="play" :title="t('Watch scene')" @click="play(o)">▶</button>
         </div>
         <div :lang="learningLanguage">
-          <p v-if="!unit" class="muted occurrence-source">{{ o.source }}</p>
+          <p v-if="!unit" class="muted occurrence-source">{{ sourceText(o.source) }}</p>
           <template v-if="context[o.subtitleId]">
             <p
               v-for="line in context[o.subtitleId]"

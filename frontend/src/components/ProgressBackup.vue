@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { api, type RestoreMode, type RestoreResult } from "../api/client";
 import { saveFile, today } from "../save-file";
 import { loadSettings } from "../settings";
+import { t } from "../i18n";
 
 const busy = ref<"backup" | "restore" | null>(null);
 const message = ref<string | null>(null);
@@ -33,15 +34,18 @@ const downloadBackup = () =>
     return null;
   });
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
-
 function describe(result: RestoreResult): string {
-  const parts = [`${count(result.restored, "word", "words")} and ${count(result.reviews, "review", "reviews")} restored.`];
-  if (result.lists) parts.push(`${count(result.lists, "vocabulary list", "vocabulary lists")} restored.`);
-  if (result.kept) parts.push(`${count(result.kept, "word was", "words were")} studied more recently and stayed as they are.`);
-  if (result.skipped) parts.push(`${count(result.skipped, "word is", "words are")} unknown on this server. Restore again once the episodes are imported.`);
+  const parts = [
+    t("{n} word restored.|{n} words restored.", { n: result.restored }),
+    t("{n} review restored.|{n} reviews restored.", { n: result.reviews }),
+  ];
+  if (result.lists) parts.push(t("{n} vocabulary list restored.|{n} vocabulary lists restored.", { n: result.lists }));
+  if (result.kept) parts.push(t("{n} word was studied more recently and stayed as it is.|{n} words were studied more recently and stayed as they are.", { n: result.kept }));
+  if (result.skipped) {
+    parts.push(t("{n} word is unknown on this server. Restore again once the episodes are imported.|{n} words are unknown on this server. Restore again once the episodes are imported.", { n: result.skipped }));
+  }
   if (result.missingMedia.length) {
-    parts.push(`Not in the library: ${result.missingMedia.join(", ")}. After importing, press “+ Study” there or restore again.`);
+    parts.push(t("Not in the library: {titles}. After importing, press “+ Study” there or restore again.", { titles: result.missingMedia.join(", ") }));
   }
   return parts.join(" ");
 }
@@ -59,32 +63,31 @@ const restore = () =>
 
 <template>
   <section class="card">
-    <h2>Backup</h2>
+    <h2>{{ t("Backup") }}</h2>
     <p class="muted">
-      Your learning progress, review history, vocabulary lists, settings and the series you study in one file. Subtitles and your password are not
-      included.
+      {{ t("Your learning progress, review history, vocabulary lists, settings and the series you study in one file. Subtitles and your password are not included.") }}
     </p>
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
-    <button type="button" :disabled="busy !== null" @click="downloadBackup">{{ busy === "backup" ? "Preparing …" : "Download backup" }}</button>
+    <button type="button" :disabled="busy !== null" @click="downloadBackup">{{ busy === "backup" ? t("Preparing …") : t("Download backup") }}</button>
 
     <form class="stack restore" @submit.prevent="restore">
       <label>
-        Restore from file
+        {{ t("Restore from file") }}
         <input ref="fileInput" type="file" accept=".gz,.json" required @change="file = ($event.target as HTMLInputElement).files?.[0] ?? null" />
       </label>
       <label>
-        Current progress
+        {{ t("Current progress") }}
         <select v-model="mode">
-          <option value="merge">Combine, the more recent state of each word wins</option>
-          <option value="replace">Replace with the backup</option>
+          <option value="merge">{{ t("Combine, the more recent state of each word wins") }}</option>
+          <option value="replace">{{ t("Replace with the backup") }}</option>
         </select>
       </label>
       <label v-if="mode === 'replace'" class="check">
         <input v-model="confirmed" type="checkbox" required />
-        Delete my current progress and vocabulary lists. This cannot be undone.
+        {{ t("Delete my current progress and vocabulary lists. This cannot be undone.") }}
       </label>
-      <button type="submit" :disabled="busy !== null || !file">{{ busy === "restore" ? "Restoring …" : "Restore" }}</button>
+      <button type="submit" :disabled="busy !== null || !file">{{ busy === "restore" ? t("Restoring …") : t("Restore") }}</button>
     </form>
   </section>
 </template>

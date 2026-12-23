@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
+import { t, type MessageKey } from "../i18n";
 
 /** Navigation am unteren Rand, nur auf dem Handy zu sehen (siehe style.css). */
 defineProps<{ due: number }>();
 
-const tabs = [
+const tabs: { to: string; label: MessageKey; routes: string[]; icon: string[] }[] = [
   {
     to: "/",
     label: "Library",
@@ -28,7 +29,7 @@ const current = computed(() => String(route.name));
 </script>
 
 <template>
-  <nav class="bottom-nav" aria-label="Main">
+  <nav class="bottom-nav" :aria-label="t('Main')">
     <RouterLink
       v-for="tab in tabs"
       :key="tab.to"
@@ -39,8 +40,8 @@ const current = computed(() => String(route.name));
       <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path v-for="path in tab.icon" :key="path" :d="path" />
       </svg>
-      {{ tab.label }}
-      <span v-if="tab.to === '/review' && due" class="due-pill" :aria-label="`${due} due`">{{ due > 99 ? "99+" : due }}</span>
+      {{ t(tab.label) }}
+      <span v-if="tab.to === '/review' && due" class="due-pill" :aria-label="t('{due} due', { due })">{{ due > 99 ? "99+" : due }}</span>
     </RouterLink>
   </nav>
 </template>

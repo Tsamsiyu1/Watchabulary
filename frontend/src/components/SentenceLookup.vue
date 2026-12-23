@@ -4,6 +4,7 @@ import { ref, watch } from "vue";
 import { api, type ReviewExample, type SentenceWord } from "../api/client";
 import SentenceText from "./SentenceText.vue";
 import WordInfo from "./WordInfo.vue";
+import { t } from "../i18n";
 
 /** Beispielsatz, in dem man jedes Wort anklicken kann. Was es bedeutet, steht dann direkt darunter. */
 const props = defineProps<{
@@ -42,6 +43,6 @@ function select(word: SentenceWord) {
   <div>
     <SentenceText :example="example" :words="words" :selected="selected" @select="select" />
     <WordInfo v-if="selected" :word="selected" :subtitle-id="example.subtitleId" :can-translate="canTranslate" @close="selected = null" />
-    <p v-if="error" class="muted hint">Could not load the words of this sentence: {{ error }}</p>
+    <p v-if="error" class="muted hint">{{ t("Could not load the words of this sentence: {error}", { error }) }}</p>
   </div>
 </template>

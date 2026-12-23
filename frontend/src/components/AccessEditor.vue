@@ -3,7 +3,8 @@ import { computed, reactive, ref } from "vue";
 
 import { allowedByRules, agesWith, isAllowed, libraryName, libraryTypes } from "../access";
 import { countLabel, type Access, type AdminTitle } from "../api/client";
-import { languageNames } from "../languages";
+import { languageName } from "../languages";
+import { t } from "../i18n";
 
 /** Was ein Nutzer oder ein neues Konto sehen darf */
 const props = defineProps<{ access: Access; titles: AdminTitle[]; busy: boolean }>();
@@ -46,10 +47,10 @@ function choose(title: AdminTitle, event: Event) {
 <template>
   <form class="stack access-editor" @submit.prevent="emit('save', access)">
     <fieldset>
-      <legend>Libraries</legend>
+      <legend>{{ t("Libraries") }}</legend>
       <label class="check">
         <input v-model="form.all" type="checkbox" />
-        All libraries
+        {{ t("All libraries") }}
       </label>
       <div v-if="!form.all" class="access-libraries">
         <label v-for="type in libraries" :key="type" class="check">
@@ -60,41 +61,41 @@ function choose(title: AdminTitle, event: Event) {
     </fieldset>
 
     <fieldset>
-      <legend>Age rating</legend>
+      <legend>{{ t("Age rating") }}</legend>
       <label>
-        Highest age rating
+        {{ t("Highest age rating") }}
         <select v-model="form.maxAge">
-          <option :value="null">No limit</option>
+          <option :value="null">{{ t("No limit") }}</option>
           <option v-for="age in ages" :key="age" :value="age">{{ age }}</option>
         </select>
       </label>
       <label v-if="form.maxAge !== null" class="check">
         <input v-model="form.allowUnrated" type="checkbox" />
-        Also show titles without an age rating
+        {{ t("Also show titles without an age rating") }}
       </label>
     </fieldset>
 
     <fieldset v-if="titles.length">
-      <legend>Single titles</legend>
-      <p class="muted hint">“Always” and “Never” override the library and the age rating.</p>
-      <input v-if="titles.length > 8" v-model="search" type="search" placeholder="Search titles" aria-label="Search titles" @keydown.enter.prevent />
+      <legend>{{ t("Single titles") }}</legend>
+      <p class="muted hint">{{ t("“Always” and “Never” override the library and the age rating.") }}</p>
+      <input v-if="titles.length > 8" v-model="search" type="search" :placeholder="t('Search titles')" :aria-label="t('Search titles')" @keydown.enter.prevent />
       <ul class="access-titles">
         <li v-for="title in found" :key="title.id" :class="{ hidden: !isAllowed(access, title) }">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ mixed ? `${languageNames[title.language]} · ` : "" }}{{ libraryName(title.type) }} · {{ title.ageRating === null ? "not rated" : `age ${title.ageRating}` }}</small>
+            <small class="muted">{{ mixed ? `${languageName(title.language)} · ` : "" }}{{ libraryName(title.type) }} · {{ title.ageRating === null ? t("not rated") : t("age {age}", { age: title.ageRating }) }}</small>
           </span>
-          <select :value="choiceOf(title)" :aria-label="`Access to ${title.title}`" @change="choose(title, $event)">
-            <option value="rules">{{ allowedByRules(access, title) ? "By rules: visible" : "By rules: hidden" }}</option>
-            <option value="always">Always</option>
-            <option value="never">Never</option>
+          <select :value="choiceOf(title)" :aria-label="t('Access to {title}', { title: title.title })" @change="choose(title, $event)">
+            <option value="rules">{{ allowedByRules(access, title) ? t("By rules: visible") : t("By rules: hidden") }}</option>
+            <option value="always">{{ t("Always") }}</option>
+            <option value="never">{{ t("Never") }}</option>
           </select>
         </li>
       </ul>
-      <p v-if="found.length === 0" class="muted">No title found.</p>
+      <p v-if="found.length === 0" class="muted">{{ t("No title found.") }}</p>
     </fieldset>
 
-    <p class="muted access-summary" role="status">Shows {{ visible }} of {{ countLabel(titles.length, "title") }}.</p>
-    <button type="submit" class="primary" :disabled="busy">Save access</button>
+    <p class="muted access-summary" role="status">{{ t("Shows {visible} of {n} title.|Shows {visible} of {n} titles.", { visible, n: titles.length }) }}</p>
+    <button type="submit" class="primary" :disabled="busy">{{ t("Save access") }}</button>
   </form>
 </template>

@@ -5,6 +5,7 @@ import { api, type Comprehension, type MediaUnit, type PreparationWord } from ".
 import { learningLanguage, learningMode } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
+import { t } from "../i18n";
 
 /** Vor dem Schauen oder Lesen: wie viel man schon versteht und welche Wörter am meisten bringen. */
 const props = defineProps<{ unit: MediaUnit; kind: "episode" | "movie" | "chapter" }>();
@@ -52,18 +53,18 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
   <section v-if="data?.total" class="card preparation">
     <div class="preparation-head">
       <div>
-        <h2>You understand {{ data.percent }}% of the words {{ reading ? "in this chapter" : "spoken" }}</h2>
+        <h2>{{ reading ? t("You understand {percent}% of the words in this chapter", { percent: data.percent }) : t("You understand {percent}% of the words spoken", { percent: data.percent }) }}</h2>
         <p v-if="data.words.length" class="muted">
-          {{ data.percentWithWords }}% once you know the {{ data.words.length === 1 ? "word" : `${data.words.length} words` }} below, the most useful for this {{ kind }}.
+          {{ t("{percent}% once you know the word below, the most useful one here.|{percent}% once you know the {n} words below, the most useful ones here.", { percent: data.percentWithWords, n: data.words.length }) }}
         </p>
-        <p v-else class="muted">You know every word in this {{ kind }}. Enjoy {{ reading ? "reading" : "watching" }}!</p>
+        <p v-else class="muted">{{ reading ? t("You know every word here. Enjoy reading!") : t("You know every word here. Enjoy watching!") }}</p>
       </div>
       <RouterLink
         v-if="data.words.length"
         :to="{ name: 'review', query: { episode: unit.id, prepare: 'true' } }"
         class="button primary"
       >
-        Learn these words
+        {{ t("Learn these words") }}
       </RouterLink>
     </div>
     <div class="progress-bar" aria-hidden="true">
@@ -77,14 +78,15 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
           <span class="muted meaning" :title="word.meanings.join('; ')">{{ word.meanings.slice(0, 2).join("; ") }}</span>
         </div>
         <JlptBadge :level="word.jlpt" />
-        <span class="muted count" :title="`Times ${reading ? 'used' : 'spoken'}, all forms together`">{{ word.occurrenceCount }}×</span>
-        <button type="button" class="button small" :disabled="busy" :aria-label="`I know ${word.text}`" title="I already know this word, mark it as learned" @click="markKnown(word)">
-          Know it
+        <span class="muted count" :title="reading ? t('Times used, all forms together') : t('Times spoken, all forms together')">{{ word.occurrenceCount }}×</span>
+        <button type="button" class="button small" :disabled="busy" :aria-label="t('I know {text}', { text: word.text })" :title="t('I already know this word, mark it as learned')" @click="markKnown(word)">
+          {{ t("Know it") }}
         </button>
       </li>
     </ol>
     <p class="muted hint">
-      Every repetition counts. Words you know and words that passed the first steps in the trainer count as understood. {{ learningLanguage === "ja" ? "Particles" : "Articles, pronouns" }}, names and ignored words are left out.
+      {{ t("Every repetition counts. Words you know and words that passed the first steps in the trainer count as understood.") }}
+      {{ learningLanguage === "ja" ? t("Particles, names and ignored words are left out.") : t("Articles, pronouns, names and ignored words are left out.") }}
     </p>
   </section>
 </template>

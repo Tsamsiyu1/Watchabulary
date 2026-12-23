@@ -9,6 +9,8 @@ import { showFurigana } from "../furigana";
 import { learningLanguage, learningMode, refreshDueCounts } from "../settings";
 import { videosAllowed } from "../videos";
 import { useEpisodePlayback, videoQualities, watchQuality } from "../watching";
+import TextWith from "../components/TextWith.vue";
+import { t } from "../i18n";
 
 /** Eine ganze Folge schauen. Die Wörter im Untertitel lassen sich anklicken und zum Lernen aufnehmen. */
 const props = defineProps<{ id: number }>();
@@ -272,10 +274,10 @@ onBeforeUnmount(() => {
     <RouterLink :to="{ name: 'episode', params: { id } }" class="muted back">← {{ unit.mediaTitle }} · {{ unitLabel(unit) }}</RouterLink>
 
     <p v-if="!videosAllowed" class="card">
-      Videos are turned off on this device right now. You can change that under <RouterLink :to="{ name: 'account' }">Account</RouterLink> → “Videos”.
+      <TextWith text="Videos are turned off on this device right now. You can change that under {link} → “Videos”."><template #link><RouterLink :to="{ name: 'account' }">{{ t("Account") }}</RouterLink></template></TextWith>
     </p>
     <p v-else-if="!unit.watchable" class="card">
-      {{ unit.jellyfinItemId ? "Only admins can watch whole episodes on this server." : "There is no video for this title." }}
+      {{ unit.jellyfinItemId ? t("Only admins can watch whole episodes on this server.") : t("There is no video for this title.") }}
     </p>
     <div
       v-else
@@ -286,11 +288,11 @@ onBeforeUnmount(() => {
     >
       <div class="watch-video">
         <video ref="video" playsinline :muted="muted" @click="onVideoClick" v-on="events" />
-        <button v-if="!playing && !loading && !error && !selected" type="button" class="watch-play" aria-label="Play" @click="toggle">▶</button>
-        <p v-if="loading && !error" class="scene-status">Loading video …</p>
+        <button v-if="!playing && !loading && !error && !selected" type="button" class="watch-play" :aria-label="t('Play')" @click="toggle">▶</button>
+        <p v-if="loading && !error" class="scene-status">{{ t("Loading video …") }}</p>
         <div v-if="error" class="scene-status error" role="alert">
           <p>{{ error }}</p>
-          <button type="button" @click="open({ from: time })">Try again</button>
+          <button type="button" @click="open({ from: time })">{{ t("Try again") }}</button>
         </div>
       </div>
 
@@ -298,12 +300,12 @@ onBeforeUnmount(() => {
         <WordInfo v-if="selected" :word="selected.word" :subtitle-id="selected.line.id" :can-translate="canTranslate" @close="deselect">
           <div v-if="selected.word.meanings.length && !selected.word.functionWord" class="watch-word-actions">
             <template v-if="['new', 'ignored'].includes(selected.word.stage)">
-              <button type="button" class="primary" :disabled="saving" @click="setStatus(selected.word, 'learning')">+ Learn</button>
-              <button type="button" :disabled="saving" title="Mark as learned, don't review it" @click="setStatus(selected.word, 'known')">Know it</button>
+              <button type="button" class="primary" :disabled="saving" @click="setStatus(selected.word, 'learning')">{{ t("+ Learn") }}</button>
+              <button type="button" :disabled="saving" :title="t('Mark as learned, don\'t review it')" @click="setStatus(selected.word, 'known')">{{ t("Know it") }}</button>
             </template>
             <template v-else>
-              <span class="watch-word-stage" role="status">✓ {{ selected.word.stage === "learned" ? "Learned" : "In your trainer" }}</span>
-              <button v-if="before.has(selected.word.id)" type="button" :disabled="saving" @click="undo(selected.word)">Undo</button>
+              <span class="watch-word-stage" role="status">✓ {{ selected.word.stage === "learned" ? t("Learned") : t("In your trainer") }}</span>
+              <button v-if="before.has(selected.word.id)" type="button" :disabled="saving" @click="undo(selected.word)">{{ t("Undo") }}</button>
             </template>
           </div>
           <p v-if="wordError" class="error" role="alert">{{ wordError }}</p>
@@ -326,37 +328,37 @@ onBeforeUnmount(() => {
           step="1"
           :value="time"
           :style="{ '--played': `${duration ? (time / duration) * 100 : 0}%` }"
-          aria-label="Position"
+          :aria-label="t('Position')"
           :aria-valuetext="formatTime(time * 1000)"
           @change="blur"
           @input="jump(Number(($event.target as HTMLInputElement).value))"
         />
         <div class="watch-buttons" @click="($event.target as HTMLElement).closest('button')?.blur()">
-          <button type="button" :aria-label="playing ? 'Pause' : 'Play'" :title="playing ? 'Pause (Space)' : 'Play (Space)'" @click="toggle">
+          <button type="button" :aria-label="playing ? t('Pause') : t('Play')" :title="playing ? t('Pause (Space)') : t('Play (Space)')" @click="toggle">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4.5v15l12-7.5z'" /></svg>
           </button>
-          <button type="button" aria-label="Previous line" title="Repeat or previous line (A)" @click="goToLine(-1)">
+          <button type="button" :aria-label="t('Previous line')" :title="t('Repeat or previous line (A)')" @click="goToLine(-1)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9 12z" /></svg>
           </button>
-          <button type="button" aria-label="Next line" title="Next line (D)" @click="goToLine(1)">
+          <button type="button" :aria-label="t('Next line')" :title="t('Next line (D)')" @click="goToLine(1)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l10-7z" /></svg>
           </button>
           <span class="watch-time">{{ formatTime(time * 1000) }} / {{ formatTime(duration * 1000) }}</span>
-          <button type="button" class="watch-text-button" :aria-pressed="showSubtitles" title="Subtitles (S)" @click="showSubtitles = !showSubtitles">Subtitles</button>
-          <button v-if="learningLanguage === 'ja'" type="button" class="watch-text-button" :aria-pressed="showFurigana" title="Readings above kanji" @click="showFurigana = !showFurigana">
-            Furigana
+          <button type="button" class="watch-text-button" :aria-pressed="showSubtitles" :title="t('Subtitles (S)')" @click="showSubtitles = !showSubtitles">{{ t("Subtitles") }}</button>
+          <button v-if="learningLanguage === 'ja'" type="button" class="watch-text-button" :aria-pressed="showFurigana" :title="t('Readings above kanji')" @click="showFurigana = !showFurigana">
+            {{ t("Furigana") }}
           </button>
-          <select v-model="watchQuality" aria-label="Video quality on this device" title="Video quality on this device" @change="blur">
-            <option value="auto">Auto</option>
-            <option v-for="quality in qualities" :key="quality" :value="quality">{{ quality === "original" ? "Original" : quality }}</option>
+          <select v-model="watchQuality" :aria-label="t('Video quality on this device')" :title="t('Video quality on this device')" @change="blur">
+            <option value="auto">{{ t("Auto") }}</option>
+            <option v-for="quality in qualities" :key="quality" :value="quality">{{ quality === "original" ? t("Original") : quality }}</option>
           </select>
-          <button type="button" :aria-label="muted ? 'Sound on' : 'Mute'" :title="muted ? 'Sound on (M)' : 'Mute (M)'" @click="muted = !muted">
+          <button type="button" :aria-label="muted ? t('Sound on') : t('Mute')" :title="muted ? t('Sound on (M)') : t('Mute (M)')" @click="muted = !muted">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />
               <path :d="muted ? 'M15 9.5l5 5m0-5l-5 5' : 'M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
             </svg>
           </button>
-          <button type="button" :aria-label="full ? 'Exit full screen' : 'Full screen'" :title="full ? 'Exit full screen (F)' : 'Full screen (F)'" @click="toggleFull">
+          <button type="button" :aria-label="full ? t('Exit full screen') : t('Full screen')" :title="full ? t('Exit full screen (F)') : t('Full screen (F)')" @click="toggleFull">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path :d="full ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'" fill="none" stroke="currentColor" stroke-width="2" />
             </svg>
@@ -365,5 +367,5 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
-  <p v-else class="muted">Loading …</p>
+  <p v-else class="muted">{{ t("Loading …") }}</p>
 </template>

@@ -3,7 +3,8 @@ import { computed, ref } from "vue";
 
 import { api, ApiError, type ImportResult } from "../api/client";
 
-import { languageNames, type LearningLanguage } from "../languages";
+import { languageName, type LearningLanguage } from "../languages";
+import { t } from "../i18n";
 
 const props = defineProps<{ language: LearningLanguage; knownTitles: string[] }>();
 const emit = defineEmits<{ imported: [ImportResult] }>();
@@ -63,18 +64,18 @@ async function submit(replace = false) {
 
 <template>
   <form class="card import-form" @submit.prevent="submit()">
-    <h2>Import subtitles</h2>
-    <p class="muted">SRT, ASS or VTT with {{ languageNames[language] }} text. The format is detected automatically.</p>
+    <h2>{{ t("Import subtitles") }}</h2>
+    <p class="muted">{{ t("SRT, ASS or VTT with {language} text. The format is detected automatically.", { language: languageName(language) }) }}</p>
 
     <label class="file-drop">
       <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" @change="onFile" />
-      <span>{{ file ? file.name : "Choose file …" }}</span>
+      <span>{{ file ? file.name : t("Choose file …") }}</span>
     </label>
 
     <div class="form-grid">
       <label class="span-2">
-        Title
-        <input v-model="title" list="known-titles" :placeholder="language === 'ja' ? 'e.g. Detective Conan' : 'e.g. Sherlock'" required />
+        {{ t("Title") }}
+        <input v-model="title" list="known-titles" :placeholder="language === 'ja' ? t('e.g. Detective Conan') : t('e.g. Sherlock')" required />
         <datalist id="known-titles">
           <option v-for="known in props.knownTitles" :key="known" :value="known" />
         </datalist>
@@ -82,24 +83,24 @@ async function submit(replace = false) {
 
       <label class="checkbox span-2">
         <input v-model="isMovie" type="checkbox" />
-        Movie (no season/episode)
+        {{ t("Movie (no season/episode)") }}
       </label>
 
       <template v-if="!isMovie">
         <label>
-          Season
+          {{ t("Season") }}
           <input v-model.number="season" type="number" min="0" />
         </label>
         <label>
-          Episode
+          {{ t("Episode") }}
           <input v-model.number="episode" type="number" min="0" />
         </label>
         <label class="span-2">
-          Type
+          {{ t("Type") }}
           <select v-model="type">
-            <option value="anime">Anime</option>
-            <option value="series">Series</option>
-            <option value="drama">Drama</option>
+            <option value="anime">{{ t("Anime") }}</option>
+            <option value="series">{{ t("Series") }}</option>
+            <option value="drama">{{ t("Drama") }}</option>
           </select>
         </label>
       </template>
@@ -107,11 +108,11 @@ async function submit(replace = false) {
 
     <p v-if="error" class="error">
       {{ error }}
-      <button v-if="conflictUnitId" type="button" class="link" @click="submit(true)">Import again</button>
+      <button v-if="conflictUnitId" type="button" class="link" @click="submit(true)">{{ t("Import again") }}</button>
     </p>
 
     <button type="submit" class="primary" :disabled="!canSubmit">
-      {{ busy ? "Analyzing …" : "Import" }}
+      {{ busy ? t("Analyzing …") : t("Import") }}
     </button>
   </form>
 </template>

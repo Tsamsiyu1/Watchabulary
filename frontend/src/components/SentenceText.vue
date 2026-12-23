@@ -5,6 +5,7 @@ import type { ReviewExample, SentenceWord } from "../api/client";
 import { showFurigana } from "../furigana";
 import { learningLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
+import { t } from "../i18n";
 
 /**
  * Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an
@@ -77,7 +78,7 @@ function onClick(event: MouseEvent, word: SentenceWord) {
 <template>
   <span :lang="learningLanguage"
     ><template v-for="segment in segments" :key="segment.start"
-      ><mark v-if="gap && segment.marked" aria-label="missing word">＿＿＿</mark
+      ><mark v-if="gap && segment.marked" :aria-label="t('missing word')">＿＿＿</mark
       ><component
         v-else-if="segment.word"
         :is="segment.marked ? 'mark' : 'span'"

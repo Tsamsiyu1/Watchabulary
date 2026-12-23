@@ -3,6 +3,7 @@ import { ref, watch } from "vue";
 
 import { api, type SentencePattern } from "../api/client";
 import { learningLanguage, nativeLanguage } from "../settings";
+import { t } from "../i18n";
 
 /** Grammatik im Satz der Karte: je Muster eine Zeile, aufgeklappt mit Erklärung. Ohne Treffer steht hier nichts. */
 const props = defineProps<{ subtitleId: number }>();
@@ -28,14 +29,14 @@ function onClick(event: MouseEvent) {
 
 <template>
   <section v-if="patterns.length" class="sentence-grammar">
-    <p class="muted">Grammar in this sentence</p>
+    <p class="muted">{{ t("Grammar in this sentence") }}</p>
     <details v-for="pattern in patterns" :key="`${subtitleId}-${pattern.id}`">
       <summary @click="onClick" @keydown.enter.stop @keydown.space.stop>
         <strong :lang="learningLanguage">{{ pattern.label }}</strong>
         <span :lang="nativeLanguage">{{ pattern.meaning }}</span>
       </summary>
       <p>
-        <span class="muted">In the sentence:</span> <span :lang="learningLanguage">{{ pattern.text }}</span>
+        <span class="muted">{{ t("In the sentence:") }}</span> <span :lang="learningLanguage">{{ pattern.text }}</span>
       </p>
       <p :lang="nativeLanguage">{{ pattern.explanation }}</p>
     </details>

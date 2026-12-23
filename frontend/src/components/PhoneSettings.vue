@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { isInstalled } from "../install";
 import { loadReminder, reminder, reminderProblem, saveReminder, testReminder, turnOffReminder } from "../reminder";
 import InstallSteps from "./InstallSteps.vue";
+import { t } from "../i18n";
 
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
@@ -42,29 +43,29 @@ run(loadReminder);
 
 <template>
   <section class="card phone-settings">
-    <h2>Phone app and reminders</h2>
+    <h2>{{ t("Phone app and reminders") }}</h2>
 
     <template v-if="!isInstalled">
-      <p class="muted">Put Watchabulary on your home screen to open it like an app.</p>
+      <p class="muted">{{ t("Put Watchabulary on your home screen to open it like an app.") }}</p>
       <InstallSteps />
     </template>
 
-    <h3>Daily reminder</h3>
+    <h3>{{ t("Daily reminder") }}</h3>
     <p v-if="problem" class="muted">{{ problem }}</p>
     <template v-else>
-      <p class="muted">A notification on this device when cards are due. Without due cards it stays quiet.</p>
+      <p class="muted">{{ t("A notification on this device when cards are due. Without due cards it stays quiet.") }}</p>
       <p v-if="message" class="success">{{ message }}</p>
       <p v-if="error" class="error">{{ error }}</p>
-      <form class="stack" @submit.prevent="run(() => saveReminder(time), 'Reminder saved.')">
+      <form class="stack" @submit.prevent="run(() => saveReminder(time), t('Reminder saved.'))">
         <label>
-          Remind me at
+          {{ t("Remind me at") }}
           <input v-model="time" type="time" required />
         </label>
         <div class="reminder-actions">
-          <button type="submit" :disabled="busy">{{ reminder ? "Save" : "Turn on" }}</button>
+          <button type="submit" :disabled="busy">{{ reminder ? t("Save") : t("Turn on") }}</button>
           <template v-if="reminder">
-            <button type="button" :disabled="busy" @click="run(sendTest, 'Test notification sent.')">Send a test</button>
-            <button type="button" :disabled="busy" @click="run(turnOffReminder, 'Reminder turned off.')">Turn off</button>
+            <button type="button" :disabled="busy" @click="run(sendTest, t('Test notification sent.'))">{{ t("Send a test") }}</button>
+            <button type="button" :disabled="busy" @click="run(turnOffReminder, t('Reminder turned off.'))">{{ t("Turn off") }}</button>
           </template>
         </div>
       </form>

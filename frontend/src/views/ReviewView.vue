@@ -23,6 +23,8 @@ import { playback } from "../playback";
 import { currentScene, playScene, sceneOf } from "../scene";
 import { largePlayer, learningLanguage, learningMode, nativeLanguage, refreshDueCounts } from "../settings";
 import { canPlay, videoMode, videosAllowed } from "../videos";
+import TextWith from "../components/TextWith.vue";
+import { formatDate, formatNumber, grammarText, sourceText, t, type MessageKey } from "../i18n";
 
 const props = defineProps<{
   episode: number | null;
@@ -61,17 +63,17 @@ const scopeTitle = ref<string | null>(null);
 const scopeIsBook = ref(false);
 const reviewedThisSession = ref(0);
 
-const buttons: { rating: Rating; label: string; key: string }[] = [
+const buttons: { rating: Rating; label: MessageKey; key: string }[] = [
   { rating: "again", label: "Again", key: "1" },
   { rating: "hard", label: "Hard", key: "2" },
   { rating: "good", label: "Good", key: "3" },
   { rating: "easy", label: "Easy", key: "4" },
 ];
 
-const stateLabels: Record<ReviewCard["state"], string> = {
+const stateLabels: Record<ReviewCard["state"], MessageKey> = {
   new: "New",
-  learning: "Learning",
-  review: "Review",
+  learning: "Learning##state",
+  review: "Review##state",
   relearning: "Relearning",
 };
 
@@ -149,13 +151,13 @@ async function answer(rating: Rating) {
 /** Abstand bis zur nächsten Fälligkeit, kurz wie in Anki: "1 min", "10 min", "4 d", "2 mo". */
 function formatInterval(iso: string): string {
   const minutes = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60_000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t("{n} min", { n: minutes });
   const hours = minutes / 60;
-  if (hours < 24) return `${Math.round(hours)} h`;
+  if (hours < 24) return t("{n} h", { n: Math.round(hours) });
   const days = hours / 24;
-  if (days < 30) return `${Math.round(days)} d`;
-  if (days < 365) return `${Math.round(days / 30)} mo`;
-  return `${(days / 365).toFixed(1)} y`;
+  if (days < 30) return t("{n} d", { n: Math.round(days) });
+  if (days < 365) return t("{n} mo", { n: Math.round(days / 30) });
+  return t("{years} y", { years: formatNumber(days / 365, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
 const nextDue = computed(() => {
@@ -164,8 +166,8 @@ const nextDue = computed(() => {
   const date = new Date(at);
   const sameDay = date.toDateString() === new Date().toDateString();
   return sameDay
-    ? `today at ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-    : `on ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
+    ? t("today at {time}", { time: formatDate(date, { hour: "2-digit", minute: "2-digit" }) })
+    : t("on {date}", { date: formatDate(date, { weekday: "long", day: "numeric", month: "long" }) });
 });
 
 /** DeepL ist eingerichtet */
@@ -322,7 +324,7 @@ function onKey(event: KeyboardEvent) {
 
 async function loadScopeTitle() {
   scopeIsBook.value = false;
-  scopeTitle.value = props.jlpt ? `${jlptName.value} words from all your media` : null;
+  scopeTitle.value = props.jlpt ? t("{jlptName} words from all your media", { jlptName: jlptName.value }) : null;
   if (props.list) {
     const { list } = props;
     const found = (await api.lists().catch(() => [])).find((entry) => entry.id === list);
@@ -330,7 +332,7 @@ async function loadScopeTitle() {
   } else if (props.episode) {
     const unit = await api.getMediaUnit(props.episode).catch(() => null);
     scopeIsBook.value = unit !== null && isChapter(unit.type);
-    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? " · Most useful words" : ""}`;
+    if (unit) scopeTitle.value = `${unit.mediaTitle} · ${unitLabel(unit)}${props.prepare ? t(" · Most useful words") : ""}`;
   } else if (props.series) {
     const media = await api.getMedia(props.series).catch(() => null);
     scopeIsBook.value = media !== null && isBook(media);
@@ -339,10 +341,10 @@ async function loadScopeTitle() {
 }
 
 const back = computed(() => {
-  if (props.list) return { label: "List", to: { name: "list", params: { id: props.list } } };
-  if (props.episode) return { label: scopeIsBook.value ? "Chapter" : "Episode", to: { name: "episode", params: { id: props.episode } } };
-  if (props.series) return { label: scopeIsBook.value ? "Book" : "Series", to: { name: "series", params: { id: props.series } } };
-  return { label: "Library", to: "/" };
+  if (props.list) return { label: t("List"), to: { name: "list", params: { id: props.list } } };
+  if (props.episode) return { label: scopeIsBook.value ? t("Chapter") : t("Episode"), to: { name: "episode", params: { id: props.episode } } };
+  if (props.series) return { label: scopeIsBook.value ? t("Book") : t("Series"), to: { name: "series", params: { id: props.series } } };
+  return { label: t("Library"), to: "/" };
 });
 
 onMounted(async () => {
@@ -371,12 +373,12 @@ watch(
     <div class="review-head">
       <div>
         <RouterLink :to="back.to" class="muted back">← {{ back.label }}</RouterLink>
-        <h1>Review</h1>
+        <h1>{{ t("Review") }}</h1>
         <p class="muted">
-          {{ scopeTitle ?? "All words" }} · {{ learningMode === "form" ? "each form separately" : "by base form" }}
+          {{ scopeTitle ?? t("All words") }} · {{ learningMode === "form" ? t("each form separately") : t("by base form") }}
         </p>
       </div>
-      <div v-if="counts" class="review-counts" title="New · Learning · Review">
+      <div v-if="counts" class="review-counts" :title="t('New · Learning · Review')">
         <span class="count-new">{{ counts.new }}</span>
         <span class="count-learning">{{ counts.learning }}</span>
         <span class="count-review">{{ counts.review }}</span>
@@ -385,35 +387,35 @@ watch(
 
     <PlaybackSwitches :scenes="canPlay" />
     <p v-if="authConfig.jellyfin?.connected && !videosAllowed" class="muted videos-off">
-      Videos are off{{ videoMode === "never" ? " on this device" : " on mobile data" }}.
-      <RouterLink :to="{ name: 'account' }" class="text-link">Change</RouterLink>
+      {{ videoMode === "never" ? t("Videos are off on this device.") : t("Videos are off on mobile data.") }}
+      <RouterLink :to="{ name: 'account' }" class="text-link">{{ t("Change") }}</RouterLink>
     </p>
 
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="loading" class="muted">Loading …</p>
+    <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
 
     <div v-else-if="!card" class="card review-done">
-      <h2>{{ reviewedThisSession ? "Done for now!" : "Nothing to study right now" }}</h2>
-      <p v-if="reviewedThisSession" class="muted">{{ reviewedThisSession }} {{ reviewedThisSession === 1 ? "card" : "cards" }} this session.</p>
-      <p v-if="nextDue" class="muted">The next card is due {{ nextDue }}.</p>
+      <h2>{{ reviewedThisSession ? t("Done for now!") : t("Nothing to study right now") }}</h2>
+      <p v-if="reviewedThisSession" class="muted">{{ t("{n} card this session.|{n} cards this session.", { n: reviewedThisSession }) }}</p>
+      <p v-if="nextDue" class="muted">{{ t("The next card is due {nextDue}.", { nextDue }) }}</p>
       <p v-else-if="jlpt && !extraChoices.length" class="muted">
-        No more {{ jlptName }} words in your media. Import more episodes or books to find new ones.
+        {{ t("No more {jlptName} words in your media. Import more episodes or books to find new ones.", { jlptName }) }}
       </p>
-      <p v-else-if="list && !extraChoices.length" class="muted">No more words to learn in this list.</p>
-      <p v-else-if="prepare && !extraChoices.length" class="muted">You are ready for this one. Enjoy {{ scopeIsBook ? "reading" : "watching" }}!</p>
+      <p v-else-if="list && !extraChoices.length" class="muted">{{ t("No more words to learn in this list.") }}</p>
+      <p v-else-if="prepare && !extraChoices.length" class="muted">{{ scopeIsBook ? t("You are ready for this one. Enjoy reading!") : t("You are ready for this one. Enjoy watching!") }}</p>
       <p v-else-if="!extraChoices.length" class="muted">
-        Press “+ Study” on a series, movie or book to learn its words, or mark single words with “Learn” in an episode or chapter.
+        {{ t("Press “+ Study” on a series, movie or book to learn its words, or mark single words with “Learn” in an episode or chapter.") }}
       </p>
       <div v-if="counts?.learningSoon" class="review-extra">
         <button type="button" :disabled="busy" @click="reviewSoon">
-          Repeat {{ counts.learningSoon }} {{ counts.learningSoon === 1 ? "card" : "cards" }} now
+          {{ t("Repeat {n} card now|Repeat {n} cards now", { n: counts.learningSoon }) }}
         </button>
       </div>
       <template v-if="extraChoices.length">
-        <p>You have reached today's limit for new words. Learn some more?</p>
+        <p>{{ t("You have reached today's limit for new words. Learn some more?") }}</p>
         <div class="review-extra">
           <button v-for="count in extraChoices" :key="count" type="button" :disabled="busy" @click="learnExtra(count)">
-            {{ count }} more {{ count === 1 ? "word" : "words" }}
+            {{ t("{n} more word|{n} more words", { n: count }) }}
           </button>
         </div>
       </template>
@@ -422,7 +424,7 @@ watch(
     <article v-else class="card flashcard" :class="[`state-${card.state}`, { typing }]">
       <span class="state-badges">
         <JlptBadge :level="card.jlpt" />
-        <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
+        <span class="badge state-badge">{{ t(stateLabels[card.state]) }}</span>
       </span>
 
       <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
@@ -438,21 +440,23 @@ watch(
       <div v-if="typing" class="flash-front">
         <p v-if="card.examples[0] && !passage" class="flash-sentence typed-sentence"><SentenceText :example="card.examples[0]" gap /></p>
         <TypedAnswer ref="typedAnswer" :key="card.progressId" :card="card" :audible="audible" @checked="onTyped" @replay="replay" />
-        <button v-if="canPlay && !inline && cardScene" type="button" class="play scene-button" @click="play(card.examples[0])">▶ Watch scene</button>
-        <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">⇄ Other scene</button>
+        <button v-if="canPlay && !inline && cardScene" type="button" class="play scene-button" @click="play(card.examples[0])">▶ {{ t("Watch scene") }}</button>
+        <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">⇄ {{ t("Other scene") }}</button>
       </div>
       <div v-else-if="concealed" class="flash-front">
-        <p class="flash-listen">Which word do you hear?</p>
+        <p class="flash-listen">{{ t("Which word do you hear?") }}</p>
         <p v-if="gapShown && card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" gap /></p>
-        <button v-else type="button" class="play" @click="gapShown = true">Show sentence with a gap <kbd>H</kbd></button>
+        <button v-else type="button" class="play" @click="gapShown = true">{{ t("Show sentence with a gap") }} <kbd>H</kbd></button>
       </div>
       <div v-else class="flash-front">
         <p v-if="typed" :class="['typed-result', `typed-${typed.result}`]" role="status">
-          <template v-if="typed.result === 'correct'">✓ Correct: <strong :lang="learningLanguage">{{ typed.text }}</strong></template>
+          <template v-if="typed.result === 'correct'"><TextWith text="✓ Correct: {bold}"><template #bold><strong :lang="learningLanguage">{{ typed.text }}</strong></template></TextWith></template>
           <template v-else>
-            {{ typed.result === "form" ? "Right word, but a different form." : "✗ Not quite." }}
-            You typed <strong :lang="learningLanguage">{{ typed.text }}</strong>, the sentence has
-            <strong><FuriganaText :text="typed.answer" :reading="typed.reading" /></strong>
+            {{ typed.result === "form" ? t("Right word, but a different form.") : t("✗ Not quite.") }}
+            <TextWith text="You typed {typed}, the sentence has {answer}">
+              <template #typed><strong :lang="learningLanguage">{{ typed.text }}</strong></template>
+              <template #answer><strong><FuriganaText :text="typed.answer" :reading="typed.reading" /></strong></template>
+            </TextWith>
           </template>
         </p>
         <!-- Eine Form liest sich wie im Satz, die Grundform hat ihre eigene Lesung -->
@@ -473,30 +477,30 @@ watch(
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
           class="muted source"
         >
-          {{ card.examples[0].source }} · {{ positionLabel(card.examples[0].unitType, card.examples[0].startTime) }}
+          {{ sourceText(card.examples[0].source) }} · {{ positionLabel(card.examples[0].unitType, card.examples[0].startTime) }}
         </RouterLink>
         <button v-if="canPlay && !inline && card.examples[0]?.jellyfinItemId" type="button" class="play scene-button" @click="play(card.examples[0])">
-          ▶ Watch scene <kbd>S</kbd>
+          ▶ {{ t("Watch scene") }} <kbd>S</kbd>
         </button>
         <!-- Sonst steht der Knopf unter dem Video -->
         <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">
-          ⇄ Other scene <kbd>O</kbd>
+          ⇄ {{ t("Other scene") }} <kbd>O</kbd>
         </button>
       </div>
 
       <div v-if="revealed" class="flash-back">
         <p v-if="card.kind === 'form'" class="flash-base">
-          <span class="muted">Base form</span>
+          <span class="muted">{{ t("Base form") }}</span>
           <FuriganaText class="flash-base-word" :text="card.baseForm" :reading="card.reading" />
           <span v-if="card.baseMeanings.length">{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
-        <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
+        <p v-if="card.grammar" class="grammar">{{ grammarText(card.grammar) }}</p>
         <p v-if="translation" class="flash-in-sentence" :lang="nativeLanguage">
-          <span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong>
+          <span class="muted">{{ t("In this sentence") }}</span> <strong>{{ translation.word }}</strong>
         </p>
-        <p v-else-if="translationError" class="muted hint">No translation of the sentence: {{ translationError }}</p>
+        <p v-else-if="translationError" class="muted hint">{{ t("No translation of the sentence: {translationError}", { translationError }) }}</p>
         <MeaningList v-if="card.meanings.length" :meanings="card.meanings" :fits="translation?.fits ?? null" />
-        <p v-else class="muted">No meaning in the dictionary.</p>
+        <p v-else class="muted">{{ t("No meaning in the dictionary.") }}</p>
 
         <KanjiLinks :text="card.baseForm" />
         <SentenceGrammar v-if="card.examples[0]" :subtitle-id="card.examples[0].subtitleId" />
@@ -513,9 +517,9 @@ watch(
             <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
               <SentenceLookup :example="example" :can-translate="canTranslate" />
               <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
-                {{ example.source }} · {{ positionLabel(example.unitType, example.startTime) }}
+                {{ sourceText(example.source) }} · {{ positionLabel(example.unitType, example.startTime) }}
               </RouterLink>
-              <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
+              <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" :title="t('Watch scene')" @click="play(example)">▶</button>
             </li>
           </ul>
         </SentenceMeanings>
@@ -525,7 +529,7 @@ watch(
 
       <div class="flash-actions">
         <button v-if="!revealed" type="button" :class="['show-answer', { primary: !typing }]" @click="reveal">
-          {{ typing ? "I don't know" : "Show answer" }} <kbd>Space</kbd>
+          {{ typing ? t("I don't know") : t("Show answer") }} <kbd>{{ t("Space") }}</kbd>
         </button>
         <template v-else>
           <button
@@ -537,7 +541,7 @@ watch(
             @click="answer(button.rating)"
           >
             <span class="rate-interval">{{ formatInterval(card.intervals[button.rating]) }}</span>
-            {{ button.label }}
+            {{ t(button.label) }}
             <kbd>{{ button.key }}</kbd>
           </button>
         </template>

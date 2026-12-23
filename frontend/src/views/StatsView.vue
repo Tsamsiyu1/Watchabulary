@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
-import { api, type LearningStats } from "../api/client";
+import { countLabel, api, type LearningStats } from "../api/client";
 import DayChart, { type ChartDay } from "../components/DayChart.vue";
 import { learningMode, newCardsPerDay } from "../settings";
+import TextWith from "../components/TextWith.vue";
+import { formatNumber, formatPercent, t } from "../i18n";
 
 const ranges = [30, 90] as const;
 
@@ -11,20 +13,20 @@ const stats = ref<LearningStats | null>(null);
 const error = ref("");
 const range = ref<(typeof ranges)[number]>(30);
 
-const reviewSeries = [{ name: "Reviews", color: "var(--known)" }];
+const reviewSeries = computed(() => [{ name: t("Reviews"), color: "var(--known)" }]);
 /** Dieselben Begriffe und Farben wie in der JLPT-Übersicht */
-const forecastSeries = [
-  { name: "Learned", color: "var(--learned)" },
-  { name: "Currently learning", color: "var(--learning)" },
-];
+const forecastSeries = computed(() => [
+  { name: t("Learned"), color: "var(--learned)" },
+  { name: t("Currently learning"), color: "var(--learning)" },
+]);
 
 const history = computed(() => stats.value?.history.slice(-range.value) ?? []);
 const reviewDays = computed<ChartDay[]>(() =>
   history.value.map((day, index) => ({
     date: day.date,
-    name: index === history.value.length - 1 ? "Today" : undefined,
+    name: index === history.value.length - 1 ? t("Today") : undefined,
     values: [day.reviews],
-    details: [day.newWords, day.reviews ? `${Math.round((day.remembered / day.reviews) * 100)}%` : "–"],
+    details: [day.newWords, day.reviews ? formatPercent(Math.round((day.remembered / day.reviews) * 100)) : "–"],
   })),
 );
 const average = computed(() => Math.round(history.value.reduce((sum, day) => sum + day.reviews, 0) / (history.value.length || 1)));
@@ -32,15 +34,13 @@ const average = computed(() => Math.round(history.value.reduce((sum, day) => sum
 const forecastDays = computed<ChartDay[]>(() =>
   (stats.value?.forecast ?? []).map((day, index) => ({
     date: day.date,
-    name: index === 0 ? "Today" : undefined,
+    name: index === 0 ? t("Today") : undefined,
     values: [day.learned, day.learning],
   })),
 );
 const forecastTotal = computed(() => forecastDays.value.reduce((sum, day) => sum + day.values[0] + day.values[1], 0));
 
 const today = computed(() => stats.value?.history.at(-1)?.reviews ?? 0);
-const count = (value: number) => value.toLocaleString("en-US");
-const days = (value: number) => `${count(value)} ${value === 1 ? "day" : "days"}`;
 
 async function load() {
   try {
@@ -58,57 +58,57 @@ onMounted(load);
 
 <template>
   <div class="stats">
-    <h1>Statistics</h1>
+    <h1>{{ t("Statistics") }}</h1>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-else-if="!stats" class="muted">Loading …</p>
+    <p v-else-if="!stats" class="muted">{{ t("Loading …") }}</p>
     <template v-if="stats">
       <dl class="stat-tiles">
         <div class="card">
-          <dt>Current streak</dt>
-          <dd>{{ days(stats.streak.current) }}</dd>
+          <dt>{{ t("Current streak") }}</dt>
+          <dd>{{ countLabel(stats.streak.current, "day") }}</dd>
           <p class="muted">
-            {{ stats.streak.today ? "You have reviewed today." : stats.streak.current ? "Review today to keep it." : "Review today to start one." }}
+            {{ stats.streak.today ? t("You have reviewed today.") : stats.streak.current ? t("Review today to keep it.") : t("Review today to start one.") }}
           </p>
         </div>
         <div class="card">
-          <dt>Longest streak</dt>
-          <dd>{{ days(stats.streak.longest) }}</dd>
-          <p class="muted">{{ days(stats.daysLearned) }} with reviews in total</p>
+          <dt>{{ t("Longest streak") }}</dt>
+          <dd>{{ countLabel(stats.streak.longest, "day") }}</dd>
+          <p class="muted">{{ t("{n} day with reviews in total|{n} days with reviews in total", { n: stats.daysLearned }) }}</p>
         </div>
         <div class="card">
-          <dt>Reviews today</dt>
-          <dd>{{ count(today) }}</dd>
-          <p class="muted">{{ count(stats.totalReviews) }} in total</p>
+          <dt>{{ t("Reviews today") }}</dt>
+          <dd>{{ formatNumber(today) }}</dd>
+          <p class="muted">{{ t("{totalReviews} in total", { totalReviews: stats.totalReviews }) }}</p>
         </div>
       </dl>
 
       <section class="card">
         <div class="stats-head">
-          <h2>Reviews per day</h2>
-          <div class="segmented" role="group" aria-label="Period">
+          <h2>{{ t("Reviews per day") }}</h2>
+          <div class="segmented" role="group" :aria-label="t('Period')">
             <button v-for="option in ranges" :key="option" type="button" :class="{ active: range === option }" :aria-pressed="range === option" @click="range = option">
-              {{ option }} days
+              {{ countLabel(option, "day") }}
             </button>
           </div>
         </div>
         <p v-if="!stats.totalReviews" class="muted">
-          No reviews yet. <RouterLink :to="{ name: 'review' }" class="text-link">Start your first review</RouterLink>
+          <TextWith text="No reviews yet. {link}"><template #link><RouterLink :to="{ name: 'review' }" class="text-link">{{ t("Start your first review") }}</RouterLink></template></TextWith>
         </p>
         <template v-else>
-          <p class="muted hint">{{ count(average) }} per day on average</p>
-          <DayChart label="Reviews per day" :series="reviewSeries" :days="reviewDays" :details="['New words', 'Remembered']" from-end />
+          <p class="muted hint">{{ t("{average} per day on average", { average }) }}</p>
+          <DayChart :label="t('Reviews per day')" :series="reviewSeries" :days="reviewDays" :details="[t('New words'), t('Remembered')]" from-end />
         </template>
       </section>
 
       <section class="card">
-        <h2>Coming up</h2>
-        <p v-if="!forecastTotal" class="muted">Nothing is due in the next {{ stats.forecast.length }} days.</p>
+        <h2>{{ t("Coming up") }}</h2>
+        <p v-if="!forecastTotal" class="muted">{{ t("Nothing is due in the next {days} days.", { days: stats.forecast.length }) }}</p>
         <template v-else>
           <p class="muted hint">
-            {{ count(forecastTotal) }} {{ forecastTotal === 1 ? "review" : "reviews" }} due in the next {{ stats.forecast.length }} days. Overdue ones count as today.
-            <template v-if="newCardsPerDay">New words come on top, up to {{ newCardsPerDay }} per day.</template>
+            {{ t("{n} review due in the next {days} days. Overdue ones count as today.|{n} reviews due in the next {days} days. Overdue ones count as today.", { n: forecastTotal, days: stats.forecast.length }) }}
+            <template v-if="newCardsPerDay">{{ t("New words come on top, up to {newCardsPerDay} per day.", { newCardsPerDay }) }}</template>
           </p>
-          <DayChart label="Reviews due in the next days" :series="forecastSeries" :days="forecastDays" />
+          <DayChart :label="t('Reviews due in the next days')" :series="forecastSeries" :days="forecastDays" />
         </template>
       </section>
     </template>

@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from "vue";
 
 import { agesWith, libraryName } from "../access";
 import { api, countLabel, type AdminTitle } from "../api/client";
-import { languageNames } from "../languages";
+import { languageName } from "../languages";
+import { t, type MessageKey } from "../i18n";
 
 /** Altersfreigaben der Titel. Sie kommen aus Jellyfin oder von TMDB und lassen sich von Hand ändern. */
 const titles = ref<AdminTitle[]>([]);
@@ -15,7 +16,7 @@ const error = ref<string | null>(null);
 /** Die Sprache steht nur dabei, wenn es mehrere gibt */
 const mixed = computed(() => new Set(titles.value.map((title) => title.language)).size > 1);
 const unrated = computed(() => titles.value.filter((title) => title.ageRating === null).length);
-const sources = { manual: "Set by hand", jellyfin: "From Jellyfin", tmdb: "From TMDB" };
+const sources: Record<NonNullable<AdminTitle["ageRatingSource"]>, MessageKey> = { manual: "Set by hand", jellyfin: "From Jellyfin", tmdb: "From TMDB" };
 
 async function run(action: () => Promise<string | null>) {
   message.value = null;
@@ -36,18 +37,18 @@ const refresh = () =>
   run(async () => {
     const result = await api.refreshAgeRatings();
     titles.value = result.titles;
-    return result.changed ? `Updated ${countLabel(result.changed, "age rating")}.` : "No new age ratings found.";
+    return result.changed ? t("Updated {n} age rating.|Updated {n} age ratings.", { n: result.changed }) : t("No new age ratings found.");
   });
 
 const change = (title: AdminTitle, event: Event) =>
   run(async () => {
     const { value } = event.target as HTMLSelectElement;
     titles.value = await api.setAgeRating(title.id, value === "auto" ? null : Number(value));
-    return `Age rating of ${title.title} saved.`;
+    return t("Age rating of {title} saved.", { title: title.title });
   });
 
 const automatic = (title: AdminTitle) =>
-  title.ageRatingSource === "manual" ? "Automatic" : title.ageRating === null ? "Not rated" : `Automatic: ${title.ageRating}`;
+  title.ageRatingSource === "manual" ? t("Automatic") : title.ageRating === null ? t("Not rated") : t("Automatic: {age}", { age: title.ageRating });
 
 onMounted(async () => {
   await run(async () => {
@@ -63,24 +64,24 @@ onMounted(async () => {
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section class="card">
-      <h2>Age ratings</h2>
+      <h2>{{ t("Age ratings") }}</h2>
       <p class="muted">
-        Used to limit what a user sees. New titles get their rating from Jellyfin or TMDB. Books have none there, so set it by hand.
+        {{ t("Used to limit what a user sees. New titles get their rating from Jellyfin or TMDB. Books have none there, so set it by hand.") }}
       </p>
-      <button type="button" :disabled="busy || loading" @click="refresh">{{ busy ? "Loading …" : "Load from Jellyfin and TMDB" }}</button>
-      <p v-if="loading" class="muted">Loading …</p>
-      <p v-else-if="titles.length === 0" class="muted">Nothing imported yet.</p>
-      <p v-else-if="unrated" class="muted hint">{{ countLabel(unrated, "title") }} without an age rating.</p>
+      <button type="button" :disabled="busy || loading" @click="refresh">{{ busy ? t("Loading …") : t("Load from Jellyfin and TMDB") }}</button>
+      <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
+      <p v-else-if="titles.length === 0" class="muted">{{ t("Nothing imported yet.") }}</p>
+      <p v-else-if="unrated" class="muted hint">{{ t("{n} title without an age rating.|{n} titles without an age rating.", { n: unrated }) }}</p>
       <ul class="access-titles">
         <li v-for="title in titles" :key="title.id">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ [mixed && languageNames[title.language], libraryName(title.type), title.ageRatingSource && sources[title.ageRatingSource]].filter(Boolean).join(" · ") }}</small>
+            <small class="muted">{{ [mixed && languageName(title.language), libraryName(title.type), title.ageRatingSource && t(sources[title.ageRatingSource])].filter(Boolean).join(" · ") }}</small>
           </span>
           <select
             :value="title.ageRatingSource === 'manual' ? String(title.ageRating) : 'auto'"
             :disabled="busy"
-            :aria-label="`Age rating of ${title.title}`"
+            :aria-label="t('Age rating of {title}', { title: title.title })"
             @change="change(title, $event)"
           >
             <option value="auto">{{ automatic(title) }}</option>

@@ -4,6 +4,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, bookOrbitCoverUrl, type BookImportResult, type BookOrbitBook } from "../api/client";
 
 import type { LearningLanguage } from "../languages";
+import { t } from "../i18n";
 
 /** Bücher aus BookOrbit suchen und importieren */
 const props = defineProps<{ language: LearningLanguage }>();
@@ -47,7 +48,7 @@ function onSearchInput() {
 
 async function importBook(book: BookOrbitBook) {
   const replace = book.mediaId !== null;
-  if (replace && !window.confirm(`Import ${book.title} again? This replaces its chapters. Learned words are kept.`)) return;
+  if (replace && !window.confirm(t("Import {title} again? This replaces its chapters. Learned words are kept.", { title: book.title }))) return;
   importing.value = book.id;
   const { [book.id]: _, ...others } = failed.value;
   failed.value = others;
@@ -84,8 +85,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 <template>
   <section class="card jellyfin-import">
-    <h2>Import from BookOrbit</h2>
-    <input v-model="search" type="search" placeholder="Search title or author" aria-label="Search BookOrbit" @input="onSearchInput" />
+    <h2>{{ t("Import from BookOrbit") }}</h2>
+    <input v-model="search" type="search" :placeholder="t('Search title or author')" :aria-label="t('Search BookOrbit')" @input="onSearchInput" />
     <ul v-if="books.length" class="jf-results">
       <li v-for="book in books" :key="book.id" class="book-result">
         <img v-if="book.hasCover" :src="bookOrbitCoverUrl(book.id)" alt="" loading="lazy" />
@@ -93,17 +94,17 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         <div>
           <strong :lang="language">{{ book.title }}</strong>
           <span class="muted">{{ details(book) }}</span>
-          <RouterLink v-if="book.mediaId" :to="{ name: 'series', params: { id: book.mediaId } }" class="text-link">Imported, open book</RouterLink>
+          <RouterLink v-if="book.mediaId" :to="{ name: 'series', params: { id: book.mediaId } }" class="text-link">{{ t("Imported, open book") }}</RouterLink>
           <span v-if="failed[book.id]" class="book-error" role="alert">{{ failed[book.id] }}</span>
         </div>
-        <button type="button" :disabled="importing !== null || !book.files.length" :aria-label="`Import ${book.title}`" @click="importBook(book)">
-          {{ importing === book.id ? "Importing …" : book.mediaId ? "Import again" : "Import" }}
+        <button type="button" :disabled="importing !== null || !book.files.length" :aria-label="t('Import {title}', { title: book.title })" @click="importBook(book)">
+          {{ importing === book.id ? t("Importing …") : book.mediaId ? t("Import again") : t("Import") }}
         </button>
       </li>
     </ul>
-    <p v-if="loading" class="muted">Loading …</p>
-    <button v-else-if="books.length < total" type="button" @click="load(page + 1)">Show more</button>
-    <p v-if="!loading && !error && books.length === 0" class="muted">No EPUB or MOBI books found.</p>
+    <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
+    <button v-else-if="books.length < total" type="button" @click="load(page + 1)">{{ t("Show more") }}</button>
+    <p v-if="!loading && !error && books.length === 0" class="muted">{{ t("No EPUB or MOBI books found.") }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </section>
 </template>

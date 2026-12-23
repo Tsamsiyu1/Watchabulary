@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
-import { api, type ReviewExample, type SentenceMeaning } from "../api/client";
+import { countLabel, api, type ReviewExample, type SentenceMeaning } from "../api/client";
 import { learningLanguage, nativeLanguage } from "../settings";
 import TranslatedSentence from "./TranslatedSentence.vue";
+import { t } from "../i18n";
 
 /** Heißt das Wort in den Beispielsätzen Verschiedenes, stehen hier die Bedeutungen mit ihren Sätzen, sonst der Slot. */
 const props = defineProps<{ examples: ReviewExample[]; canTranslate: boolean }>();
@@ -25,12 +26,12 @@ watch(
 
 <template>
   <section v-if="groups.length > 1" class="sentence-meanings">
-    <p class="muted">Different meanings in your sentences</p>
+    <p class="muted">{{ t("Different meanings in your sentences") }}</p>
     <ul>
       <li v-for="group in groups" :key="group.meaning">
         <p>
           <strong :lang="nativeLanguage">{{ group.meaning }}</strong>
-          <span class="muted"> · {{ group.count }} {{ group.count === 1 ? "sentence" : "sentences" }}</span>
+          <span class="muted"> · {{ countLabel(group.count, "sentence") }}</span>
         </p>
         <p v-for="example in group.examples" :key="example.text" class="sentence-meaning">
           <span :lang="learningLanguage"

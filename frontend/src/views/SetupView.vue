@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { signUp } from "../auth";
+import { t } from "../i18n";
 
 const router = useRouter();
 
@@ -15,7 +16,7 @@ const error = ref<string | null>(null);
 async function submit() {
   error.value = null;
   if (password.value !== passwordRepeat.value) {
-    error.value = "The passwords do not match";
+    error.value = t("The passwords do not match");
     return;
   }
 
@@ -35,26 +36,26 @@ async function submit() {
 <template>
   <div class="auth">
     <form class="card auth-card" @submit.prevent="submit">
-      <h1>Welcome to Watchabulary</h1>
-      <p class="muted hint">Create the admin account first. Then choose your languages, and Watchabulary downloads the dictionary for them.</p>
+      <h1>{{ t("Welcome to Watchabulary") }}</h1>
+      <p class="muted hint">{{ t("Create the admin account first. Then choose your languages, and Watchabulary downloads the dictionary for them.") }}</p>
 
       <label>
-        Username
+        {{ t("Username") }}
         <input v-model="username" autocomplete="username" minlength="3" maxlength="32" required />
       </label>
       <label>
-        Password (at least 8 characters)
+        {{ t("Password (at least 8 characters)") }}
         <input v-model="password" type="password" autocomplete="new-password" minlength="8" required />
       </label>
       <label>
-        Repeat password
+        {{ t("Repeat password") }}
         <input v-model="passwordRepeat" type="password" autocomplete="new-password" required />
       </label>
 
       <p v-if="error" class="error">{{ error }}</p>
 
       <button type="submit" class="primary" :disabled="busy">
-        {{ busy ? "One moment …" : "Create admin account" }}
+        {{ busy ? t("One moment …") : t("Create admin account") }}
       </button>
     </form>
   </div>

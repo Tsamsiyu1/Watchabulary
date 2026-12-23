@@ -1,9 +1,10 @@
 import type { Access, AdminTitle } from "./api/client";
+import { t, type MessageKey } from "./i18n";
 
 /** Bibliotheken der App (media.type). Andere kommen dazu, sobald es Titel davon gibt. */
-const LIBRARY_NAMES: Record<string, string> = { anime: "Anime", series: "Series", movie: "Movies", book: "Books" };
+const LIBRARY_NAMES: Record<string, MessageKey> = { anime: "Anime", series: "Series", movie: "Movies", book: "Books" };
 
-export const libraryName = (type: string) => LIBRARY_NAMES[type] ?? type;
+export const libraryName = (type: string) => (LIBRARY_NAMES[type] ? t(LIBRARY_NAMES[type]) : type);
 export const libraryTypes = (titles: AdminTitle[], access?: Access) => [
   ...new Set([...Object.keys(LIBRARY_NAMES), ...titles.map((title) => title.type), ...(access?.libraries ?? [])]),
 ];
@@ -23,12 +24,12 @@ export const isAllowed = (access: Access, title: AdminTitle) =>
 
 /** Kurz in einer Zeile, z. B. "Anime, Movies · up to age 12 · 1 exception" */
 export function describeAccess(access: Access): string {
-  const libraries = access.libraries === null ? "All libraries" : access.libraries.map(libraryName).join(", ") || "No library";
+  const libraries = access.libraries === null ? t("All libraries") : access.libraries.map(libraryName).join(", ") || t("No library");
   const exceptions = access.titles.length;
   return [
     libraries,
-    access.maxAge === null ? null : `up to age ${access.maxAge}${access.allowUnrated ? " or unrated" : ""}`,
-    exceptions ? `${exceptions} ${exceptions === 1 ? "exception" : "exceptions"}` : null,
+    access.maxAge === null ? null : access.allowUnrated ? t("up to age {age} or unrated", { age: access.maxAge }) : t("up to age {age}", { age: access.maxAge }),
+    exceptions ? t("{n} exception|{n} exceptions", { n: exceptions }) : null,
   ]
     .filter(Boolean)
     .join(" · ");

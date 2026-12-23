@@ -11,27 +11,29 @@ import TranslatedSentence from "./TranslatedSentence.vue";
 import LanguageTabs from "./LanguageTabs.vue";
 import ProcessWords from "./ProcessWords.vue";
 import WordCorrection from "./WordCorrection.vue";
+import TextWith from "./TextWith.vue";
+import { formatNumber, t, type MessageKey } from "../i18n";
 
 /** Wörter in den Server-Einstellungen: falsch erkannte berichtigen, Lesung und Bedeutung ändern, entfernen, zurückholen. */
 const emit = defineEmits<{ open: [count: number] }>();
 const route = useRoute();
 
-const filters: { id: WordFilter; label: string }[] = [
+const filters: { id: WordFilter; label: MessageKey }[] = [
   { id: "attention", label: "Needs attention" },
   { id: "all", label: "All words" },
   { id: "removed", label: "Removed" },
 ];
-const hints: Record<WordFilter, string> = {
+const hints: Record<WordFilter, MessageKey> = {
   attention: "These words have no meaning, so nobody can learn them, or someone reported a mistake. Correct the word, add a meaning, or remove what is not a word.",
   all: "Changes apply to everyone.",
   removed: "Removed words are hidden everywhere, also in later imports. Restoring one brings back its learning progress.",
 };
-const posLabels: Record<string, string> = {
+const posLabels: Record<string, MessageKey> = {
   NOUN: "noun", VERB: "verb", ADJ: "adjective", ADV: "adverb", PRON: "pronoun", DET: "determiner",
   INTJ: "interjection", CONJ: "conjunction", PREP: "preposition", NUM: "number", PREFIX: "prefix", SUFFIX: "suffix",
 };
 
-const reasonLabels: Record<ReportReason, string> = {
+const reasonLabels: Record<ReportReason, MessageKey> = {
   word: "Wrong word",
   meaning: "Wrong translation",
   reading: "Wrong reading",
@@ -63,10 +65,8 @@ const translating = ref<number | null>(null);
 /** Übersetzte Beispielsätze je Wort */
 const sentences = reactive(new Map<number, TranslatedExample[]>());
 
-const number = (value: number) => value.toLocaleString("en-US");
 const words = computed(() => page.value?.words ?? []);
 const allSelected = computed(() => words.value.length > 0 && words.value.every((w) => selected.value.has(w.id)));
-const count = (n: number) => `${number(n)} ${n === 1 ? "word" : "words"}`;
 
 /** Nur die letzte Anfrage zählt, sonst überholt beim Tippen eine alte Antwort die neue. */
 let latest = 0;
@@ -135,7 +135,9 @@ const setRemoved = (ids: number[], removed: boolean) =>
     if (editing.value !== null && ids.includes(editing.value)) editing.value = null;
     drop(ids);
     await refreshCounts();
-    return `${count(ids.length)} ${removed ? "removed. You can restore them under Removed." : "restored."}`;
+    return removed
+      ? t("{n} word removed. You can restore it under Removed.|{n} words removed. You can restore them under Removed.", { n: ids.length })
+      : t("{n} word restored.|{n} words restored.", { n: ids.length });
   });
 
 function edit(word: AdminWord) {
@@ -225,7 +227,6 @@ const dismiss = (word: AdminWord) =>
     await refreshCounts();
   });
 
-const places = (n: number) => `${number(n)} ${n === 1 ? "place" : "places"}`;
 const save = (word: AdminWord) =>
   run(async () => {
     const meanings = lines(form.meanings);
@@ -237,14 +238,15 @@ const save = (word: AdminWord) =>
       else drop([word.id]);
       if (target.id !== left?.id) update(target);
       await refreshCounts();
-      const rest = left && left.id !== target.id ? ` ${word.baseForm} still has ${places(left.occurrenceCount)}.` : "";
-      return `${places(moved)} changed to ${target.baseForm}.${rest}`;
+      const changed = t("{n} place changed to {word}.|{n} places changed to {word}.", { n: moved, word: target.baseForm });
+      const rest = left && left.id !== target.id ? t("{word} still has {n} place.|{word} still has {n} places.", { word: word.baseForm, n: left.occurrenceCount }) : "";
+      return [changed, rest].filter(Boolean).join(" ");
     }
     await api.updateWord(word.id, { reading, meanings });
     editing.value = null;
     update({ ...word, reading, meanings, reports: [] });
     await refreshCounts();
-    return `${word.baseForm} saved.`;
+    return t("{word} saved.", { word: word.baseForm });
   });
 
 const parts = ({ text, positionStart, positionEnd }: Pick<TranslatedExample, "text" | "positionStart" | "positionEnd">) => [
@@ -261,9 +263,9 @@ onMounted(async () => {
 
 <template>
   <section class="card word-manager">
-    <h2>Words</h2>
-    <LanguageTabs v-model="language" label="Language of the words" />
-    <div class="subtitle-sources" role="group" aria-label="Which words">
+    <h2>{{ t("Words") }}</h2>
+    <LanguageTabs v-model="language" :label="t('Language of the words')" />
+    <div class="subtitle-sources" role="group" :aria-label="t('Which words')">
       <button
         v-for="entry in filters"
         :key="entry.id"
@@ -272,47 +274,46 @@ onMounted(async () => {
         :aria-pressed="filter === entry.id"
         @click="filter = entry.id"
       >
-        {{ entry.label }}<template v-if="page"> ({{ number(page.counts[entry.id]) }})</template>
+        {{ t(entry.label) }}<template v-if="page"> ({{ formatNumber(page.counts[entry.id]) }})</template>
       </button>
     </div>
     <p class="muted">
-      {{ hints[filter] }}
+      {{ t(hints[filter]) }}
       <template v-if="filter === 'attention' && !canTranslate">
-        To get suggestions, set up
-        <RouterLink :to="{ name: 'connections', params: { tab: 'translation' } }">DeepL</RouterLink>.
+        <TextWith text="To get suggestions, set up {link}."><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'translation' } }">DeepL</RouterLink></template></TextWith>
       </template>
     </p>
 
     <ProcessWords v-if="filter !== 'removed'" :language="language" :can-translate="canTranslate" @done="reset" />
 
     <div class="word-bar">
-      <input v-model="search" type="search" :placeholder="language === 'ja' ? 'Search (word, reading, meaning)' : 'Search (word, meaning)'" aria-label="Search words" />
-      <label class="check"><input type="checkbox" :checked="allSelected" :disabled="!words.length" @change="toggleAll" /> Select all shown</label>
+      <input v-model="search" type="search" :placeholder="language === 'ja' ? t('Search (word, reading, meaning)') : t('Search (word, meaning)')" :aria-label="t('Search words')" />
+      <label class="check"><input type="checkbox" :checked="allSelected" :disabled="!words.length" @change="toggleAll" /> {{ t("Select all shown") }}</label>
       <button
         type="button"
         :class="{ danger: filter !== 'removed' }"
         :disabled="busy || !selected.size"
         @click="setRemoved([...selected], filter !== 'removed')"
       >
-        {{ filter === "removed" ? "Restore" : "Remove" }} selected<template v-if="selected.size"> ({{ selected.size }})</template>
+        {{ filter === "removed" ? t("Restore selected") : t("Remove selected") }}<template v-if="selected.size"> ({{ selected.size }})</template>
       </button>
     </div>
 
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="page && !words.length" class="muted">
-      {{ search.trim() ? "No words found." : filter === "attention" ? "Nothing to do, every word has a meaning and nobody reported a mistake." : "No words here." }}
+      {{ search.trim() ? t("No words found.") : filter === "attention" ? t("Nothing to do, every word has a meaning and nobody reported a mistake.") : t("No words here.") }}
     </p>
 
     <ul class="user-list">
       <li v-for="word in words" :key="word.id">
         <div class="word-row">
-          <input type="checkbox" :checked="selected.has(word.id)" :aria-label="`Select ${word.baseForm}`" @change="toggle(word.id)" />
+          <input type="checkbox" :checked="selected.has(word.id)" :aria-label="t('Select {word}', { word: word.baseForm })" @change="toggle(word.id)" />
           <div>
             <strong :lang="language">{{ word.baseForm }}</strong>
             <span v-if="word.reading" :lang="language">（{{ word.reading }}）</span>
-            <span class="muted"> {{ posLabels[word.pos] ?? word.pos.toLowerCase() }} · {{ word.occurrenceCount }}×</span>
-            <p>{{ word.meanings.join(", ") || "No meaning" }}</p>
+            <span class="muted"> {{ posLabels[word.pos] ? t(posLabels[word.pos]) : word.pos.toLowerCase() }} · {{ word.occurrenceCount }}×</span>
+            <p>{{ word.meanings.join(", ") || t("No meaning") }}</p>
             <p v-if="word.example" class="muted" :lang="language">
               {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
             </p>
@@ -324,25 +325,25 @@ onMounted(async () => {
               <p><TranslatedSentence :translation="example" /></p>
             </template>
             <div v-for="report in word.reports" :key="report.id" class="word-report">
-              <strong>{{ reasonLabels[report.reason] }}</strong> (reported by {{ report.user }})<template v-if="report.note">: {{ report.note }}</template>
+              <TextWith text="{bold} (reported by {user})" :values="{ user: report.user }"><template #bold><strong>{{ t(reasonLabels[report.reason]) }}</strong></template></TextWith><template v-if="report.note">: {{ report.note }}</template>
               <p v-if="report.example && report.example.occurrenceId !== word.example?.occurrenceId" class="muted" :lang="language">
                 {{ parts(report.example)[0] }}<mark>{{ parts(report.example)[1] }}</mark>{{ parts(report.example)[2] }}
               </p>
             </div>
           </div>
           <div class="user-actions">
-            <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
-              ▶ Scene
+            <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" :title="t('Play a scene with this word, a different one each time')" @click="showScene(word)">
+              ▶ {{ t("Scene") }}
             </button>
-            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate the word in its sentences with DeepL" @click="translate(word)">
-              {{ translating === word.id ? "Translating …" : "Translate" }}
+            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" :title="t('Translate the word in its sentences with DeepL')" @click="translate(word)">
+              {{ translating === word.id ? t("Translating …") : t("Translate") }}
             </button>
-            <button v-if="word.reports.length" type="button" :disabled="busy" title="Nothing to change, close the report" @click="dismiss(word)">Dismiss report</button>
+            <button v-if="word.reports.length" type="button" :disabled="busy" :title="t('Nothing to change, close the report')" @click="dismiss(word)">{{ t("Dismiss report") }}</button>
             <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">
-              {{ editing === word.id ? "Cancel" : "Edit" }}
+              {{ editing === word.id ? t("Cancel") : t("Edit") }}
             </button>
             <button type="button" :class="{ danger: !word.removed }" :disabled="busy" @click="setRemoved([word.id], !word.removed)">
-              {{ word.removed ? "Restore" : "Remove" }}
+              {{ word.removed ? t("Restore") : t("Remove") }}
             </button>
           </div>
         </div>
@@ -356,27 +357,27 @@ onMounted(async () => {
             @add="addMeanings"
           />
           <label v-if="language === 'ja'">
-            Reading
+            {{ t("Reading") }}
             <input v-model="form.reading" :lang="language" maxlength="100" />
           </label>
           <label>
-            Meanings (one per line)
+            {{ t("Meanings (one per line)") }}
             <textarea v-model="form.meanings" rows="4" />
           </label>
           <label>
-            Take the meanings from this dictionary entry
+            {{ t("Take the meanings from this dictionary entry") }}
             <span class="lookup">
               <input v-model="form.lookup" :lang="language" maxlength="100" @keydown.enter.prevent="lookup(word)" />
-              <button type="button" :disabled="busy || !form.lookup.trim()" @click="lookup(word)">Look up</button>
+              <button type="button" :disabled="busy || !form.lookup.trim()" @click="lookup(word)">{{ t("Look up") }}</button>
             </span>
           </label>
           <p v-if="lookupError" class="error" role="alert">{{ lookupError }}</p>
-          <button type="submit" class="primary" :disabled="busy || !correctionReady">Save</button>
+          <button type="submit" class="primary" :disabled="busy || !correctionReady">{{ t("Save") }}</button>
         </form>
       </li>
     </ul>
     <button v-if="page && words.length < page.total" type="button" :disabled="busy" @click="run(() => load(words.length))">
-      Show more ({{ number(page.total - words.length) }} left)
+      {{ t("Show more ({left} left)", { left: page.total - words.length }) }}
     </button>
   </section>
 </template>

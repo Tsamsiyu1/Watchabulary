@@ -3,9 +3,10 @@ import { computed, onMounted, ref } from "vue";
 
 import { api, countLabel, isBook, unitLabel, type ImportResult, type Media, type MediaUnit } from "../api/client";
 import { authConfig } from "../auth";
-import { languageNames } from "../languages";
+import { languageName } from "../languages";
 import { learningLanguage } from "../settings";
 import SubtitleSearch from "./SubtitleSearch.vue";
+import { t } from "../i18n";
 
 /** Importiertes in den Server-Einstellungen: Untertitel ändern oder löschen, Bücher löschen. */
 type Entry = Omit<Media, "progress">;
@@ -51,7 +52,7 @@ function toggle(unit: MediaUnit) {
 const onReplaced = (entry: Entry, unit: MediaUnit, result: ImportResult) =>
   run(async () => {
     changing.value = null;
-    return `Subtitles changed for ${nameOf(entry, unit)} (${lines(result.subtitleCount)}).`;
+    return t("Subtitles changed for {name} ({lines}).", { name: nameOf(entry, unit), lines: lines(result.subtitleCount) });
   });
 
 function onFile(entry: Entry, unit: MediaUnit, event: Event) {
@@ -63,24 +64,24 @@ function onFile(entry: Entry, unit: MediaUnit, event: Event) {
   run(async () => {
     const result = await api.replaceSubtitles(unit.id, file);
     changing.value = null;
-    return `Subtitles changed for ${nameOf(entry, unit)} (${lines(result.subtitleCount)}).`;
+    return t("Subtitles changed for {name} ({lines}).", { name: nameOf(entry, unit), lines: lines(result.subtitleCount) });
   });
 }
 
 function remove(entry: Entry, unit: MediaUnit) {
   const name = nameOf(entry, unit);
-  if (!window.confirm(`Delete the subtitles of ${name}? It disappears from the library for everyone. Learned words are kept.`)) return;
+  if (!window.confirm(t("Delete the subtitles of {name}? It disappears from the library for everyone. Learned words are kept.", { name }))) return;
   run(async () => {
     await api.deleteMediaUnit(unit.id);
-    return `Deleted ${name}.`;
+    return t("Deleted {name}.", { name });
   });
 }
 
 function removeBook(entry: Entry) {
-  if (!window.confirm(`Delete the book ${entry.title}? It disappears from the library for everyone. Learned words are kept.`)) return;
+  if (!window.confirm(t("Delete the book {title}? It disappears from the library for everyone. Learned words are kept.", { title: entry.title }))) return;
   run(async () => {
     await api.deleteMedia(entry.id);
-    return `Deleted ${entry.title}.`;
+    return t("Deleted {title}.", { title: entry.title });
   });
 }
 
@@ -103,19 +104,19 @@ onMounted(async () => {
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section class="card subtitle-manager">
-      <h2>Imported subtitles</h2>
-      <p class="muted">Change the subtitles of an episode or movie, or delete them. Learned words are kept either way.</p>
-      <p v-if="loading" class="muted">Loading …</p>
-      <p v-else-if="works.length === 0" class="muted">Nothing imported yet.</p>
+      <h2>{{ t("Imported subtitles") }}</h2>
+      <p class="muted">{{ t("Change the subtitles of an episode or movie, or delete them. Learned words are kept either way.") }}</p>
+      <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
+      <p v-else-if="works.length === 0" class="muted">{{ t("Nothing imported yet.") }}</p>
 
       <details v-for="entry in works" :key="entry.id" :open="works.length === 1">
         <summary>
           <strong>{{ entry.title }}</strong>
-          <span v-if="mixed" class="badge">{{ languageNames[entry.language] }}</span>
+          <span v-if="mixed" class="badge">{{ languageName(entry.language) }}</span>
           <span v-if="entry.units.some((u) => u.number !== null)" class="muted">
-            {{ entry.units.length }} {{ entry.units.length === 1 ? "episode" : "episodes" }}
+            {{ countLabel(entry.units.length, "episode") }}
           </span>
-          <span v-else class="muted">Movie</span>
+          <span v-else class="muted">{{ t("Movie") }}</span>
         </summary>
         <ul class="user-list">
           <li v-for="unit in entry.units" :key="unit.id">
@@ -127,9 +128,9 @@ onMounted(async () => {
               </div>
               <div class="user-actions">
                 <button type="button" :disabled="busy" :aria-expanded="changing === unit.id" @click="toggle(unit)">
-                  {{ changing === unit.id ? "Cancel" : "Change" }}
+                  {{ changing === unit.id ? t("Cancel") : t("Change") }}
                 </button>
-                <button type="button" class="danger" :disabled="busy" @click="remove(entry, unit)">Delete</button>
+                <button type="button" class="danger" :disabled="busy" @click="remove(entry, unit)">{{ t("Delete") }}</button>
               </div>
             </div>
             <div v-if="changing === unit.id" class="subtitle-change">
@@ -142,11 +143,11 @@ onMounted(async () => {
                 @close="changing = null"
               />
               <p v-else class="muted">
-                {{ unit.jellyfinItemId ? "Add a Jellyfin API key under Connections to search for subtitles." : "The search needs an episode imported from Jellyfin." }}
+                {{ unit.jellyfinItemId ? t("Add a Jellyfin API key under Connections to search for subtitles.") : t("The search needs an episode imported from Jellyfin.") }}
               </p>
               <label class="file-drop">
                 <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" :disabled="busy" @change="onFile(entry, unit, $event)" />
-                <span>{{ busy ? "Analyzing …" : "Use a subtitle file …" }}</span>
+                <span>{{ busy ? t("Analyzing …") : t("Use a subtitle file …") }}</span>
               </label>
             </div>
           </li>
@@ -155,17 +156,17 @@ onMounted(async () => {
     </section>
 
     <section v-if="books.length" class="card">
-      <h2>Imported books</h2>
-      <p class="muted">To replace a book, import it again. Learned words are kept.</p>
+      <h2>{{ t("Imported books") }}</h2>
+      <p class="muted">{{ t("To replace a book, import it again. Learned words are kept.") }}</p>
       <ul class="user-list">
         <li v-for="entry in books" :key="entry.id" class="user-row">
           <div>
             <RouterLink v-if="canOpen(entry)" :to="{ name: 'series', params: { id: entry.id } }">{{ entry.title }}</RouterLink>
             <span v-else>{{ entry.title }}</span>
-            <p class="muted">{{ [mixed && languageNames[entry.language], entry.author, countLabel(entry.units.length, "chapter")].filter(Boolean).join(" · ") }}</p>
+            <p class="muted">{{ [mixed && languageName(entry.language), entry.author, countLabel(entry.units.length, "chapter")].filter(Boolean).join(" · ") }}</p>
           </div>
           <div class="user-actions">
-            <button type="button" class="danger" :disabled="busy" @click="removeBook(entry)">Delete</button>
+            <button type="button" class="danger" :disabled="busy" @click="removeBook(entry)">{{ t("Delete") }}</button>
           </div>
         </li>
       </ul>

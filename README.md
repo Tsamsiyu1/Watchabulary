@@ -37,7 +37,8 @@ data/                    Local data (not in Git): database, JMdict, WikDict
 
 After signing in for the first time, each user first chooses their own language (German or English) and then the language they want to learn (Japanese or English). Both can be changed under "Account" → "Languages". For now, learning English only works with German as your own language.
 
-- Meanings and sentences translated with DeepL appear in your own language. If a Japanese word has no German meaning, the English one is shown. The interface itself is in English.
+- The interface, meanings and sentences translated with DeepL appear in your own language, and so do error messages and the reminders on your phone. Before signing in, the language of the browser counts. If a Japanese word has no German meaning, the English one is shown.
+- Anki decks always have English field names and grammar labels. To Anki, other field names would be a different note type, and cards you already imported could no longer be updated.
 - Library, trainer, statistics and lists only show the language you are learning. When you switch, your progress in the other language is kept.
 - You can only choose languages that already have something to learn, meaning words from imported titles or your own lists. On a new server, the admin therefore only chooses their own language at first, and the language to learn after the first import.
 - Under "Server settings" → "Languages", an admin decides which learning languages are active, at least one. Anyone learning a language that gets switched off chooses again. Titles and progress are kept and come back when it is switched on again.
@@ -46,6 +47,17 @@ After signing in for the first time, each user first chooses their own language 
 - Anyone who already had an account before version 0.9 keeps learning Japanese with English meanings.
 
 The languages are defined in `backend/src/languages.ts` and `frontend/src/languages.ts`. Another learning language needs an entry there, plus a text analysis and a dictionary in `backend/src/lib/language-tools.ts`.
+
+### Interface texts
+
+The code contains the English texts, which are also the keys of the translations: `t("Save")`, with placeholders `t("Delete {name}?", { name })`, with singular and plural `t("{n} word|{n} words", { n })`. A new text needs its translation in `frontend/src/i18n/de.ts`, otherwise the type check fails. The server always answers in English, and the interface translates its messages with `frontend/src/i18n/de-server.ts`. A test checks whether one is missing there.
+
+Another interface language needs:
+
+1. an entry in `nativeLanguages` in both `languages.ts` files,
+2. a file like `de.ts` along with `de-server.ts`, and an entry in `loaders` and `locales` in `frontend/src/i18n/index.ts`,
+3. the reminder texts in `backend/src/reminders/reminders.ts`,
+4. if possible, meanings in this language, otherwise the English ones are shown.
 
 ## Learning mode: forms or base forms
 
@@ -632,7 +644,7 @@ All routes except `/api/health` and `/api/auth/*` require signing in; `/api/v1/s
 ## Tests
 
 ```bash
-npm test               # backend (Vitest), with SQLite
+npm test               # backend and frontend (Vitest), with SQLite
 npm run test:postgres -w backend   # the same with Postgres, runs in the test process without a server
 npm run typecheck      # backend and frontend
 ```

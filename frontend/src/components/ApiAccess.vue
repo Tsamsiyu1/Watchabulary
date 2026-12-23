@@ -2,6 +2,8 @@
 import { ref } from "vue";
 
 import { api } from "../api/client";
+import TextWith from "./TextWith.vue";
+import { formatDate, t } from "../i18n";
 
 /** Persönliches API-Token: aus, bis der Nutzer es einschaltet. Zu sehen ist es nur direkt nach dem Erzeugen. */
 const createdAt = ref<string | null>(null);
@@ -46,7 +48,7 @@ const turnOff = () =>
     await api.deleteApiToken();
     token.value = null;
     createdAt.value = null;
-    message.value = "API access is off. The token no longer works.";
+    message.value = t("API access is off. The token no longer works.");
   });
 
 async function copy(event: Event) {
@@ -62,10 +64,9 @@ load();
 
 <template>
   <section class="card">
-    <h2>API access</h2>
+    <h2>{{ t("API access") }}</h2>
     <p class="muted">
-      Lets other programs, such as Home Assistant, read your current numbers: due cards, today's reviews, known words and your streak. The token
-      cannot change anything and only works for your account.
+      {{ t("Lets other programs, such as Home Assistant, read your current numbers: due cards, today's reviews, known words and your streak. The token cannot change anything and only works for your account.") }}
     </p>
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
@@ -74,28 +75,28 @@ load();
       <template v-if="createdAt">
         <template v-if="token">
           <label>
-            Your token
+            {{ t("Your token") }}
             <span class="api-token">
               <input :value="token" readonly autocomplete="off" spellcheck="false" @focus="($event.target as HTMLInputElement).select()" />
-              <button type="button" @click="copy">{{ copied ? "Copied" : "Copy" }}</button>
+              <button type="button" @click="copy">{{ copied ? t("Copied") : t("Copy") }}</button>
             </span>
           </label>
-          <p class="muted">Copy it now, it is not shown again.</p>
+          <p class="muted">{{ t("Copy it now, it is not shown again.") }}</p>
         </template>
         <p v-else>
-          On, token created {{ new Date(createdAt).toLocaleDateString("en", { dateStyle: "long" }) }}. If you no longer have it, generate a new one.
+          {{ t("On, token created on {date}. If you no longer have it, generate a new one.", { date: formatDate(createdAt, { dateStyle: "long" }) }) }}
         </p>
         <p class="muted api-request">
-          Address: <code>{{ address }}</code><br />
-          Header: <code>Authorization: Bearer {{ token ? token.slice(0, 6) + "…" : "your token" }}</code>
+          <TextWith text="Address: {code}"><template #code><code>{{ address }}</code></template></TextWith><br />
+          <TextWith text="Header: {code}"><template #code><code>Authorization: Bearer {{ token ? token.slice(0, 6) + "…" : t("your token") }}</code></template></TextWith>
         </p>
         <div class="reminder-actions">
-          <button type="button" :disabled="busy" @click="create">Generate new token</button>
-          <button type="button" :disabled="busy" @click="turnOff">Turn off</button>
+          <button type="button" :disabled="busy" @click="create">{{ t("Generate new token") }}</button>
+          <button type="button" :disabled="busy" @click="turnOff">{{ t("Turn off") }}</button>
         </div>
-        <p class="muted">With a new token the old one stops working at once.</p>
+        <p class="muted">{{ t("With a new token the old one stops working at once.") }}</p>
       </template>
-      <button v-else type="button" :disabled="busy" @click="create">Turn on</button>
+      <button v-else type="button" :disabled="busy" @click="create">{{ t("Turn on") }}</button>
     </div>
   </section>
 </template>

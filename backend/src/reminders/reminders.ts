@@ -2,8 +2,9 @@ import { and, eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { pushDevices } from "../db/schema.js";
+import type { NativeLanguage } from "../languages.js";
 import { getReviewCounts } from "../review/review.js";
-import { getLearningMode } from "../users/settings.js";
+import { getLearningMode, getNativeLanguage } from "../users/settings.js";
 import { learningDayStart, localTime } from "./local-time.js";
 import type { PushMessage, PushSender, PushTarget } from "./push.js";
 
@@ -49,14 +50,28 @@ export async function removeDevice(db: Db, userId: number, endpoint: string) {
   await db.delete(pushDevices).where(ownDevice(userId, endpoint)).run();
 }
 
-export function reminderMessage(due: number): PushMessage {
-  return {
+/** Benachrichtigungen erscheinen ohne die App, deshalb übersetzt sie der Server und nicht wie sonst die Oberfläche */
+const texts: Record<NativeLanguage, { title: string; waiting: (due: number) => string; test: string }> = {
+  en: {
     title: "Time to review",
-    body: `${due} ${due === 1 ? "card is" : "cards are"} waiting for you.`,
-    url: "/review",
-    badge: due,
-  };
-}
+    waiting: (due) => `${due} ${due === 1 ? "card is" : "cards are"} waiting for you.`,
+    test: "Reminders work on this device.",
+  },
+  de: {
+    title: "Zeit zum Wiederholen",
+    waiting: (due) => (due === 1 ? "1 Karte wartet auf dich." : `${due} Karten warten auf dich.`),
+    test: "Erinnerungen funktionieren auf diesem Gerät.",
+  },
+};
+
+export const reminderMessage = (due: number, language: NativeLanguage): PushMessage => ({
+  title: texts[language].title,
+  body: texts[language].waiting(due),
+  url: "/review",
+  badge: due,
+});
+
+export const testMessage = (language: NativeLanguage): PushMessage => ({ title: "Watchabulary", body: texts[language].test, url: "/review" });
 
 /** Erinnert alle Geräte, bei denen es so weit ist, höchstens einmal am Tag und nur, wenn Karten anstehen. */
 export async function sendReminders(
@@ -73,7 +88,7 @@ export async function sendReminders(
       const mode = await getLearningMode(db, device.userId);
       const counts = await getReviewCounts(db, device.userId, { mode, dayStart: learningDayStart(now, device.timeZone), now });
       const due = counts.new + counts.learning + counts.review;
-      if (due > 0 && (await push.send(device, reminderMessage(due))) === "gone") {
+      if (due > 0 && (await push.send(device, reminderMessage(due, await getNativeLanguage(db, device.userId)))) === "gone") {
         await db.delete(pushDevices).where(eq(pushDevices.id, device.id)).run();
         continue;
       }

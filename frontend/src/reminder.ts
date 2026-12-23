@@ -2,6 +2,7 @@ import { ref } from "vue";
 
 import { api, type Reminder } from "./api/client";
 import { isApple, isInstalled } from "./install";
+import { t } from "./i18n";
 
 /** Erinnerung auf diesem Gerät, null = aus */
 export const reminder = ref<Reminder | null>(null);
@@ -10,11 +11,11 @@ const canPush = () => "serviceWorker" in navigator && "PushManager" in window &&
 
 /** Warum hier keine Erinnerung möglich ist, null = sie ist möglich */
 export function reminderProblem(): string | null {
-  if (!window.isSecureContext) return "Reminders need an HTTPS address. Open Watchabulary with https:// to use them.";
+  if (!window.isSecureContext) return t("Reminders need an HTTPS address. Open Watchabulary with https:// to use them.");
   if (canPush()) return null;
   return isApple && !isInstalled.value
-    ? "On iPhone and iPad, reminders work once Watchabulary is on your Home Screen and you open it from there."
-    : "This browser does not support notifications.";
+    ? t("On iPhone and iPad, reminders work once Watchabulary is on your Home Screen and you open it from there.")
+    : t("This browser does not support notifications.");
 }
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -38,7 +39,7 @@ export async function loadReminder() {
 /** Einschalten oder die Uhrzeit ändern. Muss direkt auf einen Klick folgen, sonst fragt der Browser nicht um Erlaubnis. */
 export async function saveReminder(time: string) {
   if ((await Notification.requestPermission()) !== "granted") {
-    throw new Error("Notifications are blocked. Allow them for Watchabulary in the settings of your browser or phone.");
+    throw new Error(t("Notifications are blocked. Allow them for Watchabulary in the settings of your browser or phone."));
   }
   let subscription = await currentSubscription();
   if (!subscription || !reminder.value) {
@@ -62,6 +63,6 @@ export async function turnOffReminder() {
 
 export async function testReminder() {
   const subscription = await currentSubscription();
-  if (!subscription) throw new Error("Reminders are off on this device.");
+  if (!subscription) throw new Error(t("Reminders are off on this device."));
   await api.testReminder(subscription.endpoint);
 }

@@ -3,7 +3,9 @@ import { computed, ref, watch } from "vue";
 
 import { api, type ReviewCounts, type VocabularyProgress } from "../api/client";
 import { learningMode } from "../settings";
+import { reviewLabels } from "../stages";
 import StudyButton from "./StudyButton.vue";
+import { t } from "../i18n";
 
 /** Eine ganze Serie, ein Buch oder eine Staffel lernen und nur deren Karten abfragen. */
 const props = defineProps<{
@@ -40,11 +42,11 @@ watch(() => [props.mediaId, props.season, learningMode.value, props.progress], l
   <div class="deck-bar card">
     <div>
       <strong>{{ label }}</strong>
-      <span v-if="counts" class="muted">{{ counts.new }} new · {{ counts.learning + counts.review }} due</span>
+      <span v-if="counts" class="muted">{{ t("{new} new · {due} due", { new: counts.new, due: counts.learning + counts.review }) }}</span>
     </div>
     <div class="deck-actions">
       <StudyButton :target="scope" :name="name" :state="state" :included-by="includedBy" :book="kind === 'book'" @changed="$emit('changed')" />
-      <RouterLink :to="{ name: 'review', query }" class="button primary" :class="{ disabled: !due }">Review this {{ kind }}</RouterLink>
+      <RouterLink :to="{ name: 'review', query }" class="button primary" :class="{ disabled: !due }">{{ t(reviewLabels[kind]) }}</RouterLink>
     </div>
   </div>
 </template>

@@ -14,6 +14,7 @@ import { closeScene, currentScene } from "./scene";
 import { dueCounts, forgetSettings, languagesChosen, learningMode, saveLearningMode, settingsOf } from "./settings";
 import { useSignOut } from "./sign-out";
 import { videosAllowed } from "./videos";
+import { t } from "./i18n";
 
 const route = useRoute();
 const signOut = useSignOut();
@@ -48,13 +49,13 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
     </RouterLink>
     <div v-if="currentUser && languagesChosen" class="topbar-setting">
       <RouterLink to="/review" class="review-link">
-        Review<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
+        {{ t("Review") }}<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
       </RouterLink>
-      <RouterLink to="/lists" class="review-link">Lists</RouterLink>
-      <RouterLink to="/stats" class="review-link">Statistics</RouterLink>
-      <span class="muted mode-label">Learn by</span>
+      <RouterLink to="/lists" class="review-link">{{ t("Lists") }}</RouterLink>
+      <RouterLink to="/stats" class="review-link">{{ t("Statistics") }}</RouterLink>
+      <span class="muted mode-label">{{ t("Learn by") }}</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
-      <RouterLink v-if="currentUser.isAdmin" to="/settings" class="icon-link" title="Server settings" aria-label="Server settings">
+      <RouterLink v-if="currentUser.isAdmin" to="/settings" class="icon-link" :title="t('Server settings')" :aria-label="t('Server settings')">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
           <path
@@ -63,7 +64,7 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
         </svg>
       </RouterLink>
       <RouterLink to="/account" class="user-link">{{ currentUser.displayName }}</RouterLink>
-      <button type="button" class="link" @click="signOut">Sign out</button>
+      <button type="button" class="link" @click="signOut">{{ t("Sign out") }}</button>
     </div>
   </header>
   <main class="container">

@@ -9,7 +9,9 @@ import {
   type SubtitleSearchResult,
   type SubtitleSource,
 } from "../api/client";
-import { languageNames, type LearningLanguage } from "../languages";
+import { languageName, type LearningLanguage } from "../languages";
+import TextWith from "./TextWith.vue";
+import { t } from "../i18n";
 
 /**
  * Untertitel für eine Folge oder einen Film suchen und importieren.
@@ -37,7 +39,6 @@ const allSources: { id: SubtitleSource; label: string }[] = [
 ];
 /** Jimaku sammelt nur japanische Untertitel */
 const sources = allSources.filter(({ id }) => id !== "jimaku" || props.language === "ja");
-const languageName = languageNames[props.language];
 const selected = ref<SubtitleSource | null>(null);
 /** Ergebnis je Quelle, damit ein Wechsel nicht neu sucht */
 const searches = reactive<Partial<Record<SubtitleSource, Search>>>({});
@@ -77,20 +78,23 @@ async function searchIn(source: SubtitleSource) {
 }
 
 const emptyMessage = computed(() => {
+  const language = languageName(props.language);
   const plugins = current.value?.result?.providers;
-  if (selected.value !== "jellyfin") return `No ${languageName} subtitles found on ${currentLabel.value}.`;
-  if (plugins?.length === 0) return "Jellyfin has no active subtitle plugin.";
-  return `No ${languageName} subtitles found by Jellyfin's plugins${plugins ? ` (${plugins.join(", ")})` : ""}.`;
+  if (selected.value !== "jellyfin") return t("No {language} subtitles found on {source}.", { language, source: currentLabel.value });
+  if (plugins?.length === 0) return t("Jellyfin has no active subtitle plugin.");
+  return plugins
+    ? t("No {language} subtitles found by Jellyfin's plugins ({plugins}).", { language, plugins: plugins.join(", ") })
+    : t("No {language} subtitles found by Jellyfin's plugins.", { language });
 });
 
 function details(subtitle: RemoteSubtitle): string {
   return [
     subtitle.title,
     selected.value === "jellyfin" ? subtitle.provider : null,
-    subtitle.downloads === null ? null : `${subtitle.downloads.toLocaleString("en-US")} downloads`,
-    subtitle.hearingImpaired ? "hearing impaired" : null,
-    subtitle.forced ? "only partial" : null,
-    subtitle.machineTranslated ? "machine translated" : null,
+    subtitle.downloads === null ? null : t("{n} download|{n} downloads", { n: subtitle.downloads }),
+    subtitle.hearingImpaired ? t("hearing impaired") : null,
+    subtitle.forced ? t("only partial") : null,
+    subtitle.machineTranslated ? t("machine translated") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -111,7 +115,7 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
 
 <template>
   <div class="subtitle-search">
-    <div class="subtitle-sources" role="group" aria-label="Search subtitles on">
+    <div class="subtitle-sources" role="group" :aria-label="t('Search subtitles on')">
       <button
         v-for="source in sources"
         :key="source.id"
@@ -124,15 +128,15 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
       </button>
     </div>
 
-    <p v-if="!selected" class="muted">Choose where to search for {{ languageName }} subtitles.</p>
+    <p v-if="!selected" class="muted">{{ t("Choose where to search for {language} subtitles.", { language: languageName(language) }) }}</p>
 
     <template v-if="selected === 'jellyfin' && tracks.length > 0">
-      <h4>Already in Jellyfin</h4>
+      <h4>{{ t("Already in Jellyfin") }}</h4>
       <ul>
         <li v-for="track in tracks" :key="track.key">
           <span>
             <strong>{{ track.title }}</strong>
-            <span class="muted">{{ track.language ?? "no language set" }}<template v-if="!track.textBased"> · image subtitles, not readable</template></span>
+            <span class="muted">{{ track.language ?? t("no language set") }}<template v-if="!track.textBased"> · {{ t("image subtitles, not readable") }}</template></span>
           </span>
           <button
             v-if="track.textBased"
@@ -140,29 +144,28 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
             :disabled="importing !== null"
             @click="use(track.key, { mediaSourceId: track.mediaSourceId, subtitleIndex: track.index })"
           >
-            {{ importing === track.key ? "Importing …" : "Use" }}
+            {{ importing === track.key ? t("Importing …") : t("Use") }}
           </button>
         </li>
       </ul>
-      <h4>Found by plugins</h4>
+      <h4>{{ t("Found by plugins") }}</h4>
     </template>
 
     <template v-if="selected && current">
-      <p v-if="current.loading" class="muted">Searching {{ currentLabel }} …</p>
+      <p v-if="current.loading" class="muted">{{ t("Searching {source} …", { source: currentLabel }) }}</p>
       <p v-else-if="current.result && !current.result.configured" class="muted">
-        {{ currentLabel }} is not set up yet. Add an API key under
-        <RouterLink :to="{ name: 'connections', params: { tab: 'subtitles' } }">Connections</RouterLink>.
+        <TextWith text="{source} is not set up yet. Add an API key under {link}." :values="{ source: currentLabel }"><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'subtitles' } }">{{ t("Connections") }}</RouterLink></template></TextWith>
       </p>
       <p v-else-if="current.result?.results.length === 0" class="muted">{{ emptyMessage }}</p>
       <ul v-else-if="current.result">
         <li v-for="subtitle in current.result.results" :key="subtitle.id">
           <span>
             <strong>{{ subtitle.name }}</strong>
-            <span v-if="subtitle.hashMatch" class="badge">Matches your file</span>
+            <span v-if="subtitle.hashMatch" class="badge">{{ t("Matches your file") }}</span>
             <span class="muted">{{ details(subtitle) }}</span>
           </span>
           <button type="button" :disabled="importing !== null" @click="use(subtitle.id, { remoteSubtitleId: subtitle.id })">
-            {{ importing === subtitle.id ? "Importing …" : "Use" }}
+            {{ importing === subtitle.id ? t("Importing …") : t("Use") }}
           </button>
         </li>
       </ul>
@@ -170,6 +173,6 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
     </template>
 
     <p v-if="importError" class="error" role="alert">{{ importError }}</p>
-    <button type="button" class="link" @click="emit('close')">Close search</button>
+    <button type="button" class="link" @click="emit('close')">{{ t("Close search") }}</button>
   </div>
 </template>

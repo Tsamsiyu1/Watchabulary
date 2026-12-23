@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, type AdminWord, type Correction, type CorrectionPreview, type SourcedPlace, type WordPlace } from "../api/client";
+import { countLabel, api, type AdminWord, type Correction, type CorrectionPreview, type SourcedPlace, type WordPlace } from "../api/client";
 import type { LearningLanguage } from "../languages";
+import TextWith from "./TextWith.vue";
+import { t, type MessageKey } from "../i18n";
 
 /**
  * Teil des Formulars in der Wortliste: ein falsch erkanntes Wort um Buchstaben davor oder danach erweitern oder ganz
  * ändern. Zeigt alle Stellen, die das betrifft, und ob es das richtige Wort schon gibt.
  */
-const props = defineProps<{ word: AdminWord; language: LearningLanguage; posLabels: Record<string, string> }>();
+const props = defineProps<{ word: AdminWord; language: LearningLanguage; posLabels: Record<string, MessageKey> }>();
 const emit = defineEmits<{
   /** Die Änderung, null solange das Wort dasselbe ist. `ready` ist false, solange die Vorschau dazu fehlt. */
   change: [correction: Correction | null, ready: boolean];
@@ -175,7 +177,6 @@ const parts = (place: WordPlace, left = 0, right = 0) => [
   place.text.slice(place.positionStart - left, place.positionEnd + right),
   place.text.slice(place.positionEnd + right),
 ];
-const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "place" : "places"}`;
 const groups = computed<{ id: "matching" | "other"; places: SourcedPlace[] }[]>(() =>
   preview.value ? (["matching", "other"] as const).map((id) => ({ id, places: preview.value![id].places })).filter((group) => group.places.length) : [],
 );
@@ -186,47 +187,49 @@ const groups = computed<{ id: "matching" | "other"; places: SourcedPlace[] }[]>(
     <p class="correction-sentence" :lang="language">
       {{ parts(from, before, after)[0] }}<mark>{{ parts(from, before, after)[1] }}</mark>{{ parts(from, before, after)[2] }}
     </p>
-    <div class="correction-span" role="group" :aria-label="language === 'ja' ? 'Letters of the word' : 'Extent of the word'">
-      <button type="button" title="Add what comes before" aria-label="Add what comes before" :disabled="!moves.growLeft" @click="move(moves.growLeft)">+</button>
-      <button type="button" title="Take away at the start" aria-label="Take away at the start" :disabled="!moves.shrinkLeft" @click="move(moves.shrinkLeft)">−</button>
+    <div class="correction-span" role="group" :aria-label="language === 'ja' ? t('Letters of the word') : t('Extent of the word')">
+      <button type="button" :title="t('Add what comes before')" :aria-label="t('Add what comes before')" :disabled="!moves.growLeft" @click="move(moves.growLeft)">+</button>
+      <button type="button" :title="t('Take away at the start')" :aria-label="t('Take away at the start')" :disabled="!moves.shrinkLeft" @click="move(moves.shrinkLeft)">−</button>
       <strong :lang="language">{{ surface }}</strong>
-      <button type="button" title="Take away at the end" aria-label="Take away at the end" :disabled="!moves.shrinkRight" @click="move(moves.shrinkRight)">−</button>
-      <button type="button" title="Add what comes after" aria-label="Add what comes after" :disabled="!moves.growRight" @click="move(moves.growRight)">+</button>
+      <button type="button" :title="t('Take away at the end')" :aria-label="t('Take away at the end')" :disabled="!moves.shrinkRight" @click="move(moves.shrinkRight)">−</button>
+      <button type="button" :title="t('Add what comes after')" :aria-label="t('Add what comes after')" :disabled="!moves.growRight" @click="move(moves.growRight)">+</button>
     </div>
     <div class="correction-fields">
       <label>
-        Word (base form)
+        {{ t("Word (base form)") }}
         <input v-model="baseForm" :lang="language" maxlength="100" required @input="type" />
       </label>
       <label>
-        Type
+        {{ t("Type") }}
         <select v-model="pos" @change="posChosen = true">
-          <option v-for="(label, id) in posLabels" :key="id" :value="id">{{ label }}</option>
+          <option v-for="(label, id) in posLabels" :key="id" :value="id">{{ t(label) }}</option>
         </select>
       </label>
     </div>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="target" class="correction-note" role="status">
-      <strong :lang="language">{{ typed }}</strong> already exists ({{ posLabels[target.pos] ?? target.pos.toLowerCase() }}, {{ count(target.occurrenceCount) }}):
-      {{ target.meanings.join(", ") || "no meaning yet" }}<br />
-      The places below are added to it, and the meanings you save apply to all of them.
-      <template v-if="target.removed">It was removed, saving brings it back.</template>
+      <TextWith text="{word} already exists ({type}, {places}):" :values="{ type: posLabels[target.pos] ? t(posLabels[target.pos]) : target.pos.toLowerCase(), places: countLabel(target.occurrenceCount, 'place') }">
+        <template #word><strong :lang="language">{{ typed }}</strong></template>
+      </TextWith>
+      {{ target.meanings.join(", ") || t("no meaning yet") }}<br />
+      {{ t("The places below are added to it, and the meanings you save apply to all of them.") }}
+      <template v-if="target.removed">{{ t("It was removed, saving brings it back.") }}</template>
       <button v-if="word.meanings.length" type="button" class="text-link" @click="$emit('add', word.meanings)">
-        Also keep the meanings of <span :lang="language">{{ word.baseForm }}</span>
+        <TextWith text="Also keep the meanings of {word}"><template #word><span :lang="language">{{ word.baseForm }}</span></template></TextWith>
       </button>
     </p>
 
     <div v-for="group in groups" :key="group.id" class="correction-places">
       <p v-if="group.id === 'matching'">
-        <template v-if="changed">Change it here ({{ count(preview!.matching.total) }})</template>
-        <template v-else>Where it occurs ({{ count(preview!.matching.total) }})</template>
+        <template v-if="changed">{{ t("Change it here ({places})", { places: countLabel(preview!.matching.total, "place") }) }}</template>
+        <template v-else>{{ t("Where it occurs ({places})", { places: countLabel(preview!.matching.total, "place") }) }}</template>
         <template v-if="changed && preview!.matching.total > 1">
-          <button type="button" class="text-link" @click="chooseAll(true)">All</button>
-          <button type="button" class="text-link" @click="chooseAll(false)">Only the sentence above</button>
+          <button type="button" class="text-link" @click="chooseAll(true)">{{ t("All") }}</button>
+          <button type="button" class="text-link" @click="chooseAll(false)">{{ t("Only the sentence above") }}</button>
         </template>
       </p>
-      <p v-else>Other letters around it, stays <span :lang="language">{{ word.baseForm }}</span> ({{ count(preview!.other.total) }})</p>
+      <p v-else><TextWith text="Other letters around it, stays {word} ({places})" :values="{ places: countLabel(preview!.other.total, 'place') }"><template #word><span :lang="language">{{ word.baseForm }}</span></template></TextWith></p>
       <ul>
         <li v-for="place in group.places" :key="place.occurrenceId">
           <label v-if="group.id === 'matching' && changed" class="check">
@@ -241,20 +244,20 @@ const groups = computed<{ id: "matching" | "other"; places: SourcedPlace[] }[]>(
               <span :lang="language">{{ parts(place)[0] }}<mark>{{ parts(place)[1] }}</mark>{{ parts(place)[2] }}</span>
               <small class="muted">{{ place.source }}</small>
             </span>
-            <button v-if="place.occurrenceId !== from.occurrenceId" type="button" @click="startFrom(place)">Start from this one</button>
+            <button v-if="place.occurrenceId !== from.occurrenceId" type="button" @click="startFrom(place)">{{ t("Start from this one") }}</button>
           </template>
         </li>
         <li v-if="group.id === 'matching' && hidden">
-          <label v-if="changed" class="check"><input v-model="withHidden" type="checkbox" /> <span>and {{ count(hidden) }} more</span></label>
-          <span v-else class="muted">and {{ count(hidden) }} more</span>
+          <label v-if="changed" class="check"><input v-model="withHidden" type="checkbox" /> <span>{{ t("and {n} more place|and {n} more places", { n: hidden }) }}</span></label>
+          <span v-else class="muted">{{ t("and {n} more place|and {n} more places", { n: hidden }) }}</span>
         </li>
-        <li v-if="group.id === 'other' && preview!.other.total > group.places.length" class="muted">and {{ count(preview!.other.total - group.places.length) }} more</li>
+        <li v-if="group.id === 'other' && preview!.other.total > group.places.length" class="muted">{{ t("and {n} more place|and {n} more places", { n: preview!.other.total - group.places.length }) }}</li>
       </ul>
     </div>
 
     <label v-if="changed" class="check">
       <input v-model="remember" type="checkbox" :disabled="!complete" />
-      <span>{{ complete ? "Also correct this in later imports" : "Later imports are not corrected, because you left out some places" }}</span>
+      <span>{{ complete ? t("Also correct this in later imports") : t("Later imports are not corrected, because you left out some places") }}</span>
     </label>
   </div>
 </template>

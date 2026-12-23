@@ -17,12 +17,13 @@ import SubtitleManager from "../components/SubtitleManager.vue";
 import UserManager from "../components/UserManager.vue";
 import WordManager from "../components/WordManager.vue";
 import { userTabs, type UserTab } from "../users";
+import { t, type MessageKey } from "../i18n";
 
 type Section = "statistics" | "import" | "subtitles" | "words" | "languages" | "dictionary" | "users" | "ratings" | "connections";
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab; userTab?: UserTab }>(), { tab: "media", userTab: "accounts" });
-const sections: { id: Section; label: string }[] = [
+const sections: { id: Section; label: MessageKey }[] = [
   { id: "statistics", label: "Statistics" },
-  { id: "import", label: "Import" },
+  { id: "import", label: "Import##section" },
   { id: "subtitles", label: "Subtitles & books" },
   { id: "words", label: "Words" },
   { id: "languages", label: "Languages" },
@@ -33,7 +34,7 @@ const sections: { id: Section; label: string }[] = [
 ];
 
 /** Bereiche mit Unterpunkten. Ihre Route heißt wie der Bereich, der Unterpunkt steht in `tab`. */
-const subsections: Partial<Record<Section, readonly { id: string; label: string }[]>> = { users: userTabs, connections: connectionTabs };
+const subsections: Partial<Record<Section, readonly { id: string; label: MessageKey }[]>> = { users: userTabs, connections: connectionTabs };
 const openTab = computed(() => (props.section === "users" ? props.userTab : props.tab));
 
 const settings = ref<ServerSettings | null>(null);
@@ -75,12 +76,12 @@ const save = (patch: Parameters<typeof api.saveServerSettings>[0], success: stri
 async function saveRegistration(event: Event) {
   const input = event.target as HTMLInputElement;
   const allow = input.checked;
-  const saved = await save({ allowRegistration: allow }, allow ? "Registration is open." : "Registration is closed.");
+  const saved = await save({ allowRegistration: allow }, allow ? t("Registration is open.") : t("Registration is closed."));
   if (!saved) input.checked = settings.value?.allowRegistration ?? !allow;
 }
 
 async function saveActiveLanguages(active: LearningLanguage[]) {
-  if (!(await save({ activeLanguages: active }, "Languages saved."))) return;
+  if (!(await save({ activeLanguages: active }, t("Languages saved.")))) return;
   // Gilt auch für die eigene Auswahl
   await refreshLanguages().catch(() => {});
   await loadOpenWords();
@@ -90,7 +91,7 @@ const saveDefaultAccess = (access: Access) =>
   run(async () => {
     defaultAccess.value = await api.saveDefaultAccess(access);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, "Access for new users saved. Existing accounts keep theirs.");
+  }, t("Access for new users saved. Existing accounts keep theirs."));
 
 const loadAccess = async () => {
   [titles.value, defaultAccess.value] = await Promise.all([api.listTitles(), api.defaultAccess()]);
@@ -131,20 +132,20 @@ onMounted(() =>
 <template>
   <div class="server-settings">
     <aside>
-      <RouterLink to="/" class="muted back">← Library</RouterLink>
-      <h1>Server settings</h1>
-      <nav aria-label="Server settings">
+      <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
+      <h1>{{ t("Server settings") }}</h1>
+      <nav :aria-label="t('Server settings')">
         <template v-for="entry in sections" :key="entry.id">
           <RouterLink
             :to="subsections[entry.id] ? { name: entry.id } : { name: 'settings', params: { section: entry.id } }"
             :class="{ open: subsections[entry.id] && section === entry.id }"
           >
-            {{ entry.label }}
-            <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="`${openWords} words need attention`">{{ openWords }}</span>
+            {{ t(entry.label) }}
+            <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="t('{n} word needs attention|{n} words need attention', { n: openWords })">{{ openWords }}</span>
             <span v-if="subsections[entry.id]" class="nav-caret" aria-hidden="true"></span>
           </RouterLink>
           <!-- Klappt auf, solange der Bereich offen ist -->
-          <div v-if="subsections[entry.id] && section === entry.id" class="subnav" role="group" :aria-label="entry.label">
+          <div v-if="subsections[entry.id] && section === entry.id" class="subnav" role="group" :aria-label="t(entry.label)">
             <RouterLink
               v-for="sub in subsections[entry.id]"
               :key="sub.id"
@@ -152,13 +153,13 @@ onMounted(() =>
               :class="{ active: openTab === sub.id }"
               :aria-current="openTab === sub.id ? 'page' : undefined"
             >
-              {{ sub.label }}
+              {{ t(sub.label) }}
             </RouterLink>
           </div>
         </template>
       </nav>
       <p v-if="version" class="muted server-version">
-        Version {{ version.version }}
+        {{ t("Version {version}", { version: version.version }) }}
         <a v-if="version.commit" :href="`https://github.com/Tsamsiyu1/Watchabulary/commit/${version.commit}`" target="_blank" rel="noopener">({{ version.commit.slice(0, 7) }})</a>
       </p>
     </aside>
@@ -178,7 +179,7 @@ onMounted(() =>
         <UserManager v-else-if="section === 'users' && userTab === 'accounts'" :oidc-name="settings.oidcName" />
         <div v-else-if="section === 'users'" class="import-section">
           <section class="card">
-            <h2>Registration</h2>
+            <h2>{{ t("Registration") }}</h2>
             <div class="stack">
               <label class="check">
                 <input
@@ -187,21 +188,21 @@ onMounted(() =>
                   :disabled="busy || isLocked('allowRegistration')"
                   @change="saveRegistration"
                 />
-                New users can create their own account
+                {{ t("New users can create their own account") }}
               </label>
             </div>
-            <p v-if="isLocked('allowRegistration')" class="muted hint">Set by the environment variable ALLOW_REGISTRATION.</p>
-            <p v-if="settings.jellyfinUrl" class="muted hint">Anyone with a Jellyfin account on your server can always sign in.</p>
+            <p v-if="isLocked('allowRegistration')" class="muted hint">{{ t("Set by the environment variable ALLOW_REGISTRATION.") }}</p>
+            <p v-if="settings.jellyfinUrl" class="muted hint">{{ t("Anyone with a Jellyfin account on your server can always sign in.") }}</p>
           </section>
           <section class="card">
-            <h2>Access for new users</h2>
-            <p class="muted">What an account can see when it is created, no matter how the user signs in. Existing ones are changed under “Accounts”.</p>
+            <h2>{{ t("Access for new users") }}</h2>
+            <p class="muted">{{ t("What an account can see when it is created, no matter how the user signs in. Existing ones are changed under “Accounts”.") }}</p>
             <AccessEditor v-if="defaultAccess" :access="defaultAccess" :titles="titles" :busy="busy" @save="saveDefaultAccess" />
           </section>
         </div>
         <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" />
       </template>
-      <p v-else-if="!error" class="muted">Loading …</p>
+      <p v-else-if="!error" class="muted">{{ t("Loading …") }}</p>
     </div>
   </div>
 </template>

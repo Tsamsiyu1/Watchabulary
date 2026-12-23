@@ -2,6 +2,7 @@ import { ref } from "vue";
 
 import { api, type LearningMode, type NewCardOrder, type ReviewCounts, type Settings } from "./api/client";
 import { canLearn, learningLanguages, type LearningLanguage, type NativeLanguage } from "./languages";
+import { browserLanguage, setUiLanguage } from "./i18n";
 import { useTheme } from "./theme";
 
 /** Eigene Sprache: Bedeutungen und Übersetzungen */
@@ -34,7 +35,9 @@ export const dueCounts = ref<ReviewCounts | null>(null);
 /** Was jemand mit dieser eigenen Sprache hier lernen kann */
 export const choicesFor = (native: NativeLanguage) => availableLanguages.value.filter((language) => canLearn(native, language));
 
-function useLanguages(settings: Settings) {
+async function useLanguages(settings: Settings) {
+  // Zuerst, damit nichts kurz in der falschen Sprache erscheint. Wer noch nicht gewählt hat, sieht die des Browsers.
+  await setUiLanguage(settings.nativeLanguage ?? browserLanguage());
   nativeLanguage.value = settings.nativeLanguage ?? "en";
   learningLanguage.value = settings.learningLanguage ?? "ja";
   activeLanguages.value = settings.activeLanguages;
@@ -63,11 +66,12 @@ export function settingsOf(userId: number): Promise<void> {
 /** Nach dem Abmelden, sonst sähe ein zweites Konto noch die Einstellungen des ersten */
 export function forgetSettings() {
   loaded = null;
+  void setUiLanguage(browserLanguage());
 }
 
 export async function loadSettings() {
   const settings = await api.getSettings();
-  useLanguages(settings);
+  await useLanguages(settings);
   learningMode.value = settings.learningMode;
   newCardsPerDay.value = settings.newCardsPerDay;
   newCardOrder.value = settings.newCardOrder;
@@ -86,12 +90,12 @@ export const adminLanguage = () => activeLanguages.value.find((language) => lang
 
 /** Nach einem Import oder einer Änderung des Admins kann es andere Sprachen zur Auswahl geben */
 export async function refreshLanguages() {
-  useLanguages(await api.getSettings());
+  await useLanguages(await api.getSettings());
 }
 
 /** learningLanguage null: Es gibt noch nichts zu lernen */
 export async function saveLanguages(values: { nativeLanguage: NativeLanguage; learningLanguage: LearningLanguage | null }) {
-  useLanguages(await api.saveSettings(values));
+  await useLanguages(await api.saveSettings(values));
   await refreshDueCounts();
 }
 

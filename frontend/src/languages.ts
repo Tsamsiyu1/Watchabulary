@@ -1,10 +1,13 @@
+import { t, type MessageKey } from "./i18n";
+
 /** Sprachen, die man lernen kann, und die eigenen, in denen Bedeutungen und Übersetzungen stehen. */
 export const learningLanguages = ["ja", "en"] as const;
 export type LearningLanguage = (typeof learningLanguages)[number];
 export const nativeLanguages = ["de", "en"] as const;
 export type NativeLanguage = (typeof nativeLanguages)[number];
 
-export const languageNames: Record<LearningLanguage | NativeLanguage, string> = { ja: "Japanese", en: "English", de: "German" };
+const languageNames: Record<LearningLanguage | NativeLanguage, MessageKey> = { ja: "Japanese", en: "English", de: "German" };
+export const languageName = (language: LearningLanguage | NativeLanguage) => t(languageNames[language]);
 /** Wie die Sprache sich selbst nennt, damit man die eigene auch ohne Englisch findet */
 export const ownNames: Record<LearningLanguage | NativeLanguage, string> = { ja: "日本語", en: "English", de: "Deutsch" };
 

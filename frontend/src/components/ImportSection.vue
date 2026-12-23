@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 
 import { api, countLabel, isBook, type BookImportResult, type ImportResult, type Media } from "../api/client";
 import { authConfig } from "../auth";
-import { languageNames, type LearningLanguage } from "../languages";
+import { languageName, type LearningLanguage } from "../languages";
 import { adminLanguage, hasLearningLanguage, languagesChosen, learningLanguage, refreshLanguages } from "../settings";
 import AutoImport from "./AutoImport.vue";
 import BookForm from "./BookForm.vue";
@@ -11,6 +11,8 @@ import BookOrbitImport from "./BookOrbitImport.vue";
 import ImportForm from "./ImportForm.vue";
 import JellyfinImport from "./JellyfinImport.vue";
 import LanguageTabs from "./LanguageTabs.vue";
+import TextWith from "./TextWith.vue";
+import { t } from "../i18n";
 
 /** Import in den Server-Einstellungen: aus Jellyfin, aus BookOrbit oder als Datei. */
 const language = ref<LearningLanguage>(adminLanguage());
@@ -59,38 +61,35 @@ onMounted(async () => {
 <template>
   <div class="import-section">
     <div class="language-bar">
-      <LanguageTabs v-model="language" label="Language of the import" />
-      <span class="muted">Only people learning {{ languageNames[language] }} see what you import here.</span>
+      <LanguageTabs v-model="language" :label="t('Language of the import')" />
+      <span class="muted">{{ t("Only people learning {language} see what you import here.", { language: languageName(language) }) }}</span>
     </div>
     <p v-if="imported" class="success" role="status">
-      Imported {{ imported.subtitleCount }} subtitle {{ imported.subtitleCount === 1 ? "line" : "lines" }}.
-      <RouterLink v-if="canOpen" :to="{ name: 'episode', params: { id: imported.mediaUnitId } }">Open vocabulary</RouterLink>
-      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">Choose the language you want to learn</RouterLink>
-      <template v-else>You see it when you learn {{ languageNames[importedLanguage!] }}.</template>
+      {{ t("Imported {n} subtitle line.|Imported {n} subtitle lines.", { n: imported.subtitleCount }) }}
+      <RouterLink v-if="canOpen" :to="{ name: 'episode', params: { id: imported.mediaUnitId } }">{{ t("Open vocabulary") }}</RouterLink>
+      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">{{ t("Choose the language you want to learn") }}</RouterLink>
+      <template v-else>{{ t("You see it when you learn {language}.", { language: languageName(importedLanguage!) }) }}</template>
     </p>
     <p v-if="importedBook" class="success" role="status">
-      Imported {{ importedBook.title }} ({{ countLabel(importedBook.chapterCount, "chapter") }}, {{ countLabel(importedBook.sentenceCount, "sentence") }}).
-      <RouterLink v-if="canOpen" :to="{ name: 'series', params: { id: importedBook.mediaId } }">Open book</RouterLink>
-      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">Choose the language you want to learn</RouterLink>
-      <template v-else>You see it when you learn {{ languageNames[importedLanguage!] }}.</template>
+      {{ t("Imported {title} ({chapters}, {sentences}).", { title: importedBook.title, chapters: countLabel(importedBook.chapterCount, "chapter"), sentences: countLabel(importedBook.sentenceCount, "sentence") }) }}
+      <RouterLink v-if="canOpen" :to="{ name: 'series', params: { id: importedBook.mediaId } }">{{ t("Open book") }}</RouterLink>
+      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">{{ t("Choose the language you want to learn") }}</RouterLink>
+      <template v-else>{{ t("You see it when you learn {language}.", { language: languageName(importedLanguage!) }) }}</template>
     </p>
     <template v-if="authConfig.jellyfin?.connected">
       <JellyfinImport :language="language" @imported="onImported" @changed="loadTitles" />
       <AutoImport @changed="loadTitles" />
     </template>
     <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
-      Add a Jellyfin API key under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> to import
-      episodes directly from your library.
+      <TextWith text="Add a Jellyfin API key under {link} to import episodes directly from your library."><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">{{ t("Connections") }}</RouterLink></template></TextWith>
     </p>
     <p v-else class="card muted jf-hint">
-      Set up <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Jellyfin</RouterLink> to import episodes
-      directly from your library.
+      <TextWith text="Set up {link} to import episodes directly from your library."><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Jellyfin</RouterLink></template></TextWith>
     </p>
     <ImportForm :key="language" :language="language" :known-titles="titles" @imported="onImported" />
     <BookOrbitImport v-if="bookorbit" :language="language" @imported="onBookImported" />
     <p v-else-if="bookorbit === false" class="card muted jf-hint">
-      Set up <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">BookOrbit</RouterLink> to import books directly
-      from your library.
+      <TextWith text="Set up {link} to import books directly from your library."><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">BookOrbit</RouterLink></template></TextWith>
     </p>
     <BookForm :language="language" @imported="onBookImported" />
   </div>

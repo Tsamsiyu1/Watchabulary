@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 
 import { api, type ListVocabularyItem } from "../api/client";
 import { learningLanguage } from "../settings";
+import { t } from "../i18n";
 
 /** Lesung, Bedeutung und Notiz eines Wortes, nur für diese Liste. */
 const props = defineProps<{ listId: number; item: ListVocabularyItem }>();
@@ -34,7 +35,7 @@ const changedMeanings = computed(() => props.item.ownMeanings || meanings.value 
 const source = computed(() => {
   const from = props.item.source;
   if (!from) return null;
-  return [from.title, from.season !== null ? `Season ${from.season}` : null, from.episode !== null ? `Episode ${from.episode}` : null].filter(Boolean).join(" · ");
+  return [from.title, from.season !== null ? t("Season {season}", { season: from.season }) : null, from.episode !== null ? t("Episode {number}", { number: from.episode }) : null].filter(Boolean).join(" · ");
 });
 
 async function run(action: () => Promise<void>) {
@@ -63,22 +64,22 @@ const remove = () => run(() => api.removeListWord(props.listId, props.item.listW
 
 <template>
   <form class="list-word stack" @submit.prevent="save()">
-    <h3>In this list</h3>
-    <p v-if="source" class="muted">From {{ source }}</p>
-    <label v-if="learningLanguage === 'ja'">Reading<input v-model="reading" :lang="learningLanguage" maxlength="100" /></label>
+    <h3>{{ t("In this list") }}</h3>
+    <p v-if="source" class="muted">{{ t("From {source}", { source }) }}</p>
+    <label v-if="learningLanguage === 'ja'">{{ t("Reading") }}<input v-model="reading" :lang="learningLanguage" maxlength="100" /></label>
     <label>
-      Meanings, one per line
+      {{ t("Meanings, one per line") }}
       <textarea v-model="meanings" rows="3" />
     </label>
     <label>
-      Note
-      <textarea v-model="note" rows="2" maxlength="2000" placeholder="e.g. what it means in this scene" />
+      {{ t("Note") }}
+      <textarea v-model="note" rows="2" maxlength="2000" :placeholder="t('e.g. what it means in this scene')" />
     </label>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="actions">
-      <button type="submit" :disabled="busy">Save</button>
-      <button v-if="item.ownMeanings" type="button" :disabled="busy" @click="save(false)">Use dictionary meanings</button>
-      <button type="button" class="danger" :disabled="busy" @click="remove">Remove from list</button>
+      <button type="submit" :disabled="busy">{{ t("Save") }}</button>
+      <button v-if="item.ownMeanings" type="button" :disabled="busy" @click="save(false)">{{ t("Use dictionary meanings") }}</button>
+      <button type="button" class="danger" :disabled="busy" @click="remove">{{ t("Remove from list") }}</button>
     </div>
   </form>
 </template>

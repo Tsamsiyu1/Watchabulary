@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Watchabulary",
   "short_name": "Watchabulary",
-  "description": "Learn Japanese with the subtitles of the shows and movies you watch",
+  "description": "Learn languages with the subtitles of the shows and movies you watch",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

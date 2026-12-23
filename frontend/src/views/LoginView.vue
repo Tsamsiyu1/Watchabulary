@@ -3,6 +3,8 @@ import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { authConfig, oidcError, oidcOtherAddress, signIn, signInWithJellyfin, signUp, startOidc } from "../auth";
+import TextWith from "../components/TextWith.vue";
+import { t } from "../i18n";
 
 type Tab = "login" | "register" | "jellyfin";
 
@@ -46,7 +48,7 @@ function select(next: Tab) {
 async function submit() {
   error.value = null;
   if (tab.value === "register" && password.value !== passwordRepeat.value) {
-    error.value = "The passwords do not match";
+    error.value = t("The passwords do not match");
     return;
   }
 
@@ -66,30 +68,29 @@ async function submit() {
 <template>
   <div class="auth">
     <form class="card auth-card" @submit.prevent="submit">
-      <h1>{{ tab === "register" ? "Create account" : "Sign in" }}</h1>
+      <h1>{{ tab === "register" ? t("Create account") : t("Sign in") }}</h1>
 
       <template v-if="authConfig.passwordLogin">
         <div class="tabs">
-          <button type="button" :class="{ active: tab === 'login' }" @click="select('login')">Sign in</button>
+          <button type="button" :class="{ active: tab === 'login' }" @click="select('login')">{{ t("Sign in") }}</button>
           <button v-if="authConfig.registration" type="button" :class="{ active: tab === 'register' }" @click="select('register')">
-            Register
+            {{ t("Register") }}
           </button>
           <button v-if="authConfig.jellyfin" type="button" :class="{ active: tab === 'jellyfin' }" @click="select('jellyfin')">
-            With Jellyfin
+            {{ t("With Jellyfin") }}
           </button>
         </div>
 
         <p v-if="tab === 'jellyfin'" class="muted hint">
-          Sign in with your account from <strong>{{ authConfig.jellyfin?.url }}</strong>. A Watchabulary account is
-          created automatically the first time.
+          <TextWith text="Sign in with your account from {bold}. A Watchabulary account is created automatically the first time."><template #bold><strong>{{ authConfig.jellyfin?.url }}</strong></template></TextWith>
         </p>
 
         <label>
-          {{ tab === "jellyfin" ? "Jellyfin username" : "Username" }}
+          {{ tab === "jellyfin" ? t("Jellyfin username") : t("Username") }}
           <input v-model="username" autocomplete="username" required />
         </label>
         <label>
-          Password
+          {{ t("Password") }}
           <input
             v-model="password"
             type="password"
@@ -98,7 +99,7 @@ async function submit() {
           />
         </label>
         <label v-if="tab === 'register'">
-          Repeat password
+          {{ t("Repeat password") }}
           <input v-model="passwordRepeat" type="password" autocomplete="new-password" required />
         </label>
       </template>
@@ -106,12 +107,12 @@ async function submit() {
       <p v-if="error" class="error">{{ error }}</p>
 
       <button v-if="authConfig.passwordLogin" type="submit" class="primary" :disabled="busy">
-        {{ busy ? "One moment …" : tab === "register" ? "Create account" : "Sign in" }}
+        {{ busy ? t("One moment …") : tab === "register" ? t("Create account") : t("Sign in") }}
       </button>
 
       <template v-if="authConfig.oidc">
-        <button type="button" :class="{ primary: !authConfig.passwordLogin }" :disabled="busy" @click="signInWithOidc">Sign in with {{ authConfig.oidc.name }}</button>
-        <p v-if="oidcOtherAddress()" class="muted hint">This opens {{ authConfig.oidc.url }}, where you can sign in with {{ authConfig.oidc.name }}.</p>
+        <button type="button" :class="{ primary: !authConfig.passwordLogin }" :disabled="busy" @click="signInWithOidc">{{ t("Sign in with {name}", { name: authConfig.oidc.name }) }}</button>
+        <p v-if="oidcOtherAddress()" class="muted hint">{{ t("This opens {url}, where you can sign in with {name}.", { url: authConfig.oidc.url ?? "", name: authConfig.oidc.name }) }}</p>
       </template>
     </form>
   </div>

@@ -4,6 +4,8 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { ankiMediaFileUrl, api, countLabel, type AnkiMediaExport, type AnkiWords } from "../api/client";
 import { authConfig } from "../auth";
 import { saveFile, today } from "../save-file";
+import TextWith from "./TextWith.vue";
+import { formatNumber, serverText, t } from "../i18n";
 
 const words = ref<AnkiWords>("all");
 const audio = ref(false);
@@ -17,15 +19,15 @@ const running = computed(() => media.value?.state === "running");
 let timer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
 
-const megabytes = (bytes: number) => `${(bytes / 1_000_000).toLocaleString("en", { maximumFractionDigits: 1 })} MB`;
+const megabytes = (bytes: number) => `${formatNumber(bytes / 1_000_000, { maximumFractionDigits: 1 })} MB`;
 
 /** Fehlt etwas in der Datei, und warum */
 const gaps = computed(() => {
   if (!media.value) return "";
   const { withoutVideo, missing } = media.value;
   return [
-    withoutVideo && `${countLabel(withoutVideo, "word")} without a video for the example sentence.`,
-    missing && `Jellyfin delivered nothing for ${countLabel(missing, "scene")}.`,
+    withoutVideo && t("{n} word without a video for the example sentence.|{n} words without a video for the example sentence.", { n: withoutVideo }),
+    missing && t("Jellyfin delivered nothing for {n} scene.|Jellyfin delivered nothing for {n} scenes.", { n: missing }),
   ]
     .filter(Boolean)
     .join(" ");
@@ -49,7 +51,7 @@ async function refresh() {
     media.value = await api.ankiMediaExport();
     if (wasRunning && !unmounted) {
       if (media.value?.state === "done") startDownload();
-      if (!media.value) error.value = "The export was interrupted. Please start it again.";
+      if (!media.value) error.value = t("The export was interrupted. Please start it again.");
     }
   } catch {
     // Kurz ohne Verbindung, der Export läuft weiter
@@ -94,43 +96,41 @@ onUnmounted(() => {
   <section class="card">
     <h2>Anki</h2>
     <p class="muted">
-      Your trainer as an Anki deck, with reading, meaning and an example sentence. To keep the review dates, tick “Import any learning progress”
-      when importing in Anki. Exporting again later updates the same cards.
+      {{ t("Your trainer as an Anki deck, with reading, meaning and an example sentence. To keep the review dates, tick “Import any learning progress” when importing in Anki. Exporting again later updates the same cards.") }}
     </p>
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="media?.state === 'failed'" class="error">The export failed: {{ media.error }}</p>
+    <p v-if="media?.state === 'failed'" class="error">{{ t("The export failed: {error}", { error: serverText(media.error ?? "") }) }}</p>
 
     <div v-if="media && running" class="dictionary-progress" role="status">
-      <span>Collecting scenes: {{ media.done.toLocaleString("en") }} of {{ media.total.toLocaleString("en") }} ({{ megabytes(media.bytes) }})</span>
-      <progress :value="media.done" :max="media.total || 1" aria-label="Anki export" />
-      <span class="muted">You can leave this page and come back later.</span>
-      <div><button type="button" :disabled="busy" @click="discard">Cancel</button></div>
+      <span>{{ t("Collecting scenes: {done} of {total} ({size})", { done: media.done, total: media.total, size: megabytes(media.bytes) }) }}</span>
+      <progress :value="media.done" :max="media.total || 1" :aria-label="t('Anki export')" />
+      <span class="muted">{{ t("You can leave this page and come back later.") }}</span>
+      <div><button type="button" :disabled="busy" @click="discard">{{ t("Cancel") }}</button></div>
     </div>
 
     <template v-else>
       <div v-if="media?.state === 'done'" class="success" role="status">
-        Your deck is ready. {{ gaps }}
-        <a class="success-link" :href="ankiMediaFileUrl" download>Download deck ({{ megabytes(media.bytes) }})</a>
+        {{ t("Your deck is ready.") }} {{ gaps }}
+        <a class="success-link" :href="ankiMediaFileUrl" download>{{ t("Download deck ({size})", { size: megabytes(media.bytes) }) }}</a>
         ·
-        <button type="button" class="link" :disabled="busy" @click="discard">Delete from server</button>
+        <button type="button" class="link" :disabled="busy" @click="discard">{{ t("Delete from server") }}</button>
       </div>
       <form class="stack" @submit.prevent="start">
         <label>
-          Words
+          {{ t("Words") }}
           <select v-model="words">
-            <option value="all">All words in the trainer</option>
-            <option value="started">Only words I have already studied</option>
+            <option value="all">{{ t("All words in the trainer") }}</option>
+            <option value="started">{{ t("Only words I have already studied") }}</option>
           </select>
         </label>
         <template v-if="authConfig.jellyfin?.connected">
-          <label class="check"><input v-model="audio" type="checkbox" /> Add the sound of the example sentence</label>
-          <label class="check"><input v-model="image" type="checkbox" /> Add an image of the scene</label>
+          <label class="check"><input v-model="audio" type="checkbox" /> {{ t("Add the sound of the example sentence") }}</label>
+          <label class="check"><input v-model="image" type="checkbox" /> {{ t("Add an image of the scene") }}</label>
           <p v-if="audio || image" class="muted">
-            Each sentence takes about a second to prepare and makes the file up to 0.1 MB larger. Later exports without sound and images remove
-            them from the cards again.
+            {{ t("Each sentence takes about a second to prepare and makes the file up to 0.1 MB larger. Later exports without sound and images remove them from the cards again.") }}
           </p>
         </template>
-        <button type="submit" :disabled="busy">{{ busy ? "Preparing …" : "Export to Anki" }}</button>
+        <button type="submit" :disabled="busy">{{ busy ? t("Preparing …") : t("Export to Anki") }}</button>
       </form>
     </template>
   </section>

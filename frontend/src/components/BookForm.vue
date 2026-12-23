@@ -3,7 +3,8 @@ import { ref } from "vue";
 
 import { api, ApiError, type BookImportResult } from "../api/client";
 
-import { languageNames, type LearningLanguage } from "../languages";
+import { languageName, type LearningLanguage } from "../languages";
+import { t } from "../i18n";
 
 /** Buch als Datei importieren. Titel, Autor, Kapitel und Titelbild liest der Server aus der Datei. */
 const props = defineProps<{ language: LearningLanguage }>();
@@ -50,28 +51,28 @@ async function submit(replace = false) {
 
 <template>
   <form class="card import-form" @submit.prevent="submit()">
-    <h2>Import a book</h2>
-    <p class="muted">{{ languageNames[language] }} books as EPUB or MOBI (also AZW and AZW3), without copy protection. If you can choose, take EPUB.</p>
+    <h2>{{ t("Import a book") }}</h2>
+    <p class="muted">{{ t("{language} books as EPUB or MOBI (also AZW and AZW3), without copy protection. If you can choose, take EPUB.", { language: languageName(language) }) }}</p>
 
     <label class="file-drop">
       <input type="file" accept=".epub,.kepub,.mobi,.azw,.azw3,application/epub+zip,application/x-mobipocket-ebook" @change="onFile" />
-      <span>{{ file ? file.name : "Choose file …" }}</span>
+      <span>{{ file ? file.name : t("Choose file …") }}</span>
     </label>
 
     <div class="form-grid">
       <label class="span-2">
-        Title
-        <input v-model="title" placeholder="Leave empty to use the title from the file" />
+        {{ t("Title") }}
+        <input v-model="title" :placeholder="t('Leave empty to use the title from the file')" />
       </label>
     </div>
 
     <p v-if="error" class="error" role="alert">
       {{ error }}
-      <button v-if="conflict" type="button" class="link" @click="submit(true)">Replace it</button>
+      <button v-if="conflict" type="button" class="link" @click="submit(true)">{{ t("Replace it") }}</button>
     </p>
 
     <button type="submit" class="primary" :disabled="!file || busy">
-      {{ busy ? "Analyzing …" : "Import" }}
+      {{ busy ? t("Analyzing …") : t("Import") }}
     </button>
   </form>
 </template>
