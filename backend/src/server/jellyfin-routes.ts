@@ -20,7 +20,7 @@ export interface JellyfinRouteDeps {
   readonly dictionary: Dictionary | null;
   /** Bei jeder Anfrage neu lesen, der Admin kann den Server ändern */
   readonly jellyfin: JellyfinClient | null;
-  /** Gemeinsames Jellyfin-Konto aller Nutzer */
+  /** Gemeinsamer Jellyfin-Zugang aller Nutzer */
   readonly jellyfinSession: JellyfinSession | null;
   /** Eingerichtete Untertitelquellen */
   readonly subtitleProviders: SubtitleProvider[];
@@ -61,7 +61,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       return null;
     }
     if (!jellyfinSession) {
-      reply.code(403).send({ error: "An admin has to sign in to Jellyfin first (“Server settings” → “Connections”)" });
+      reply.code(403).send({ error: "An admin has to enter a Jellyfin API key first (“Server settings” → “Connections” → “Media”)" });
       return null;
     }
     return { client: jellyfin, session: jellyfinSession };
@@ -183,7 +183,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   app.get<{ Params: { id: string }; Querystring: { type?: string } }>("/api/jellyfin/items/:id/image", async (request, reply) => {
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
-    // Das gemeinsame Konto sieht vielleicht mehr, als in Watchabulary gezeigt werden soll
+    // Der gemeinsame Zugang sieht vielleicht mehr, als in Watchabulary gezeigt werden soll
     if (!request.isAdmin && !(await isLibraryImage(db, request.params.id, request.userId))) return reply.code(404).send({ error: "No image" });
     const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
     const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";

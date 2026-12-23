@@ -123,6 +123,27 @@ describe("Untertitelsuche", () => {
       fetch: (async (url: string) => respond(new URL(url).pathname)) as unknown as typeof fetch,
     });
 
+  it("fragt mit einem API-Schlüssel ohne Benutzer und meldet, wenn Jellyfin ihn ablehnt", async () => {
+    const byKey = { userId: null, accessToken: "k" };
+    const urls: URL[] = [];
+    const client = createJellyfinClient("https://jellyfin.test", {
+      fetch: (async (url: string) => {
+        urls.push(new URL(url));
+        return Response.json({ Items: urls.length === 1 ? [{ Id: EPISODE_ID, Name: "Der Fall", ProviderIds: { Imdb: "tt1" } }] : [] });
+      }) as unknown as typeof fetch,
+    });
+    // /Items/{id} beantwortet Jellyfin nur mit Benutzer
+    expect(await client.item(byKey, EPISODE_ID)).toMatchObject({ id: EPISODE_ID, imdbId: "tt1" });
+    expect(urls[0].pathname).toBe("/Items");
+    expect(urls[0].searchParams.get("Ids")).toBe(EPISODE_ID);
+    expect(urls[0].searchParams.has("userId")).toBe(false);
+    expect(await client.item(byKey, EPISODE_ID)).toBeNull();
+
+    const rejecting = clientWith(() => new Response("", { status: 401 }));
+    await expect(rejecting.item(byKey, EPISODE_ID)).rejects.toThrow(/rejected the API key/);
+    await expect(rejecting.searchSubtitles(session, EPISODE_ID)).rejects.toThrow(/sign-in has expired/);
+  });
+
   it("fragt Jellyfin nach japanischen Untertiteln und sortiert Unbrauchbares ans Ende", async () => {
     let path = "";
     const client = clientWith((p) => {

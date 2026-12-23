@@ -26,12 +26,8 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   if (["jellyfin.test", "anderes.test"].includes(url.host)) {
     if (url.pathname === "/System/Info/Public") return Response.json({ Id: "server" });
     const authorization = new Headers(init?.headers).get("authorization") ?? "";
-    if (url.pathname === "/Users/AuthenticateByName") {
-      const { Username, Pw } = JSON.parse(String(init?.body)) as { Username: string; Pw: string };
-      if (Pw !== "jellypass") return new Response("", { status: 401 });
-      return Response.json({ User: { Id: `id-${Username}`, Name: Username }, AccessToken: `token-${Username}` });
-    }
     jellyfinCalls.push(`${url.host}${url.pathname} ${authorization}`);
+    if (url.pathname === "/System/Info") return new Response("{}", { status: authorization.includes('Token="jf-key') ? 200 : 401 });
     return url.pathname === "/Items" ? Response.json({ Items: [] }) : new Response(null, { status: 204 });
   }
   if (url.host === "api.themoviedb.org") {
@@ -119,8 +115,6 @@ describe("Rechte", () => {
     ["POST", "/api/media/1/artwork"],
     ["GET", "/api/admin/settings"],
     ["PUT", "/api/admin/settings"],
-    ["POST", "/api/admin/jellyfin/login"],
-    ["DELETE", "/api/admin/jellyfin/login"],
     ["GET", "/api/admin/version"],
     ["GET", "/api/admin/stats"],
     ["GET", "/api/admin/users"],
@@ -240,6 +234,7 @@ describe("Server-Einstellungen", () => {
     expect(response.json()).toEqual({
       allowRegistration: false,
       jellyfinUrl: "https://jellyfin.test",
+      jellyfinApiKeySet: false,
       jellyfinAccount: null,
       tmdbLanguage: "en-US",
       tmdbConfigured: true,
@@ -275,36 +270,49 @@ describe("Server-Einstellungen", () => {
     expect((await call("GET", "/api/features", user)).json()).toEqual({ tmdb: false, jellyfin: false, dictionary: "missing", translation: false, bookorbit: false });
   });
 
-  it("meldet ein Jellyfin-Konto für alle an, nur für den eingestellten Server", async () => {
-    const login = (username: string, password = "jellypass") => call("POST", "/api/admin/jellyfin/login", admin, { username, password });
-    const connected = async () => (await call("GET", "/api/auth/app-config", "")).json().jellyfin?.connected;
+  const connected = async () => (await call("GET", "/api/auth/app-config", "")).json().jellyfin?.connected;
+
+  it("verbindet Jellyfin mit einem API-Schlüssel, nur für den eingestellten Server", async () => {
     jellyfinCalls.length = 0;
-    expect((await login("serien")).statusCode).toBe(400); // noch kein Server
+    expect((await put({ jellyfinApiKey: "jf-key" })).statusCode).toBe(400); // noch kein Server
+    expect((await put({ jellyfinUrl: "https://jellyfin.test", jellyfinApiKey: "falsch" })).json().error).toBe("Jellyfin rejected the API key");
+    expect((await put({ jellyfinUrl: "https://jellyfin.test", jellyfinApiKey: 'x", Token="y' })).statusCode).toBe(400);
     await put({ jellyfinUrl: "https://jellyfin.test" });
-    expect((await login("serien", "falsch")).statusCode).toBe(400);
     expect(await connected()).toBe(false);
 
-    const response = await login("serien");
-    expect(response.json()).toMatchObject({ jellyfinAccount: "serien" });
-    expect(response.body).not.toContain("token-serien");
+    const response = await put({ jellyfinApiKey: "jf-key" });
+    expect(response.json()).toMatchObject({ jellyfinApiKeySet: true, jellyfinAccount: null });
+    expect(response.body).not.toContain("jf-key");
     expect(await connected()).toBe(true);
     expect((await call("GET", "/api/jellyfin/library", admin)).statusCode).toBe(200);
-    expect(jellyfinCalls.at(-1)).toMatch(/^jellyfin\.test\/Items .*DeviceId="watchabulary-shared".*Token="token-serien"/);
-    // Bleibt gespeichert, gilt aber nicht für einen anderen Server
-    expect((await createServerSettings(db)).jellyfinSession).toMatchObject({ accessToken: "token-serien" });
+    expect(jellyfinCalls.at(-1)).toMatch(/^jellyfin\.test\/Items .*Token="jf-key"/);
+    // Übersteht einen Neustart
+    expect((await createServerSettings(db)).jellyfinSession).toEqual({ userId: null, accessToken: "jf-key" });
+
+    // Der Schlüssel geht nicht an einen anderen Server und wird in Jellyfin nie abgemeldet
+    await put({ jellyfinUrl: "https://anderes.test" });
+    expect(await connected()).toBe(false);
+    await put({ jellyfinUrl: "https://jellyfin.test", jellyfinApiKey: "jf-key2" });
+    expect(await connected()).toBe(true);
+    expect((await put({ jellyfinApiKey: null })).json()).toMatchObject({ jellyfinApiKeySet: false, jellyfinUrl: "https://jellyfin.test" });
+    expect(await connected()).toBe(false);
+    expect(jellyfinCalls.filter((entry) => entry.includes("Logout") || entry.startsWith("anderes.test"))).toEqual([]);
+  });
+
+  it("behält eine frühere Jellyfin-Anmeldung, bis ein Schlüssel sie ablöst", async () => {
+    const login = { url: "https://jellyfin.test", userId: "id-serien", userName: "serien", accessToken: "token-serien" };
+    await db.insert(serverSettings).values([{ key: "jellyfinUrl", value: login.url }, { key: "jellyfinLogin", value: login }]).run();
+    const before = await createServerSettings(db, { fetch: fakeFetch });
+    expect(before.jellyfinSession).toMatchObject({ userId: "id-serien", accessToken: "token-serien" });
+    expect(before.describe()).toMatchObject({ jellyfinApiKeySet: false, jellyfinAccount: "serien" });
     expect((await createServerSettings(db, { env: { jellyfinUrl: "https://anderes.test" } })).jellyfinSession).toBeNull();
 
-    // Anderes Konto: das alte wird in Jellyfin abgemeldet
-    await login("filme");
+    await before.update({ jellyfinApiKey: "jf-key" });
+    expect(before.jellyfinSession).toEqual({ userId: null, accessToken: "jf-key" });
+    expect(before.describe()).toMatchObject({ jellyfinApiKeySet: true, jellyfinAccount: null });
     expect(jellyfinCalls.at(-1)).toMatch(/^jellyfin\.test\/Sessions\/Logout .*token-serien/);
-    await put({ jellyfinUrl: "https://anderes.test" });
-    expect(jellyfinCalls.at(-1)).toMatch(/^jellyfin\.test\/Sessions\/Logout .*token-filme/);
-    expect(await connected()).toBe(false);
-
-    await login("filme");
-    expect((await call("DELETE", "/api/admin/jellyfin/login", admin)).json()).toMatchObject({ jellyfinAccount: null });
-    expect(jellyfinCalls.at(-1)).toMatch(/^anderes\.test\/Sessions\/Logout/);
-    expect(await connected()).toBe(false);
+    await before.update({ jellyfinApiKey: null });
+    expect(before.jellyfinSession).toBeNull();
   });
 
   it("lehnt falsche Werte ab und speichert dann nichts", async () => {

@@ -52,7 +52,7 @@ onMounted(async () => {
     </p>
     <JellyfinImport v-if="authConfig.jellyfin?.connected" @imported="onImported" @changed="loadTitles" />
     <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
-      Sign in to Jellyfin under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> to import
+      Add a Jellyfin API key under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> to import
       episodes directly from your library.
     </p>
     <p v-else class="card muted jf-hint">
