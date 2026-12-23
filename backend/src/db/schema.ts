@@ -572,6 +572,18 @@ export const studies = sqliteTable(
   (table) => [index("studies_user_idx").on(table.userId), index("studies_media_idx").on(table.mediaId)],
 );
 
+/** Persönliche API-Token zum Abfragen der eigenen Zahlen, siehe users/api-token.ts. Ohne Zeile ist der Zugriff aus. */
+export const apiTokens = sqliteTable("api_tokens", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** SHA-256 des Tokens. Das Token selbst sieht der Nutzer nur beim Erzeugen. */
+  tokenHash: text("token_hash").notNull().unique(),
+  /** Zeitzone des Browsers beim Erzeugen, z. B. "Europe/Berlin". Sie bestimmt, wann der Lerntag beginnt. */
+  timeZone: text("time_zone").notNull(),
+  createdAt: createdAt(),
+});
+
 /** Geräte (Browser), auf denen ein Nutzer täglich an fällige Karten erinnert wird, siehe reminders/. */
 export const pushDevices = sqliteTable(
   "push_devices",

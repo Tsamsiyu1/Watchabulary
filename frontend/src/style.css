@@ -3292,6 +3292,21 @@ label.button:focus-within {
   gap: 0.5rem;
 }
 
+.api-token {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.api-token input {
+  flex: 1;
+  min-width: 0;
+  font-family: monospace;
+}
+
+.api-request {
+  overflow-wrap: anywhere;
+}
+
 .phone-only,
 .bottom-nav {
   display: none;

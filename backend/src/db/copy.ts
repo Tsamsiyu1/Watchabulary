@@ -28,6 +28,7 @@ export const copiedTables: SQLiteTable[] = [
   schema.reviewLogs,
   schema.studies,
   schema.pushDevices,
+  schema.apiTokens,
   schema.vocabularyLists,
   schema.vocabularyListWords,
 ];

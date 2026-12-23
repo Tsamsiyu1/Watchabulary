@@ -28,6 +28,7 @@ import { canSeeSubtitle } from "../users/access.js";
 import { refreshAgeRating, type RatingSources } from "../media/ratings.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { ACCOUNT_STATS_PATH, registerApiTokenRoutes } from "./api-token-routes.js";
 import type { BookOrbitClient } from "../bookorbit/client.js";
 import { registerBackupRoutes } from "./backup-routes.js";
 import { registerBookRoutes } from "./book-routes.js";
@@ -101,8 +102,8 @@ declare module "fastify" {
   }
 }
 
-/** Routen außerhalb von /api/auth, die ohne Anmeldung erreichbar sind. */
-const PUBLIC_ROUTES = new Set(["/api/health"]);
+/** Routen außerhalb von /api/auth, die ohne Anmeldung erreichbar sind. ACCOUNT_STATS_PATH prüft selbst das API-Token. */
+const PUBLIC_ROUTES = new Set(["/api/health", ACCOUNT_STATS_PATH]);
 
 /** Maximale Größe einer Untertiteldatei. */
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -752,6 +753,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     dictionaryService: deps.dictionaryService,
     toolsFor,
   });
+
+  // --- API-Token ------------------------------------------------------
+
+  registerApiTokenRoutes(app, { db });
 
   // --- Erinnerungen ---------------------------------------------------
 
