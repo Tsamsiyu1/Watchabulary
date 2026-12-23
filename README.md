@@ -368,7 +368,7 @@ Womit neue Konten beginnen, steht unter „Users“ → „New users“, egal ob
 
 Altersfreigaben kommen beim Import aus Jellyfin, sonst von TMDB (zuerst die des Landes aus `TMDB_LANGUAGE`, dann Deutschland und USA). Unter „Age ratings“ lädt ein Admin sie für schon importierte Titel und ändert sie von Hand. Für Bücher gibt es keine Quelle.
 
-Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ trägt ein Admin dafür die Adresse und einen API-Schlüssel ein. Den Schlüssel erzeugt man im Jellyfin-Dashboard unter „API Keys“. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Er gilt, bis man ihn in Jellyfin löscht, auch für mehrere Installationen gleichzeitig, und sieht alle Bibliotheken. Eine Anmeldung mit einem Jellyfin-Konto aus einer früheren Version gilt weiter, bis ein Schlüssel eingetragen ist. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen und andere Videos sehen nur Admins.
+Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ trägt ein Admin dafür die Adresse und einen API-Schlüssel ein. Den Schlüssel erzeugt man im Jellyfin-Dashboard unter „API Keys“. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Er gilt, bis man ihn in Jellyfin löscht, auch für mehrere Installationen gleichzeitig, und sieht alle Bibliotheken. Eine Anmeldung mit einem Jellyfin-Konto aus einer früheren Version gilt weiter, bis ein Schlüssel eingetragen ist. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen sehen zunächst nur Admins. Mit „Everyone may watch whole episodes and movies“ (unter „Media“ → „Videos“) dürfen es alle, aber nur bei Titeln, die für ihr Konto freigegeben sind. Auf andere Videos in Jellyfin haben Nutzer keinen Zugriff.
 
 Jellyfin muss nur für den Watchabulary-Server erreichbar sein, nicht für den Browser. Wer ein Jellyfin-Konto hat, kann sich damit auch bei Watchabulary anmelden (beim ersten Mal wird ein Konto angelegt).
 
@@ -413,7 +413,17 @@ Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 
 Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Der Jellyfin-Schlüssel bleibt auf dem Server.
 
-Unter „Server settings“ → „Connections“ → „Media“ → „Scenes“ stellt ein Admin für alle ein, in welcher Qualität Videos laufen (480p, 720p, 1080p oder Originalauflösung, Standard 1080p) und wie viele Sekunden eine Szene vor und nach dem Satz läuft (je 0 bis 10, Standard 2). Über Anfang und Ende des Videos geht sie nie hinaus.
+#### Ganze Folgen schauen
+
+„▶ Watch episode“ bzw. „▶ Watch movie“ auf der Folgenseite öffnet den Player (`frontend/src/views/WatchView.vue`, `frontend/src/watching.ts`).
+
+- Jedes Wort im Untertitel lässt sich anklicken. Das Video hält an und zeigt die Bedeutung, „+ Learn“ nimmt das Wort in den Trainer auf, „Know it“ markiert es als gelernt. Beides lässt sich gleich wieder zurücknehmen. Schließt man das Wort, läuft das Video weiter.
+- Tasten: Leertaste hält an, ← und → springen 5 Sekunden, A und D zur vorigen und nächsten Zeile, S blendet Untertitel aus, M schaltet stumm, F ist Vollbild.
+- Der Player merkt sich je Gerät, wo man aufgehört hat. Die Qualität lässt sich je Gerät senken, nie über die des Admins hinaus. „Auto“ nimmt am Handy höchstens 720p.
+- Unter „Account“ abgeschaltete Videos gelten auch hier.
+- Zugriffsrechte prüft der Server bei jedem Videostück. Wird ein Titel gesperrt, endet auch eine laufende Wiedergabe.
+
+Unter „Server settings“ → „Connections“ → „Media“ → „Videos“ stellt ein Admin für alle ein, in welcher Qualität Videos laufen (480p, 720p, 1080p oder Originalauflösung, Standard 1080p) und wie viele Sekunden eine Szene vor und nach dem Satz läuft (je 0 bis 10, Standard 2). Über Anfang und Ende des Videos geht sie nie hinaus.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
@@ -527,8 +537,10 @@ rest:
 | `GET` | `/api/jellyfin/items/:id/subtitle-search?source=` | Japanische Untertitel suchen, `source`: `jellyfin`, `opensubtitles` oder `jimaku` (nur Admins) |
 | `POST` | `/api/jellyfin/import` | Untertitel aus Jellyfin importieren (`itemId`, `mediaSourceId`, `subtitleIndex` oder `remoteSubtitleId`, `replace`; mit `mediaUnitId` werden die Untertitel dieser Episode ersetzt) |
 | `PUT` | `/api/media-units/:id/jellyfin` | Episode mit einem Jellyfin-Video verknüpfen oder lösen |
+| `GET` | `/api/media-units/:id/lines` | Alle Untertitelzeilen einer Folge mit Lesungen |
+| `POST` | `/api/media-units/:id/playback` | Ganze Folge zum Schauen vorbereiten, `quality` ist die Obergrenze des Geräts |
 | `POST` | `/api/jellyfin/scenes/:subtitleId` | Szene zu einer Untertitelzeile vorbereiten |
-| `GET` | `/api/jellyfin/playback/:id/scene.m3u8` | Video (HLS) einer vorbereiteten Szene, nur ihre Stücke |
+| `GET` | `/api/jellyfin/playback/:id/scene.m3u8` | Video (HLS) einer vorbereiteten Szene oder Folge, nur ihre Stücke |
 | `GET` | `/api/jellyfin/videos/:itemId/master.m3u8` | Video-Proxy (HLS) für ganze Folgen (nur Admins) |
 | `DELETE` | `/api/jellyfin/playback/:id` | Wiedergabe beendet, Jellyfin hört auf umzuwandeln |
 | `*` | `/api/auth/*` | Better Auth, u. a. `sign-up/email` (mit `username`), `sign-in/username`, `sign-out`, `get-session`, `change-password`, `list-accounts` |

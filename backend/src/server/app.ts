@@ -64,10 +64,10 @@ import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
-import { getSentenceWords } from "../vocabulary/sentence-words.js";
+import { getLearnerWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getPositions } from "../vocabulary/positions.js";
-import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
+import { getLines, getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 const reportSchema = z.object({
   reason: z.enum(reportReasons),
@@ -245,6 +245,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get("/api/grammar-labels", async () => grammarLabels);
 
   // --- Einstellungen ---------------------------------------------------
+
+  /** Ganze Folgen schauen: von Haus aus nur Admins */
+  const watchForEveryone = () => deps.settings?.values.watchForEveryone ?? false;
 
   /** Vom Admin freigegebene Lernsprachen */
   const activeLanguages = () => deps.settings?.values.activeLanguages ?? learningLanguages;
@@ -436,12 +439,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return await translator.meanings(id, start, await getNativeLanguage(db, request.userId), request.userId);
   });
 
-  /** Wörter einer Untertitelzeile mit Bedeutungen, zum Anklicken im Satz der Lernkarte */
+  /** Wörter einer Untertitelzeile mit Bedeutungen und Lernstand, zum Anklicken auf der Lernkarte und im Player */
   app.get<{ Params: { id: string } }>("/api/subtitles/:id/words", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
-    return await getSentenceWords(db, id, await getNativeLanguage(db, request.userId));
+    return await getLearnerWords(db, id, {
+      userId: request.userId,
+      mode: await getLearningMode(db, request.userId),
+      native: await getNativeLanguage(db, request.userId),
+    });
   });
 
   app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(
@@ -645,7 +652,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const unit = id && (await getMediaUnit(db, id, request.userId));
     if (!unit) return reply.code(404).send({ error: "Episode not found" });
     const progress = (await getProgress(db, request.userId, await getLearningMode(db, request.userId), "unit", unit.id)).get(unit.id);
-    return { ...unit, progress: progress ?? emptyProgress(), studying: studyingUnit(await listStudies(db, request.userId), unit) };
+    return {
+      ...unit,
+      progress: progress ?? emptyProgress(),
+      studying: studyingUnit(await listStudies(db, request.userId), unit),
+      /** Dieser Nutzer kann die ganze Folge hier schauen */
+      watchable: Boolean(unit.jellyfinItemId && deps.jellyfinSession && (request.isAdmin || watchForEveryone())),
+    };
+  });
+
+  /** Alle Untertitelzeilen einer Folge mit Lesungen, für den Player. Die Wörter dazu liefert /api/subtitles/:id/words. */
+  app.get<{ Params: { id: string } }>("/api/media-units/:id/lines", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
+    return await withFurigana(request.userId, await getLines(db, id));
   });
 
   app.delete<{ Params: { id: string } }>("/api/media-units/:id", { onRequest: requireAdmin }, async (request, reply) => {
@@ -826,6 +846,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
     get sceneSettings() {
       return deps.settings?.values ?? DEFAULT_SCENE_SETTINGS;
+    },
+    get watchForEveryone() {
+      return watchForEveryone();
     },
   });
 

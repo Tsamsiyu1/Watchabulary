@@ -23,6 +23,8 @@ export const router = createRouter({
     { path: "/", name: "home", component: HomeView },
     { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
+    // Erst laden, wenn jemand etwas schaut
+    { path: "/watch/:id(\\d+)", name: "watch", component: () => import("./views/WatchView.vue"), props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/jlpt/:level([1-6])", name: "jlpt", component: JlptView, props: (route) => ({ level: Number(route.params.level) }) },
     { path: "/lists", name: "lists", component: ListsView },
     { path: "/lists/:id(\\d+)", name: "list", component: ListView, props: (route) => ({ id: Number(route.params.id) }) },

@@ -126,6 +126,45 @@ async function episodeUrl(scene: SceneRequest, playSessionId: string) {
 }
 
 /**
+ * Lädt eine HLS-Adresse in das <video>, ab `start` (Sekunden). Gibt zurück, wie man es wieder entlädt, oder null, wenn der
+ * Browser das nicht kann. `onFail` bekommt den HTTP-Status, falls es einen gibt. Bei einem Status aus `giveUpOn`
+ * kommt es sofort, sonst versucht hls.js es erst etwa eine halbe Minute lang weiter.
+ */
+export function attachVideo(el: HTMLVideoElement, url: string, start: number, onFail: (status?: number) => void, giveUpOn: number[] = []): (() => void) | null {
+  if (Hls.isSupported()) {
+    const hls = new Hls({
+      startPosition: start,
+      maxBufferLength: BUFFER_AHEAD,
+      maxMaxBufferLength: BUFFER_AHEAD,
+      // Schon Gesehenes wieder freigeben
+      backBufferLength: BUFFER_AHEAD,
+      xhrSetup: (xhr) => {
+        xhr.withCredentials = true;
+      },
+    });
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      const status = data.response?.code;
+      if (data.fatal || (status !== undefined && giveUpOn.includes(status))) onFail(status);
+    });
+    hls.loadSource(url);
+    hls.attachMedia(el);
+    return () => hls.destroy();
+  }
+  if (!el.canPlayType("application/vnd.apple.mpegurl")) return null;
+  // Safari spielt HLS selbst ab
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  el.addEventListener("loadedmetadata", () => (el.currentTime = start), { once: true, signal });
+  el.addEventListener("error", () => onFail(), { signal });
+  el.src = url;
+  return () => {
+    listeners.abort();
+    el.removeAttribute("src");
+    el.load();
+  };
+}
+
+/**
  * Spielt Szenen in einem <video> ab. Der Server gibt dafür nur die Videostücke der Szene heraus. Dieselbe
  * Szene noch einmal abzuspielen lädt nichts neu.
  */
@@ -139,7 +178,7 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
 
   /** Zuletzt verlangte Szene, auch wenn danach die Folge weiterläuft */
   let scene: SceneRequest | null = null;
-  let hls: Hls | null = null;
+  let detach: (() => void) | null = null;
   let loadedKey: string | null = null;
   let playSessionId: string | null = null;
   /** Beginn und Ende im geladenen Video und dessen Stelle in der Folge, in Sekunden */
@@ -148,8 +187,8 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
   let request = 0;
 
   function unload() {
-    hls?.destroy();
-    hls = null;
+    detach?.();
+    detach = null;
     loadedKey = null;
     if (playSessionId) release(playSessionId);
     playSessionId = null;
@@ -208,36 +247,10 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
       range = { start: (next.startTime ?? 0) / 1000, end: Number.POSITIVE_INFINITY, offset: 0 };
     }
 
-    const { start } = range;
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        startPosition: start,
-        maxBufferLength: BUFFER_AHEAD,
-        maxMaxBufferLength: BUFFER_AHEAD,
-        // Schon Gesehenes wieder freigeben
-        backBufferLength: BUFFER_AHEAD,
-        xhrSetup: (xhr) => {
-          xhr.withCredentials = true;
-        },
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        fail(
-          data.response?.code === 403
-            ? "No access to Jellyfin. An admin may have to check the API key."
-            : "The video could not be loaded.",
-        );
-      });
-      hls.loadSource(url);
-      hls.attachMedia(el);
-    } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
-      // Safari spielt HLS selbst ab
-      el.src = url;
-      el.addEventListener("loadedmetadata", () => (el.currentTime = start), { once: true });
-    } else {
-      fail("This browser cannot play the video.");
-      return;
-    }
+    detach = attachVideo(el, url, range.start, (status) =>
+      fail(status === 403 ? "No access to Jellyfin. An admin may have to check the API key." : "The video could not be loaded."),
+    );
+    if (!detach) return fail("This browser cannot play the video.");
     loadedKey = sceneKey(next);
     run();
   }
