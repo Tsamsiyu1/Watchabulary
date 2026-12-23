@@ -129,7 +129,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice", "listenWord", "listenSentence"], newWordRounds: false });
+    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"], newWordRounds: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");

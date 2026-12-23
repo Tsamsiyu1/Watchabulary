@@ -204,7 +204,7 @@ describe("Backup", () => {
     await expect(unpackBackup(Buffer.from("hello"))).rejects.toThrow(BackupError);
     await expect(unpackBackup(Buffer.from([0x1f, 0x8b, 1, 2]))).rejects.toThrow("not a Watchabulary backup");
     await expect(file({ words: [] })).rejects.toThrow("not a Watchabulary backup");
-    await expect(file({ ...backup, version: 4 })).rejects.toThrow("newer version");
+    await expect(file({ ...backup, version: 5 })).rejects.toThrow("newer version");
     await expect(file({ ...backup, words: [{ ...backup.words[0], status: "x" }] })).rejects.toThrow("damaged");
     await expect(file({ ...backup, words: [{ ...backup.words[0], baseForm: "a\0" }] })).rejects.toThrow("damaged");
     // Entpackt geht es auch

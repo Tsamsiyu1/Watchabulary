@@ -2092,6 +2092,15 @@ a.button.disabled {
   margin: 0;
 }
 
+.exam-tasks + .exam-tasks {
+  margin-top: 1.25rem;
+}
+
+.exam-tasks h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
 .exam-tasks + p {
   margin-top: 1rem;
 }

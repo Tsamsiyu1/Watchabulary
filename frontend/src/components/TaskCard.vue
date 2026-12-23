@@ -43,18 +43,23 @@ const typedAnswer = ref<InstanceType<typeof TypedAnswer> | null>(null);
 const nextButton = ref<HTMLButtonElement | null>(null);
 const example = computed(() => props.task.card.examples[0]);
 
-const typing = computed(() => props.task.kind === "gap" || props.task.kind === "listenWord");
+/** Szene dazu hören oder sehen: das fehlende Wort tippen oder die Bedeutung des Satzes wählen */
+const sceneWord = computed(() => props.task.kind === "listenWord" || props.task.kind === "watchWord");
+const sceneSentence = computed(() => props.task.kind === "listenSentence" || props.task.kind === "watchSentence");
+/** Mit Bild schon vor der Antwort */
+const watching = computed(() => props.task.kind === "watchWord" || props.task.kind === "watchSentence");
+const typing = computed(() => props.task.kind === "gap" || sceneWord.value);
 const clip = ref<InstanceType<typeof SceneClip> | null>(null);
 /** Hörverständnis: die Szene dazu, null auch, wenn Videos inzwischen aus sind */
-const scene = computed(() => ((props.task.kind === "listenWord" || props.task.kind === "listenSentence") && canPlay.value ? sceneOf(example.value) : null));
+const scene = computed(() => ((sceneWord.value || sceneSentence.value) && canPlay.value ? sceneOf(example.value) : null));
 const sceneFailed = ref(false);
 /** Die Szene ist zu hören. Sonst wird aus der Aufgabe ein Lückentext mit Bedeutung oder eine Frage zum geschriebenen Satz. */
 const audible = computed(() => scene.value !== null && !sceneFailed.value);
 
 const question = computed(() => {
   if (props.task.kind === "meaning") return t("What does this word mean?");
-  if (props.task.kind === "listenSentence") return audible.value ? t("Listen: what does the sentence mean?") : t("What does this sentence mean?");
-  if (props.task.kind === "listenWord" && audible.value) return t("Listen: which word is missing?");
+  if (sceneSentence.value) return !audible.value ? t("What does this sentence mean?") : watching.value ? t("Watch: what does the sentence mean?") : t("Listen: what does the sentence mean?");
+  if (sceneWord.value && audible.value) return watching.value ? t("Watch: which word is missing?") : t("Listen: which word is missing?");
   return example.value ? t("Which word is missing?") : t("Which word is it?");
 });
 
@@ -106,7 +111,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       ref="clip"
       :scene="scene"
       :next="nextScene ?? null"
-      :audio-only="!outcome || !playback.video"
+      :audio-only="sceneFailed || (!watching && (!outcome || !playback.video))"
       autoplay
       :large="largePlayer"
       :concealed="!outcome"
@@ -123,7 +128,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <template v-if="example">
         <p v-if="task.kind === 'meaning'" class="flash-sentence"><SentenceText :example="example" /></p>
         <!-- Nur ohne Ton, sonst ist der Text erst mit der Antwort zu sehen -->
-        <template v-else-if="task.kind === 'listenSentence'">
+        <template v-else-if="sceneSentence">
           <p v-if="!audible" class="flash-sentence typed-sentence"><SentenceText :example="example" /></p>
         </template>
         <p v-else class="flash-sentence typed-sentence"><SentenceText :example="example" gap /></p>
@@ -147,13 +152,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <p class="exam-meaning" :lang="nativeLanguage">{{ task.card.meanings.slice(0, 3).join(", ") }}</p>
       <template v-if="example">
         <p class="flash-sentence"><SentenceText :example="example" /></p>
-        <p v-if="task.kind === 'listenSentence'" class="flash-translation" :lang="nativeLanguage">{{ task.options[task.answer].text }}</p>
+        <p v-if="sceneSentence" class="flash-translation" :lang="nativeLanguage">{{ task.options[task.answer].text }}</p>
         <p class="muted source">{{ sourceText(example.source) }} · {{ positionLabel(example.unitType, example.startTime) }}</p>
       </template>
       <ReportWord :key="task.card.progressId" :progress-id="task.card.progressId" :word="task.card.text" :example="example" />
     </div>
 
-    <ol v-if="task.options.length && !outcome" :class="['exam-options', { 'exam-sentences': task.kind === 'listenSentence' }]">
+    <ol v-if="task.options.length && !outcome" :class="['exam-options', { 'exam-sentences': sceneSentence }]">
       <li v-for="(option, index) in task.options" :key="option.text">
         <button type="button" @click="choose(index)">
           <kbd>{{ index + 1 }}</kbd>
@@ -167,7 +172,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <button v-if="!outcome" type="button" @click="giveUp">{{ t("I don't know") }}</button>
       <template v-else>
         <!-- Vertippt, ein anderes passendes Wort oder nur am Rest des Satzes gescheitert -->
-        <button v-if="(outcome.typed || (task.kind === 'listenSentence' && outcome.given)) && !outcome.passed" type="button" :disabled="busy" @click="emit('done', true, outcome.given)">{{ t("Count as correct") }}</button>
+        <button v-if="(outcome.typed || (sceneSentence && outcome.given)) && !outcome.passed" type="button" :disabled="busy" @click="emit('done', true, outcome.given)">{{ t("Count as correct") }}</button>
         <button ref="nextButton" type="button" class="primary" :disabled="busy" @keydown.enter="ignoreRepeat" @click="emit('done', outcome.passed, outcome.given)">
           {{ nextLabel ?? t("Next") }} <kbd>{{ t("Enter") }}</kbd>
         </button>

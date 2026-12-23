@@ -34,9 +34,16 @@ const ENOUGH_SENTENCES = 6;
 
 /**
  * gap: das fehlende Wort tippen, meaning: die Bedeutung des Worts wählen, word: das fehlende Wort wählen, listenWord: die
- * Szene hören und das fehlende Wort tippen, listenSentence: den Satz nur hören und seine Bedeutung wählen
+ * Szene hören und das fehlende Wort tippen, listenSentence: den Satz nur hören und seine Bedeutung wählen, watchWord und watchSentence: dasselbe
+ * mit Bild
  */
-export type ExamKind = "gap" | "meaning" | "word" | "listenWord" | "listenSentence";
+export type ExamKind = "gap" | "meaning" | "word" | "listenWord" | "listenSentence" | "watchWord" | "watchSentence";
+
+/** Szene hören oder sehen und das fehlende Wort tippen */
+const isSceneWord = (kind: ExamKind | ExamTaskType) => kind === "listenWord" || kind === "watchWord";
+/** Szene hören oder sehen und die Bedeutung des Satzes wählen */
+export const isSceneSentence = (kind: ExamKind | ExamTaskType) => kind === "listenSentence" || kind === "watchSentence";
+const isTyped = (kind: ExamKind | ExamTaskType) => kind === "gap" || isSceneWord(kind);
 
 export interface ExamOption {
   text: string;
@@ -64,13 +71,14 @@ export interface ListeningOptions {
 }
 
 /** Aufgaben zum Tippen, je nachdem, was der Nutzer möchte */
-export const typedKinds = (types: ExamTaskType[]): ExamKind[] => types.filter((type) => type === "gap" || type === "listenWord");
+export const typedKinds = (types: ExamTaskType[]): ExamKind[] => types.filter((type) => type !== "choice" && isTyped(type)) as ExamKind[];
+/** Aufgaben, bei denen die Bedeutung eines Satzes zu wählen ist */
+export const sentenceKinds = (types: ExamTaskType[]): ExamKind[] => types.filter((type) => type !== "choice" && isSceneSentence(type)) as ExamKind[];
 
 /** Aufgaben zum Auswählen */
 function choiceKinds(types: ExamTaskType[]): ExamKind[] {
-  const listen = types.includes("listenSentence");
-  if (!types.includes("choice")) return listen ? ["listenSentence"] : [];
-  return listen ? ["meaning", "listenSentence", "word", "listenSentence"] : ["meaning", "word"];
+  const sentences = sentenceKinds(types);
+  return types.includes("choice") ? ["meaning", ...sentences, "word", ...sentences] : sentences;
 }
 
 /** Folge der Aufgaben. Ist beides gewünscht, wird die Hälfte getippt. */
@@ -78,7 +86,10 @@ function kindsFor(types: ExamTaskType[]): ExamKind[] {
   const typed = typedKinds(types);
   const choices = choiceKinds(types);
   if (!typed.length || !choices.length) return [...typed, ...choices];
-  return Array.from({ length: Math.max(typed.length, choices.length) }, (_, i) => [typed[i % typed.length], choices[i % choices.length]]).flat();
+  // Beide Reihen gehen am Ende auf, sonst käme etwas öfter dran
+  let length = choices.length;
+  while (length % typed.length) length += choices.length;
+  return Array.from({ length }, (_, i) => [typed[i % typed.length], choices[i % choices.length]]).flat();
 }
 
 interface Decoy {
@@ -176,7 +187,7 @@ export interface TaskPlan {
  */
 export async function createBodies(plans: TaskPlan[], decoys: Decoy[], listening: ListeningOptions): Promise<(TaskBody | null)[]> {
   const { sentences } = listening;
-  const heard = [...new Map(plans.filter(({ card, kinds }) => kinds[0] === "listenSentence" && isAudible(card, listening)).map(({ card }) => [card.examples[0].subtitleId, card.examples[0]])).values()];
+  const heard = [...new Map(plans.filter(({ card, kinds }) => isSceneSentence(kinds[0]) && isAudible(card, listening)).map(({ card }) => [card.examples[0].subtitleId, card.examples[0]])).values()];
   const translated = new Map<number, SentencePair>();
   let pool: SentencePair[] = [];
   if (sentences && heard.length) {
@@ -211,8 +222,8 @@ export async function createBodies(plans: TaskPlan[], decoys: Decoy[], listening
   };
   const create = (kind: ExamKind, card: ReviewCard): TaskBody | null => {
     if (kind === "gap") return { kind, options: [], answer: -1 };
-    if (kind === "listenWord") return isAudible(card, listening) ? { kind, options: [], answer: -1 } : null;
-    if (kind === "listenSentence") {
+    if (isSceneWord(kind)) return isAudible(card, listening) ? { kind, options: [], answer: -1 } : null;
+    if (isSceneSentence(kind)) {
       const right = isAudible(card, listening) ? translated.get(card.examples[0].subtitleId) : undefined;
       if (!right) return null;
       const wrong = pickSentences(right, shuffle(pool), OPTIONS - 1);
@@ -234,8 +245,8 @@ export async function createBodies(plans: TaskPlan[], decoys: Decoy[], listening
 
 /** Stellt für das Hörverständnis einen Satz mit Ton nach vorne, möglichst einen, dessen Übersetzung schon gespeichert ist */
 async function audibleFirst(cards: ReviewCard[], types: ExamTaskType[], { audio, sentences }: ListeningOptions): Promise<ReviewCard[]> {
-  if (!audio || !(types.includes("listenWord") || types.includes("listenSentence"))) return cards;
-  const saved = types.includes("listenSentence") && sentences ? await sentences.saved(cards.flatMap((card) => card.examples.map((example) => example.subtitleId))) : new Map<number, string>();
+  if (!audio || !types.some((type) => isSceneWord(type) || isSceneSentence(type))) return cards;
+  const saved = types.some(isSceneSentence) && sentences ? await sentences.saved(cards.flatMap((card) => card.examples.map((example) => example.subtitleId))) : new Map<number, string>();
   const rank = ({ jellyfinItemId, subtitleId }: ReviewCard["examples"][number]) => (jellyfinItemId === null ? 2 : saved.has(subtitleId) ? 0 : 1);
   return cards.map((card) => ({ ...card, examples: [...card.examples].sort((a, b) => rank(a) - rank(b)) }));
 }
@@ -260,14 +271,13 @@ async function createTasks(db: Db, userId: number, ids: number[], scope: ReviewS
   const cards = await audibleFirst(await describeCards(db, userId, shuffle(ids), scope), types, listening);
   const decoys = await findDecoys(db, userId, scope.mode);
   const silent = types.filter((type) => type === "gap" || type === "choice");
-  const isTyped = (kind: ExamKind) => kind === "gap" || kind === "listenWord";
   const plans = cards.map((card, index): TaskPlan => {
     const order = kindsFor(silent.length && !isAudible(card, listening) ? silent : types);
     const rotated = order.map((_, offset) => order[(index + offset) % order.length]);
     // Geht die erste nicht, möglichst wieder eine zum Tippen oder wieder eine zum Auswählen
     const wanted = [true, false].flatMap((same) => rotated.filter((kind) => (isTyped(kind) === isTyped(rotated[0])) === same));
     // Geht keine der gewünschten Aufgaben, dann die ähnlichste und zuletzt ein Lückentext, der geht immer
-    return { card, kinds: [...new Set<ExamKind>([...wanted, ...(types.includes("listenSentence") ? (["meaning"] as const) : []), "gap"])] };
+    return { card, kinds: [...new Set<ExamKind>([...wanted, ...(isTyped(rotated[0]) ? [] : (["meaning"] as const)), "gap"])] };
   });
   const tasks = (await createBodies(plans, decoys, listening)).map((body, index): ExamTask => ({ ...body!, card: cards[index] }));
   // Wer nichts tippen möchte, bekommt einen Lückentext nur, wenn sonst gar nichts übrig bleibt

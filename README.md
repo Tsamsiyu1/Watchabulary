@@ -91,11 +91,12 @@ Words with the status "Learning" end up in the trainer. The easiest way is "+ St
   - Order, daily limit and the selected episode, show, list or level apply as for single cards. Due reviews come first.
 - The exam comes on top of reviewing (`backend/src/review/exam.ts`). Once at least 5 words are past the learning steps and not due, the home page and the trainer offer an exam on exactly those words, limited to the same episode, show, list or level as the review.
   - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word, the rest by choosing out of four answers.
-  - Under "Account" → "Learning methods", everyone can switch each kind of task on or off (`users.exam_tasks`). At least one stays on, and by default all are. The choice applies to exams, brushing up and rounds of new words. Anyone who had already chosen tasks before version 0.16 keeps that choice.
+  - Under "Account" → "Learning methods", everyone can switch each kind of task on or off (`users.exam_tasks`). At least one stays on, and by default all are. The choice applies to exams, brushing up and rounds of new words. Anyone who had already chosen tasks keeps that choice when an update adds new ones.
     - "Fill the gap": type the missing word into the sentence, with its meaning as a hint (same rules as "Fill the gap" on the card).
     - "Multiple choice": pick the meaning of a word, shown with its whole sentence, or the word missing from a sentence.
-    - "Listening: words": hear the scene and type the missing word.
-    - "Listening: sentences": only hear the sentence and pick what it means. The text appears with the answer.
+    - "Listening, sound only", words: hear the scene and type the missing word.
+    - "Listening, sound only", sentences: only hear the sentence and pick what it means. The text appears with the answer.
+    - "Listening with video", again for words and for sentences: the same two tasks, but you also see the scene. Subtitles from Jellyfin are never shown in it. Only text that is part of the picture itself stays visible.
   - Listening needs a scene with sound. For sentences without one (such as those from books), and on devices where videos are switched off, another task takes its place. If a scene fails to load, the sentence is shown as text.
   - Listening to sentences needs their translation (`backend/src/review/sentence-choice.ts`). Sentences already translated go first, and the wrong answers come from saved translations. Only what is missing is sent to DeepL (at the start also a few sentences of the other words in the round, so that there are enough answers), in the same form the flashcard uses, so it is not paid for twice. If DeepL doesn't answer within four seconds or its quota is used up, there is another task instead.
   - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos, other words that fit and sentences you only misheard elsewhere.
@@ -129,7 +130,7 @@ Under "Account", each user can save their own learning progress as a file (`.jso
 - A backup never changes existing words, because they apply to all users. For users without admin rights, missing words are only created if the app's own text analysis confirms them, with the meaning from the dictionary.
 - Vocabulary lists come back with their own readings, meanings, notes and sources. With "Combine", an existing list stays as it is and only gains missing words.
 - If an admin has corrected a wrongly detected word since the backup and had the correction remembered, the progress goes straight to the right word. The corrections themselves apply to the whole server and are not part of a user's backup, and neither are reported words, API tokens and devices for reminders.
-- A new column for learning progress also has to be added in `backend/src/backup/`. If older versions can then no longer read the file, increase `BACKUP_VERSION` there. Backups with one of the listening methods selected can only be read by version 0.16 or later.
+- A new column for learning progress also has to be added in `backend/src/backup/`. If older versions can then no longer read the file, increase `BACKUP_VERSION` there. Backups with one of the listening methods selected can only be read by version 0.16 or later, with video by 0.17 or later.
 
 "Export to Anki" writes the trainer's cards (in the learning mode you have set) as an `.apkg` file that Anki, AnkiDroid and AnkiMobile open directly: word, reading as furigana, meaning, base form, grammar, JLPT level and an example sentence with its source. Intervals and due dates are included; Anki takes them over with "Import any learning progress". A later export updates the same notes.
 
