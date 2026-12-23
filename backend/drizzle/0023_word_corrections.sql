@@ -18,6 +18,7 @@ CREATE TABLE `word_reports` (
 	`lemma_id` integer NOT NULL,
 	`subtitle_id` integer,
 	`position_start` integer,
+	`reason` text NOT NULL,
 	`note` text DEFAULT '' NOT NULL,
 	`created_at` integer NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,

@@ -2508,6 +2508,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "note": {
           "name": "note",
           "type": "text",

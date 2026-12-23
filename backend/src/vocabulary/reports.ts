@@ -1,12 +1,13 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningProgress, occurrences, subtitles, users, wordForms, wordReports } from "../db/schema.js";
+import { learningProgress, occurrences, subtitles, users, wordForms, wordReports, type ReportReason } from "../db/schema.js";
 
 /** Meldungen von Nutzern: Mit diesem Wort stimmt etwas nicht. Admins sehen sie unter „Needs attention“. */
 export interface WordReport {
   id: number;
   user: string;
+  reason: ReportReason;
   note: string;
   createdAt: Date;
   /** Der Satz auf der Karte, null wenn es ihn nicht mehr gibt */
@@ -20,7 +21,7 @@ export async function reportWord(
   db: Db,
   userId: number,
   progressId: number,
-  { note, subtitleId, positionStart }: { note: string; subtitleId?: number; positionStart?: number },
+  { reason, note, subtitleId, positionStart }: { reason: ReportReason; note: string; subtitleId?: number; positionStart?: number },
 ): Promise<boolean> {
   return await db.transaction(async (tx) => {
     const card = await tx
@@ -46,7 +47,7 @@ export async function reportWord(
     await tx.delete(wordReports).where(and(eq(wordReports.userId, userId), eq(wordReports.lemmaId, lemmaId))).run();
     await tx
       .insert(wordReports)
-      .values({ userId, lemmaId, note: note.trim(), subtitleId: place?.subtitleId ?? null, positionStart: place?.positionStart ?? null })
+      .values({ userId, lemmaId, reason, note: note.trim(), subtitleId: place?.subtitleId ?? null, positionStart: place?.positionStart ?? null })
       .run();
     return true;
   });
@@ -61,6 +62,7 @@ export async function reportsFor(db: Db, lemmaIds: number[]): Promise<Map<number
       lemmaId: wordReports.lemmaId,
       name: users.name,
       username: users.username,
+      reason: wordReports.reason,
       note: wordReports.note,
       createdAt: wordReports.createdAt,
       occurrenceId: occurrences.id,

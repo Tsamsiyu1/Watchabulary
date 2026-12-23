@@ -202,7 +202,7 @@ describe("Gemeldete Wörter", () => {
     await call("PUT", `/api/progress/lemma/${id}`, { status: "learning" }, cookie);
     const { card } = (await call("GET", "/api/review/next", undefined, cookie)).json();
     const [{ subtitleId, positionStart }] = card.examples;
-    const response = await call("POST", `/api/review/${card.progressId}/report`, { note, subtitleId, positionStart }, cookie);
+    const response = await call("POST", `/api/review/${card.progressId}/report`, { reason: "meaning", note, subtitleId, positionStart }, cookie);
     return { id, card, response };
   }
 
@@ -212,12 +212,13 @@ describe("Gemeldete Wörter", () => {
     const { id, card, response } = await report("Fehlt da ein あ?");
     expect(response.statusCode).toBe(204);
     // Nur die eigene Karte
-    expect((await call("POST", `/api/review/${card.progressId}/report`, {})).statusCode).toBe(404);
-    expect((await call("POST", `/api/review/${card.progressId}/report`, { note: "a".repeat(501) }, user)).statusCode).toBe(400);
+    expect((await call("POST", `/api/review/${card.progressId}/report`, { reason: "word" })).statusCode).toBe(404);
+    expect((await call("POST", `/api/review/${card.progressId}/report`, { reason: "word", note: "a".repeat(501) }, user)).statusCode).toBe(400);
 
+    expect((await call("POST", `/api/review/${card.progressId}/report`, { reason: "quatsch" }, user)).statusCode).toBe(400);
     const page = await list("attention");
     expect(page.counts.attention).toBe(before + 1);
-    expect(page.words[0]).toMatchObject({ id, meanings: ["to suck"], reports: [{ user: "anna", note: "Fehlt da ein あ?", example: { text: "犬、あちっ", positionStart: 3 } }] });
+    expect(page.words[0]).toMatchObject({ id, meanings: ["to suck"], reports: [{ user: "anna", reason: "meaning", note: "Fehlt da ein あ?", example: { text: "犬、あちっ", positionStart: 3 } }] });
 
     await report("Zweite Meldung ersetzt die erste");
     expect((await find("ちう"))!.reports).toMatchObject([{ note: "Zweite Meldung ersetzt die erste" }]);

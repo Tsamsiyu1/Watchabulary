@@ -398,8 +398,11 @@ export interface AdminWord {
   hasScene: boolean;
   example: WordPlace | null;
   /** Von Nutzern auf der Lernkarte gemeldet, neueste zuerst */
-  reports: { id: number; user: string; note: string; createdAt: string; example: WordPlace | null }[];
+  reports: { id: number; user: string; reason: ReportReason; note: string; createdAt: string; example: WordPlace | null }[];
 }
+
+/** Was an einem gemeldeten Wort nicht stimmt */
+export type ReportReason = "word" | "meaning" | "reading" | "other";
 
 /** Stelle eines Worts in einem Satz */
 export interface WordPlace {
@@ -797,8 +800,8 @@ export const api = {
   otherScene: (progressId: number, previous?: number, scope?: StudyScope) =>
     request<ReviewExample>(`/api/review/${progressId}/scene?${reviewQuery(scope)}${previous === undefined ? "" : `&previous=${previous}`}`),
   /** Dem Admin melden, dass mit dem Wort der Karte etwas nicht stimmt */
-  reportWord: (progressId: number, note: string, example?: ReviewExample) =>
-    request<void>(`/api/review/${progressId}/report`, json("POST", { note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
+  reportWord: (progressId: number, reason: ReportReason, note: string, example?: ReviewExample) =>
+    request<void>(`/api/review/${progressId}/report`, json("POST", { reason, note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

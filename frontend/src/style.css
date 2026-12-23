@@ -2981,6 +2981,24 @@ button.play {
   width: auto;
 }
 
+.report-word fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.report-word legend {
+  margin-bottom: 0.6rem;
+}
+
+.report-word input[type="radio"] {
+  flex: none;
+  margin: 0;
+}
+
 .report-word textarea {
   width: 100%;
   font: inherit;

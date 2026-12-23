@@ -242,7 +242,8 @@ function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
   // Schalter, die per Tastatur ausgewählt sind, reagieren selbst auf Leertaste und Enter
   if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "switch" && [" ", "Enter"].includes(event.key)) return;
-  if (!card.value || currentScene.value) return;
+  // Solange ein Fenster offen ist, gelten die Tasten nicht der Karte
+  if (!card.value || currentScene.value || document.querySelector("dialog[open]")) return;
   // S: Szene zum ersten Beispiel abspielen
   if ((event.key === "s" || event.key === "S") && canPlay.value && card.value.examples[0]?.jellyfinItemId) {
     if (inline.value) clip.value?.play();
@@ -457,7 +458,7 @@ watch(
           </li>
         </ul>
 
-        <ReportWord :key="card.progressId" :progress-id="card.progressId" :example="card.examples[0]" />
+        <ReportWord :key="card.progressId" :progress-id="card.progressId" :word="card.text" :example="card.examples[0]" />
       </div>
 
       <div class="flash-actions">

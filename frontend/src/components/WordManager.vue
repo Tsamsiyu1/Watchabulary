@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { api, type AdminWord, type Correction, type WordFilter, type WordPage } from "../api/client";
+import { api, type AdminWord, type Correction, type ReportReason, type WordFilter, type WordPage } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import type { LearningLanguage } from "../languages";
@@ -27,6 +27,13 @@ const hints: Record<WordFilter, string> = {
 const posLabels: Record<string, string> = {
   NOUN: "noun", VERB: "verb", ADJ: "adjective", ADV: "adverb", PRON: "pronoun", DET: "determiner",
   INTJ: "interjection", CONJ: "conjunction", PREP: "preposition", NUM: "number", PREFIX: "prefix", SUFFIX: "suffix",
+};
+
+const reasonLabels: Record<ReportReason, string> = {
+  word: "Wrong word",
+  meaning: "Wrong translation",
+  reading: "Wrong reading",
+  other: "Something else",
 };
 
 const language = ref<LearningLanguage>(adminLanguage());
@@ -306,7 +313,7 @@ onMounted(async () => {
               {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
             </p>
             <div v-for="report in word.reports" :key="report.id" class="word-report">
-              <strong>Reported by {{ report.user }}</strong><template v-if="report.note">: {{ report.note }}</template>
+              <strong>{{ reasonLabels[report.reason] }}</strong> (reported by {{ report.user }})<template v-if="report.note">: {{ report.note }}</template>
               <p v-if="report.example && report.example.occurrenceId !== word.example?.occurrenceId" class="muted" :lang="language">
                 {{ parts(report.example)[0] }}<mark>{{ parts(report.example)[1] }}</mark>{{ parts(report.example)[2] }}
               </p>

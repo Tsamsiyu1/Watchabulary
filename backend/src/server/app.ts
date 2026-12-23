@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { z } from "zod";
 
 import type { Db } from "../db/index.js";
-import { BOOK, BOOK_UNIT, learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { BOOK, BOOK_UNIT, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -66,6 +66,7 @@ import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASO
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 const reportSchema = z.object({
+  reason: z.enum(reportReasons),
   note: z.string().max(MAX_NOTE).default(""),
   /** Der Satz auf der Karte und wo das Wort darin steht */
   subtitleId: z.number().int().positive().optional(),

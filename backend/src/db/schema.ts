@@ -442,6 +442,10 @@ export const wordCorrections = sqliteTable(
   ],
 );
 
+/** Was an einem gemeldeten Wort nicht stimmt */
+export const reportReasons = ["word", "meaning", "reading", "other"] as const;
+export type ReportReason = (typeof reportReasons)[number];
+
 /** Von Nutzern auf der Lernkarte als falsch gemeldete Wörter. Erledigte werden gelöscht. */
 export const wordReports = sqliteTable(
   "word_reports",
@@ -456,6 +460,7 @@ export const wordReports = sqliteTable(
     /** Satz auf der Karte und wo das Wort darin steht */
     subtitleId: integer("subtitle_id").references(() => subtitles.id, { onDelete: "set null" }),
     positionStart: integer("position_start"),
+    reason: text("reason", { enum: reportReasons }).notNull(),
     note: text("note").notNull().default(""),
     createdAt: createdAt(),
   },

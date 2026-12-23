@@ -14,6 +14,7 @@ CREATE TABLE "word_reports" (
 	"lemma_id" bigint NOT NULL,
 	"subtitle_id" bigint,
 	"position_start" bigint,
+	"reason" text NOT NULL,
 	"note" text DEFAULT '' NOT NULL,
 	"created_at" bigint NOT NULL
 );

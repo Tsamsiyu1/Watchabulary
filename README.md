@@ -218,7 +218,7 @@ Die Textanalyse trennt manchmal falsch: Aus あちっ wird あ und das Verb ち�
 - Gibt es das richtige Wort schon, kommen die Stellen dort dazu. Der Lernstand geht mit über, sobald das falsche Wort nirgends mehr vorkommt. Wer beide gelernt hat, behält den neueren Stand und alle Bewertungen.
 - „Also correct this in later imports“ merkt sich die Korrektur (`word_corrections`) für neue Folgen und ausgetauschte Untertitel.
 
-Auf der Rückseite einer Lernkarte kann jeder Nutzer mit „Something wrong with this word?“ ein Wort melden, auf Wunsch mit Notiz. Es steht dann ganz oben unter „Needs attention“, bis ein Admin es ändert, entfernt oder die Meldung mit „Dismiss report“ schließt.
+Auf der Rückseite einer Lernkarte kann jeder Nutzer mit „Report“ ein Wort melden und wählen, was nicht stimmt (Wort, Übersetzung, Lesung oder etwas anderes), auf Wunsch mit Notiz. Es steht dann ganz oben unter „Needs attention“, bis ein Admin es ändert, entfernt oder die Meldung mit „Dismiss report“ schließt.
 
 ### SQLite oder Postgres
 
@@ -531,7 +531,7 @@ rest:
 | `GET` | `/api/admin/words/:id/correction?occurrenceId=&before=&after=&baseForm=` | Vorschau einer Korrektur: betroffene Stellen, vorhandene Wörter, Vorschlag aus dem Wörterbuch (nur Admins) |
 | `POST` | `/api/admin/words/:id/correction` | Stellen dem richtigen Wort zuordnen: `{ occurrenceId, before, after, baseForm, pos, reading, meanings, skip, only, remember }` (nur Admins) |
 | `DELETE` | `/api/admin/words/:id/reports` | Meldungen zu einem Wort schließen (nur Admins) |
-| `POST` | `/api/review/:id/report` | Wort der Karte melden: `{ note, subtitleId, positionStart }` |
+| `POST` | `/api/review/:id/report` | Wort der Karte melden: `{ reason, note, subtitleId, positionStart }`, `reason`: `word`, `meaning`, `reading` oder `other` |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
 | `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen, mit übersetztem Beispielsatz (nur Admins) |
