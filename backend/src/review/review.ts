@@ -28,6 +28,7 @@ import { FUNCTION_WORD_POS, isEnglish } from "../vocabulary/episode-vocabulary.j
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
 import { cardStateOf, lemmaIsLearnable, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
+import { easiestSentences } from "./new-words.js";
 
 /**
  * Vokabeltrainer im Stil von Anki mit FSRS (ts-fsrs, Modell FSRS-7).
@@ -818,8 +819,9 @@ async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: nu
 /**
  * Bis zu drei Beispielsätze. Gibt es mehr Stellen, sind es zufällige, bei jeder Wiederholung andere. Bevorzugt werden die
  * gewählten Folgen, dann die, die der Nutzer lernt, und Stellen mit Video. Sätze aus Büchern haben nie eins und zählen
- * dabei so viel wie die mit Video. Bei bis zu drei Stellen stehen alle da, frühe Folgen und kurze Sätze zuerst, und nur
- * der erste Satz wechselt.
+ * dabei so viel wie die mit Video. Darunter gehen Sätze vor, in denen der Nutzer alle anderen Wörter schon versteht,
+ * sonst die mit den wenigsten neuen Wörtern. Bei bis zu drei Stellen stehen alle da, frühe Folgen und kurze Sätze
+ * zuerst, und nur der erste Satz wechselt.
  */
 async function findExamples(
   db: Db,
@@ -832,19 +834,22 @@ async function findExamples(
 ): Promise<Pick<ReviewCard, "examples" | "sceneCount">> {
   const places = await findCardPlaces(db, userId, kind, id, { episodes, allVideos: turn.allVideos, series: turn.series });
   const reps = Number(turn.card?.reps ?? 0);
-  let shown = places;
+  const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
+    list.some(test) ? list.filter(test) : list;
+  const studied = (list: typeof places) => narrow(list, (p) => p.studied);
+  const playable = (list: typeof places) => narrow(list, (p) => p.example.jellyfinItemId !== null || (!turn.video && p.example.unitType === BOOK_UNIT));
+  const preferred = narrow(places, (p) => p.preferred);
+  // Mit allen Videos geht ein fremder Titel mit Video vor einem gelernten ohne
+  const allowed = turn.allVideos ? studied(playable(preferred)) : playable(studied(preferred));
+  const { understood, easiest } = await easiestSentences(db, userId, { mode: kind, target: id, atLeast: EXAMPLES_SHOWN }, allowed);
+
+  let shown = understood.length ? [...new Set([understood[0], ...places])] : places;
   if (reps > 0 || turn.video || places.length > EXAMPLES_SHOWN) {
-    const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
-      list.some(test) ? list.filter(test) : list;
-    const studied = (list: typeof places) => narrow(list, (p) => p.studied);
-    const playable = (list: typeof places) => narrow(list, (p) => p.example.jellyfinItemId !== null || (!turn.video && p.example.unitType === BOOK_UNIT));
-    const preferred = narrow(places, (p) => p.preferred);
-    // Mit allen Videos geht ein fremder Titel mit Video vor einem gelernten ohne
-    const choices = turn.allVideos ? studied(playable(preferred)) : playable(studied(preferred));
+    const choices = understood.length ? understood : easiest;
     const chosen = choices[placeIndex(turn.progressId, reps, choices.length)];
     // Die übrigen aus derselben Auswahl, erst wenn sie nicht reicht, aus allen
     const picked = new Set([chosen]);
-    for (const list of [choices, places]) {
+    for (const list of [choices, easiest, places]) {
       const rest = list.filter((place) => !picked.has(place));
       for (let n = 0; rest.length && picked.size < EXAMPLES_SHOWN; n++) {
         const index = places.length > EXAMPLES_SHOWN ? randomFrom(`${turn.progressId}:${reps}:${n}`) % rest.length : 0;

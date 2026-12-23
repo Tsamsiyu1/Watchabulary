@@ -264,6 +264,13 @@ button.link {
   gap: 1rem;
 }
 
+.library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .empty {
   text-align: center;
   padding: 2.5rem 1rem;
@@ -1896,6 +1903,37 @@ a.button.disabled {
 .word-info .flash-meanings {
   margin: 0.25rem 0;
   font-size: 1rem;
+}
+
+.sentence-grammar {
+  margin: 1rem 0;
+}
+
+.sentence-grammar > p {
+  margin: 0 0 0.35rem;
+}
+
+.sentence-grammar details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sentence-grammar details + details {
+  margin-top: 0.4rem;
+}
+
+.sentence-grammar summary {
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+
+.sentence-grammar summary strong {
+  margin-right: 0.5rem;
+}
+
+.sentence-grammar details p {
+  margin: 0;
+  padding: 0 0.75rem 0.6rem;
 }
 
 .sentence-meanings {
@@ -3877,6 +3915,85 @@ label.button:focus-within {
 
 .api-request {
   overflow-wrap: anywhere;
+}
+
+/* „What’s next?“ */
+.next-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.next-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.next-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0.35rem 1rem;
+  align-items: center;
+  padding: 0.7rem 1rem 0.7rem 0.7rem;
+}
+
+.next-item:hover {
+  background: var(--hover);
+}
+
+.next-item .poster-frame {
+  grid-row: span 2;
+  border-radius: 6px;
+}
+
+.next-item .poster-placeholder {
+  font-size: 1rem;
+}
+
+.next-text {
+  display: grid;
+  min-width: 0;
+}
+
+.next-text .muted {
+  font-size: 0.9rem;
+}
+
+/* Die ganze Karte ist der Link, der auf die leichteste Folge liegt darüber */
+.next-title {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.next-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.next-text .next-easiest {
+  position: relative;
+  text-decoration: underline;
+}
+
+.next-percent {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.next-item .progress-bar {
+  grid-column: 2 / -1;
+}
+
+.next-more {
+  margin-top: 1rem;
 }
 
 .phone-only,
