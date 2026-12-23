@@ -280,14 +280,12 @@ async function remember(tx: Db, from: number, to: number, rule: Change & { surfa
     await tx.update(wordCorrections).set({ toLemmaId: to }).where(and(eq(wordCorrections.toLemmaId, from), ne(wordCorrections.fromLemmaId, to))).run();
     await tx.delete(wordCorrections).where(and(eq(wordCorrections.fromLemmaId, to), eq(wordCorrections.toLemmaId, from), eq(wordCorrections.surface, ""))).run();
   }
+  const { before, after, surface } = rule;
   await tx
-    .insert(wordCorrections)
-    .values({ fromLemmaId: from, toLemmaId: to, ...rule })
-    .onConflictDoUpdate({
-      target: [wordCorrections.fromLemmaId, wordCorrections.before, wordCorrections.after, wordCorrections.surface],
-      set: { toLemmaId: to },
-    })
+    .delete(wordCorrections)
+    .where(and(eq(wordCorrections.fromLemmaId, from), eq(wordCorrections.before, before), eq(wordCorrections.after, after), eq(wordCorrections.surface, surface)))
     .run();
+  await tx.insert(wordCorrections).values({ fromLemmaId: from, toLemmaId: to, before, after, surface }).run();
 }
 
 /** Hängt den Lernstand aller Nutzer um. Wer beide Wörter lernt, behält den neueren Stand und alle Bewertungen. */
