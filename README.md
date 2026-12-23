@@ -85,11 +85,13 @@ Die Nachrichten laufen verschlüsselt über den Push-Dienst des Browsers. Der Se
 
 ## Backup und Anki
 
-Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.json.gz`): Wörter mit FSRS-Karten, alle Bewertungen, Einstellungen des Trainers und welche Serien, Staffeln und Folgen er lernt. Untertitel, Bilder und das Konto gehören nicht dazu. Wer den ganzen Server sichern will, sichert `DATA_DIR` und gegebenenfalls Postgres.
+Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.json.gz`): Wörter mit FSRS-Karten, alle Bewertungen, eigene Vokabellisten, Einstellungen samt Darstellung und welche Serien, Staffeln und Folgen er lernt. Untertitel, Bilder und das Konto gehören nicht dazu. Wer den ganzen Server sichern will, sichert `DATA_DIR` und gegebenenfalls Postgres.
 
 - Beim Wiederherstellen gilt entweder je Wort der neuere Stand („Combine“), oder das Backup ersetzt alles („Replace“). Die Einstellungen kommen nur beim Ersetzen mit oder wenn das Konto noch nichts gelernt hat.
 - Wörter und Serien stehen mit Namen in der Datei, nicht mit IDs. Ein Backup lässt sich deshalb auch auf einem anderen Server einspielen, mit SQLite wie mit Postgres. Fehlende Wörter werden angelegt, Beispielsätze gibt es, sobald die Folgen importiert sind. Fehlt eine gelernte Serie noch, meldet das die App.
 - Vorhandene Wörter ändert ein Backup nie, denn sie gelten für alle Nutzer. Fehlende legt es bei Nutzern ohne Admin-Rechte nur an, wenn die eigene Textanalyse sie bestätigt, mit der Bedeutung aus dem Wörterbuch.
+- Vokabellisten kommen mit eigenen Lesungen, Bedeutungen, Notizen und Fundstellen zurück. Bei „Combine“ bleibt eine vorhandene Liste, wie sie ist, und bekommt nur fehlende Wörter dazu.
+- Hat ein Admin ein falsch erkanntes Wort seit dem Backup berichtigt und die Korrektur gemerkt, landet der Lernstand gleich beim richtigen Wort. Die Korrekturen selbst gelten für den ganzen Server und stehen nicht im Backup eines Nutzers, ebenso wenig wie gemeldete Wörter, API-Token und Geräte für Erinnerungen.
 - Eine neue Spalte zum Lernstand gehört auch nach `backend/src/backup/`. Können ältere Versionen die Datei dann nicht mehr lesen, dort `BACKUP_VERSION` erhöhen.
 
 „Export to Anki“ schreibt die Karten des Trainers (im eingestellten Lernmodus) als `.apkg`, das Anki, AnkiDroid und AnkiMobile direkt öffnen: Wort, Lesung als Furigana, Bedeutung, Grundform, Grammatik, JLPT-Stufe und ein Beispielsatz mit Fundstelle. Abstand und Fälligkeit sind enthalten, Anki übernimmt sie mit „Import any learning progress“. Ein späterer Export aktualisiert dieselben Notizen. Ton und Bild sind nicht dabei.
@@ -151,7 +153,7 @@ Lesung, Bedeutungen und Notiz lassen sich je Liste ändern. Das gilt nur dort, d
 { "format": "watchabulary-list", "version": 1, "name": "Naruto", "words": [{ "word": "影分身の術", "meanings": ["Shadow Clone Technique"] }] }
 ```
 
-Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands sind Listen nicht enthalten, sie sichert man mit „Export“. Wörter, deren Bedeutung nur in einer Liste steht, fehlen im Anki-Export.
+Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands unter „Account“ sind alle eigenen Listen enthalten. Wörter, deren Bedeutung nur in einer Liste steht, fehlen im Anki-Export.
 
 ### Bilder (Jellyfin oder TMDB)
 

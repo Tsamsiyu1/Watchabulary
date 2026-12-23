@@ -8,15 +8,17 @@ import { BackupError, packBackup, unpackBackup } from "../src/backup/file.js";
 import type { Backup } from "../src/backup/format.js";
 import { restoreBackup } from "../src/backup/restore.js";
 import type { Db } from "../src/db/index.js";
-import { learningProgress, lemmaMeanings, lemmas, reviewLogs, users, wordForms } from "../src/db/schema.js";
+import { learningProgress, lemmaMeanings, lemmas, reviewLogs, users, vocabularyLists, wordForms } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { answerCard, getNextCard, ratings } from "../src/review/review.js";
 import { buildApp } from "../src/server/app.js";
+import { addWords, createList, getLists, getListWords, removeListWord, updateList, updateListWord } from "../src/lists/lists.js";
 import { listStudies, startStudy } from "../src/study/studies.js";
-import { setLearningMode, setNewCardsPerDay } from "../src/users/settings.js";
+import { setLearningMode, setNewCardsPerDay, setProgressPositions, setTheme } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
+import { correctWord } from "../src/vocabulary/corrections.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
 
@@ -82,7 +84,7 @@ describe("Backup", () => {
 
     db = await createTestDb();
     const again = await addUser("anna");
-    expect(await restore(again, backup)).toEqual({ restored: 3, kept: 0, skipped: 0, reviews: 2, missingMedia: ["Conan"] });
+    expect(await restore(again, backup)).toEqual({ restored: 3, kept: 0, skipped: 0, reviews: 2, missingMedia: ["Conan"], lists: 0 });
     expect(await progressOf(again)).toEqual(before);
     expect((await db.select().from(users).where(eq(users.id, again)).get())!.newCardsPerDay).toBe(7);
 
@@ -207,6 +209,132 @@ describe("Backup", () => {
     await expect(file({ ...backup, words: [{ ...backup.words[0], baseForm: "a\0" }] })).rejects.toThrow("damaged");
     // Entpackt geht es auch
     expect(await unpackBackup(gunzipSync(await packBackup(backup)))).toEqual(backup);
+  });
+});
+
+describe("Vokabellisten im Backup", () => {
+  const toolsFor = async () => ({ tokenizer, dictionary });
+  const details = { name: "Naruto", description: "Ninja", author: "Anna" };
+  /** Alle Listen ohne IDs */
+  const listsOf = async (userId: number) => {
+    const lists = [];
+    for (const { id, name, description, author } of await getLists(db, userId, "form")) {
+      const words = await getListWords(db, userId, "form", id);
+      lists.push({ name, description, author, words: words.map(({ baseForm, pos, reading, meanings, ownMeanings, note, source }) => ({ baseForm, pos, reading, meanings, ownMeanings, note, source })) });
+    }
+    return lists;
+  };
+  let list: number;
+
+  beforeEach(async () => {
+    list = await createList(db, anna, details);
+    await addWords(db, toolsFor, anna, list, [
+      { word: "影分身の術", meanings: ["Shadow Clone Technique"], note: "Folge 1", source: { title: "Naruto", season: 1, episode: 1 } },
+      { word: "猫" },
+      { word: "食べる", meanings: ["to devour"] },
+    ]);
+  });
+
+  for (const trusted of [true, false]) {
+    it(`kommen auf einem leeren Server vollständig zurück (${trusted ? "Admin" : "Nutzer"})`, async () => {
+      // Auch der Lernstand eines Ausdrucks, den nur die Liste kennt
+      await setProgress(db, anna, "form", await formId("影分身の術"), "learning");
+      const before = await listsOf(anna);
+      const backup = await unpackBackup(await packBackup(await createBackup(db, anna)));
+
+      db = await createTestDb();
+      const again = await addUser("anna");
+      expect(await restore(again, backup, { trusted })).toMatchObject({ lists: 1, skipped: 0 });
+      expect(await listsOf(again)).toEqual(before);
+      expect((await progressOf(again))["影分身の術"]).toMatchObject({ status: "learning" });
+      expect((await createBackup(db, again)).lists).toEqual(backup.lists);
+      expect(await restore(again, backup, { trusted })).toMatchObject({ lists: 0 });
+      expect(await listsOf(again)).toEqual(before);
+    });
+  }
+
+  it("ergänzt beim Zusammenführen nur, was fehlt", async () => {
+    const backup = await createBackup(db, anna);
+    const words = await getListWords(db, anna, "form", list);
+    await updateList(db, anna, list, { ...details, name: "Umbenannt" });
+    await updateListWord(db, anna, list, words[0].listWordId, { reading: null, meanings: ["neu"], note: "neu" });
+    await removeListWord(db, anna, list, words[1].listWordId);
+    await addWords(db, toolsFor, anna, list, [{ word: "犬" }]);
+
+    expect(await restore(anna, backup)).toMatchObject({ lists: 1 });
+    const [merged, ...more] = await listsOf(anna);
+    expect(more).toEqual([]);
+    expect(merged.name).toBe("Umbenannt");
+    expect(merged.words.map((word) => word.baseForm)).toEqual(["影分身の術", "食べる", "犬", "猫"]);
+    expect(merged.words[0]).toMatchObject({ meanings: ["neu"], note: "neu" });
+  });
+
+  it("ersetzt auf Wunsch alle Listen, nur die eigenen", async () => {
+    const before = await listsOf(anna);
+    const backup = await createBackup(db, anna);
+    const ben = await addUser("ben");
+    await createList(db, ben, details);
+    await createList(db, anna, { ...details, name: "Später" });
+    await addWords(db, toolsFor, anna, list, [{ word: "犬" }]);
+
+    await restore(anna, backup, { replace: true });
+    expect(await listsOf(anna)).toEqual(before);
+    expect(await getLists(db, ben, "form")).toHaveLength(1);
+  });
+
+  it("hält zwei Listen mit gleichem Namen auseinander", async () => {
+    await createList(db, anna, details);
+    await db.update(vocabularyLists).set({ createdAt: start }).run();
+    const backup = await createBackup(db, anna);
+    expect(await restore(anna, backup)).toMatchObject({ lists: 0 });
+    await restore(anna, backup, { replace: true });
+    expect((await listsOf(anna)).map(({ words }) => words.length).sort()).toEqual([0, 3]);
+  });
+
+  it("liest Dateien aus der Zeit vor den Listen", async () => {
+    const { lists: _, ...old } = await createBackup(db, anna);
+    const backup = await unpackBackup(gzipSync(JSON.stringify(old)));
+    expect(await restore(anna, backup)).toMatchObject({ lists: 0 });
+    expect(await getLists(db, anna, "form")).toHaveLength(1);
+  });
+});
+
+describe("Darstellung und Korrekturen", () => {
+  it("sichert Farben und Balken", async () => {
+    const themeColors = { background: "#101010", accent: "#ff8800" };
+    await setTheme(db, anna, { theme: "custom", themeColors });
+    await setProgressPositions(db, anna, false);
+    const backup = await unpackBackup(await packBackup(await createBackup(db, anna)));
+    const ben = await addUser("ben");
+    await restore(ben, backup);
+    expect(await db.select().from(users).where(eq(users.id, ben)).get()).toMatchObject({ theme: "custom", themeColors, progressPositions: false });
+    const broken = { ...backup, settings: { ...backup.settings, themeColors: { background: "red", accent: "url(x)" } } };
+    await expect(unpackBackup(gzipSync(JSON.stringify(broken)))).rejects.toThrow("damaged");
+  });
+
+  it("legt den Stand eines inzwischen berichtigten Wortes beim richtigen ab", async () => {
+    await answerNext(anna, start);
+    await answerNext(anna, start);
+    const list = await createList(db, anna, { name: "Brot", description: "", author: "" });
+    await addWords(db, async () => ({ tokenizer, dictionary }), anna, list, [{ word: "パン" }]);
+    const backup = await createBackup(db, anna);
+    const before = await progressOf(anna);
+    const wrong = (await db.select().from(lemmas).where(eq(lemmas.baseForm, "パン")).get())!;
+    // Aus パン wird パンを
+    await correctWord(
+      db,
+      { tokenizer, dictionary },
+      wrong.id,
+      { before: 0, after: 1, baseForm: "パンを", pos: "NOUN", reading: null, meanings: ["bread"], skip: [], remember: true },
+      "en",
+    );
+
+    await restore(anna, backup, { replace: true });
+    const after = await progressOf(anna);
+    expect(after["パンを"]).toEqual(before["パン"]);
+    expect(after["パン"]).toBeUndefined();
+    expect((await getListWords(db, anna, "form", (await getLists(db, anna, "form"))[0].id)).map((word) => word.baseForm)).toEqual(["パンを"]);
+    expect((await createBackup(db, anna)).words.find((word) => word.form?.surface === "パンを")!.reviews).toHaveLength(1);
   });
 });
 

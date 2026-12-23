@@ -54,6 +54,7 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString("en"
 
 function describe(result: RestoreResult): string {
   const parts = [`${count(result.restored, "word", "words")} and ${count(result.reviews, "review", "reviews")} restored.`];
+  if (result.lists) parts.push(`${count(result.lists, "vocabulary list", "vocabulary lists")} restored.`);
   if (result.kept) parts.push(`${count(result.kept, "word was", "words were")} studied more recently and stayed as they are.`);
   if (result.skipped) parts.push(`${count(result.skipped, "word is", "words are")} unknown on this server. Restore again once the episodes are imported.`);
   if (result.missingMedia.length) {
@@ -77,7 +78,8 @@ const restore = () =>
   <section class="card">
     <h2>Backup</h2>
     <p class="muted">
-      Your learning progress, review history, trainer settings and the series you study in one file. Subtitles and your password are not included.
+      Your learning progress, review history, vocabulary lists, settings and the series you study in one file. Subtitles and your password are not
+      included.
     </p>
     <p v-if="message" class="success">{{ message }}</p>
     <p v-if="error" class="error">{{ error }}</p>
@@ -97,7 +99,7 @@ const restore = () =>
       </label>
       <label v-if="mode === 'replace'" class="check">
         <input v-model="confirmed" type="checkbox" required />
-        Delete my current progress. This cannot be undone.
+        Delete my current progress and vocabulary lists. This cannot be undone.
       </label>
       <button type="submit" :disabled="busy !== null || !file">{{ busy === "restore" ? "Restoring …" : "Restore" }}</button>
     </form>

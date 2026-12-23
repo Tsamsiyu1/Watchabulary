@@ -1,11 +1,11 @@
 import { asc, eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningProgress, lemmaMeanings, lemmas, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../db/schema.js";
+import { learningProgress, lemmaMeanings, lemmas, media, mediaUnits, reviewLogs, studies, users, vocabularyLists, vocabularyListWords, wordForms } from "../db/schema.js";
 import { DEFAULT_LEARNING_LANGUAGE } from "../languages.js";
-import { BACKUP_FORMAT, BACKUP_VERSION, type Backup, type BackupWord } from "./format.js";
+import { BACKUP_FORMAT, BACKUP_VERSION, type Backup, type BackupLemma, type BackupList, type BackupWord } from "./format.js";
 
-/** Lernstand, Verlauf, Einstellungen und gelernte Serien eines Nutzers. Untertitel und Konto gehören nicht dazu. */
+/** Lernstand, Verlauf, Einstellungen, gelernte Serien und Vokabellisten eines Nutzers. Untertitel und Konto gehören nicht dazu. */
 export async function createBackup(db: Db, userId: number, now = new Date()): Promise<Backup> {
   // Eine Transaktion auch beim Lesen, damit alles vom selben Stand ist
   return await db.transaction(async (tx) => {
@@ -33,6 +33,36 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
       meanings.set(row.lemmaId, list);
     }
 
+    const describe = (lemma: typeof lemmas.$inferSelect): BackupLemma => ({
+      baseForm: lemma.baseForm,
+      pos: lemma.pos,
+      reading: lemma.reading,
+      dictionaryForm: lemma.dictionaryForm,
+      jmdictId: lemma.jmdictId,
+      meanings: meanings.get(lemma.id) ?? [],
+    });
+
+    const listWords = new Map<number, BackupList["words"]>();
+    for (const { entry, lemma } of await tx
+      .select({ entry: vocabularyListWords, lemma: lemmas })
+      .from(vocabularyListWords)
+      .innerJoin(vocabularyLists, eq(vocabularyLists.id, vocabularyListWords.listId))
+      .innerJoin(lemmas, eq(lemmas.id, vocabularyListWords.lemmaId))
+      .where(eq(vocabularyLists.userId, userId))
+      .orderBy(asc(vocabularyListWords.position))
+      .all()) {
+      const list = listWords.get(entry.listId) ?? [];
+      list.push({
+        lemma: describe(lemma),
+        reading: entry.reading,
+        meanings: entry.meanings,
+        note: entry.note,
+        source: entry.sourceTitle === null ? null : { title: entry.sourceTitle, season: entry.sourceSeason, episode: entry.sourceEpisode },
+      });
+      listWords.set(entry.listId, list);
+    }
+    const lists = await tx.select().from(vocabularyLists).where(eq(vocabularyLists.userId, userId)).orderBy(asc(vocabularyLists.id)).all();
+
     const studied = await tx
       .select({ language: media.language, title: media.title, type: media.type, kind: studies.kind, season: studies.season, unitSeason: mediaUnits.season, number: mediaUnits.number })
       .from(studies)
@@ -54,6 +84,9 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
         largePlayer: user.largePlayer,
         nativeLanguage: user.nativeLanguage ?? undefined,
         learningLanguage: user.learningLanguage ?? undefined,
+        theme: user.theme,
+        themeColors: user.themeColors ?? undefined,
+        progressPositions: user.progressPositions,
       },
       studies: studied.map(({ unitSeason, ...study }) => ({ ...study, season: study.kind === "episode" ? unitSeason : study.season })),
       words: rows
@@ -61,12 +94,7 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
         .filter(({ progress }) => progress.status !== "new" || progress.lastSeenAt)
         .map(({ progress, lemma, form }) => ({
           language: lemma.language,
-          baseForm: lemma.baseForm,
-          pos: lemma.pos,
-          reading: lemma.reading,
-          dictionaryForm: lemma.dictionaryForm,
-          jmdictId: lemma.jmdictId,
-          meanings: meanings.get(lemma.id) ?? [],
+          ...describe(lemma),
           form: form && { surface: form.surface, grammar: form.grammar },
           status: progress.status as BackupWord["status"],
           correctCount: progress.correctCount,
@@ -76,6 +104,14 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
           card: progress.card as BackupWord["card"],
           reviews: reviews.get(progress.id) ?? [],
         })),
+      lists: lists.map(({ id, language, name, description, author, createdAt }) => ({
+        language,
+        name,
+        description,
+        author,
+        createdAt: createdAt.toISOString(),
+        words: listWords.get(id) ?? [],
+      })),
     };
   });
 }

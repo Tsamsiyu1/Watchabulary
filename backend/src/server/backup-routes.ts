@@ -7,6 +7,7 @@ import { restoreBackup } from "../backup/restore.js";
 import type { Db } from "../db/index.js";
 import type { LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
+import { ListError } from "../lists/lists.js";
 import { getLearningLanguage, getLearningMode } from "../users/settings.js";
 
 export interface BackupRouteDependencies {
@@ -39,7 +40,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
         activeLanguages: activeLanguages(),
       });
     } catch (error) {
-      if (error instanceof BackupError) return reply.code(422).send({ error: error.message });
+      if (error instanceof BackupError || error instanceof ListError) return reply.code(422).send({ error: error.message });
       throw error;
     }
   });

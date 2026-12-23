@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-import { learningModes, newCardOrders, studyKinds } from "../db/schema.js";
+import { learningModes, newCardOrders, studyKinds, themes, type ThemeColors } from "../db/schema.js";
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, nativeLanguages } from "../languages.js";
-import { MAX_NEW_CARDS_PER_DAY } from "../users/settings.js";
+import { MAX_WORDS_PER_LIST } from "../lists/lists.js";
+import { isThemeColors, MAX_NEW_CARDS_PER_DAY } from "../users/settings.js";
 import { progressStatuses } from "../users/users.js";
 
 /**
@@ -39,14 +40,18 @@ const review = z.object({
 /** Fehlt in Dateien aus der Zeit, als es nur Japanisch gab */
 const language = z.enum(learningLanguages).default(DEFAULT_LEARNING_LANGUAGE);
 
-const word = z.object({
-  language,
+/** Grundform, ohne Sprache */
+const lemma = z.object({
   baseForm: text.min(1),
   pos: text.min(1),
   reading: text.nullable(),
   dictionaryForm: text.nullable(),
   jmdictId: text.nullable(),
   meanings: z.array(z.object({ language: text, text: z.string().max(5000) })),
+});
+
+const word = lemma.extend({
+  language,
   /** Nur beim Lernen einzelner Formen */
   form: z.object({ surface: text.min(1), grammar: z.array(text) }).nullable(),
   status: z.enum(progressStatuses),
@@ -68,6 +73,26 @@ const study = z.object({
   number: integer.nullable(),
 });
 
+const list = z.object({
+  language,
+  name: text.min(1),
+  description: z.string().max(5000),
+  author: text,
+  createdAt: date,
+  words: z
+    .array(
+      z.object({
+        lemma,
+        /** Nur was die Liste selbst angibt, null = wie beim Wort */
+        reading: text.nullable(),
+        meanings: z.array(z.string().max(5000)).nullable(),
+        note: z.string().max(5000),
+        source: z.object({ title: z.string(), season: integer.nullable(), episode: integer.nullable() }).nullable(),
+      }),
+    )
+    .max(MAX_WORDS_PER_LIST),
+});
+
 export const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   version: z.union([z.literal(1), z.literal(BACKUP_VERSION)]),
@@ -80,11 +105,19 @@ export const backupSchema = z.object({
     /** Fehlen, solange nichts gewählt war */
     nativeLanguage: z.enum(nativeLanguages).optional(),
     learningLanguage: z.enum(learningLanguages).optional(),
+    /** Fehlen in älteren Dateien */
+    theme: z.enum(themes).optional(),
+    themeColors: z.custom<ThemeColors>(isThemeColors).optional(),
+    progressPositions: z.boolean().optional(),
   }),
   studies: z.array(study),
   words: z.array(word),
+  /** Eigene Vokabellisten. Fehlen in älteren Dateien, ältere Server übergehen sie. */
+  lists: z.array(list).default([]),
 });
 
 export type Backup = z.infer<typeof backupSchema>;
+export type BackupLemma = z.infer<typeof lemma>;
+export type BackupList = Backup["lists"][number];
 export type BackupWord = Backup["words"][number];
 export type BackupStudy = Backup["studies"][number];

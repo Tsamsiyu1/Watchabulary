@@ -1,15 +1,18 @@
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningProgress, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../db/schema.js";
+import { learningProgress, media, mediaUnits, reviewLogs, studies, users, vocabularyLists, wordForms } from "../db/schema.js";
 import { chunks, insertLemma, selectLemmas } from "../import/import-subtitles.js";
 import { learningLanguages, type LearningLanguage } from "../languages.js";
 import type { TextAnalyzer } from "../lib/analyzer.js";
 import type { DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { ToolsFor } from "../lib/language-tools.js";
+import { prepareWords } from "../lists/lists.js";
 import { listStudies, startStudy, studyingMedia, studyingSeason, studyingUnit, type StudyTarget } from "../study/studies.js";
 import { isAllowed } from "../users/access.js";
-import type { Backup, BackupStudy, BackupWord } from "./format.js";
+import { getNativeLanguage } from "../users/settings.js";
+import { applyCorrections } from "./corrections.js";
+import type { Backup, BackupLemma, BackupList, BackupStudy, BackupWord } from "./format.js";
 
 export interface RestoreOptions {
   toolsFor: ToolsFor;
@@ -35,29 +38,38 @@ export interface RestoreResult {
   reviews: number;
   /** Titel, die gelernt wurden, aber hier (noch) nicht importiert sind */
   missingMedia: string[];
+  /** Vokabellisten, die neu sind oder Wörter dazubekommen haben */
+  lists: number;
 }
 
 const lemmaKey = (word: { language: string; baseForm: string; pos: string }) => `${word.language}\u0000${word.pos}\u0000${word.baseForm}`;
 /** Die Grundformen auf diesem Server, je Sprache gesucht */
-async function findLemmas(db: Db, words: BackupWord[]) {
+async function findLemmas(db: Db, words: { language: LearningLanguage; baseForm: string; pos: string }[]) {
   const found: { id: number; language: string; baseForm: string; pos: string }[] = [];
   for (const language of learningLanguages) {
     for (const lemma of await selectLemmas(db, language, words.filter((word) => word.language === language))) found.push({ ...lemma, language });
   }
   return found;
 }
-const wordKey = (word: BackupWord) => `${lemmaKey(word)}\u0000${word.form?.surface ?? ""}`;
+const wordKey = (word: MissingWord) => `${lemmaKey(word)}\u0000${word.form?.surface ?? ""}`;
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 /** Die Datenbank speichert Zeiten auf die Sekunde */
 const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 /** Stellt ein Backup für einen Nutzer wieder her. Geht etwas schief, bleibt alles, wie es war. */
 export async function restoreBackup(db: Db, userId: number, backup: Backup, options: RestoreOptions): Promise<RestoreResult> {
-  const wanted = new Map(backup.words.map((word) => [wordKey(word), word]));
-  const missing = await findMissing(db, [...wanted.values()], options);
+  const { words, lists } = await applyCorrections(db, backup);
+  const wanted = uniqueWords(words);
+  // Wörter aus Listen legt sonst prepareWords an, mit der Bedeutung aus dem Wörterbuch
+  const inLists = options.trusted ? lists.flatMap(({ language, words }) => words.map(({ lemma }) => ({ ...lemma, language, form: null }))) : [];
+  const missing = await findMissing(db, [...wanted.values(), ...inLists], options);
+  const writeLists = await prepareLists(db, userId, lists, options);
 
   return await db.transaction(async (tx) => {
     for (const { word, entry } of missing.lemmas) await insertLemma(tx, word, entry);
+    if (options.replace) await tx.delete(vocabularyLists).where(eq(vocabularyLists.userId, userId)).run();
+    // Vor den Formen: Ausdrücke wie 影分身の術 kennt die Textanalyse nicht, sie kommen erst mit der Liste
+    const restoredLists = await writeLists(tx);
     const targets = await createForms(tx, wanted, missing.forms);
 
     // Wer noch nichts gelernt hat, übernimmt auch die Einstellungen, sonst wären z. B. Karten des anderen Lernmodus unsichtbar
@@ -87,10 +99,64 @@ export async function restoreBackup(db: Db, userId: number, backup: Backup, opti
       skipped: wanted.size - targets.length,
       reviews: await restoreReviews(tx, userId, targets, ids),
       missingMedia,
+      lists: restoredLists,
     };
   });
 }
 
+/** Jedes Wort einmal. Nach einer Korrektur können es zwei sein, dann gilt der neuere Stand mit allen Bewertungen. */
+function uniqueWords(words: BackupWord[]): Map<string, BackupWord> {
+  const unique = new Map<string, BackupWord>();
+  for (const word of words) {
+    const key = wordKey(word);
+    const other = unique.get(key);
+    const newer = other && (other.lastSeenAt ?? "") >= (word.lastSeenAt ?? "") ? other : word;
+    unique.set(key, other ? { ...newer, reviews: [...other.reviews, ...word.reviews] } : word);
+  }
+  return unique;
+}
+
+/**
+ * Analysiert die Wörter der Listen vor der Transaktion. Die zurückgegebene Funktion legt die Listen an. Gibt es eine
+ * davon noch, bleibt sie, wie sie ist, und bekommt nur die Wörter dazu, die ihr fehlen.
+ */
+async function prepareLists(db: Db, userId: number, lists: BackupList[], { toolsFor }: RestoreOptions) {
+  const native = await getNativeLanguage(db, userId);
+  const prepared: { list: BackupList; write: Awaited<ReturnType<typeof prepareWords>> }[] = [];
+  for (const list of lists) {
+    const words = list.words.map(({ lemma, reading, meanings, note, source }) => ({
+      word: lemma.baseForm,
+      pos: lemma.pos,
+      reading,
+      meanings: meanings ?? undefined,
+      note,
+      source,
+    }));
+    prepared.push({ list, write: await prepareWords(db, await toolsFor(list.language), words, native) });
+  }
+
+  return async (tx: Db): Promise<number> => {
+    const existing = await tx.select().from(vocabularyLists).where(eq(vocabularyLists.userId, userId)).all();
+    let restored = 0;
+    for (const { list, write } of prepared) {
+      const createdAt = new Date(list.createdAt);
+      const same = existing.filter(({ language }) => language === list.language);
+      // Erstellt in derselben Sekunde heißt dieselbe Liste, auch wenn sie inzwischen anders heißt
+      const current = same.find((other) => seconds(other.createdAt) === seconds(createdAt)) ?? same.find(({ name }) => name === list.name);
+      // Jede nur einmal, sonst flössen zwei Listen aus dem Backup zusammen
+      if (current) existing.splice(existing.indexOf(current), 1);
+      const { language, name, description, author } = list;
+      const id =
+        current?.id ??
+        (await tx.insert(vocabularyLists).values({ userId, language, name, description, author, createdAt }).returning({ id: vocabularyLists.id }).get()).id;
+      const { added } = await write(tx, id);
+      if (!current || added > 0) restored++;
+    }
+    return restored;
+  };
+}
+
+type MissingWord = BackupLemma & Pick<BackupWord, "language" | "form">;
 interface MissingLemma {
   word: Pick<BackupWord, "language" | "baseForm" | "pos" | "reading" | "dictionaryForm">;
   entry: (Pick<DictionaryEntry, "meanings"> & { jmdictId: string | null }) | null;
@@ -99,7 +165,7 @@ interface MissingLemma {
 type FormGrammar = Map<string, string[]>;
 
 /** Was der Server noch nicht kennt und angelegt werden darf. Schlägt vor der Transaktion im Wörterbuch nach. */
-async function findMissing(db: Db, words: BackupWord[], { toolsFor, trusted }: RestoreOptions) {
+async function findMissing(db: Db, words: MissingWord[], { toolsFor, trusted }: RestoreOptions) {
   const known = new Set((await findLemmas(db, words)).map(lemmaKey));
   const missing = new Map<string, MissingLemma>();
   const forms: FormGrammar = new Map();
@@ -124,7 +190,7 @@ async function findMissing(db: Db, words: BackupWord[], { toolsFor, trusted }: R
 }
 
 /** Das Wort, wie es ein Import anlegen würde. null, wenn die Textanalyse etwas anderes darin sieht. */
-function analyze(tokenizer: TextAnalyzer, word: BackupWord) {
+function analyze(tokenizer: TextAnalyzer, word: MissingWord) {
   const surface = word.form?.surface ?? word.baseForm;
   const { units } = tokenizer.tokenize(surface);
   const [unit] = units;

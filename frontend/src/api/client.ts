@@ -360,6 +360,8 @@ export interface RestoreResult {
   reviews: number;
   /** Gelernte Titel, die hier nicht importiert sind */
   missingMedia: string[];
+  /** Vokabellisten, die neu sind oder Wörter dazubekommen haben */
+  lists: number;
 }
 
 /** all: alles im Trainer, started: nur schon abgefragte Wörter */
