@@ -5,6 +5,7 @@ import { createTmdbClient, TmdbError, type TmdbClient } from "../artwork/tmdb.js
 import { BookOrbitError, createBookOrbitClient, type BookOrbitClient } from "../bookorbit/client.js";
 import { checkOidcIssuer, normalizeIssuer, type OidcSettings } from "../auth/oidc.js";
 import type { Db } from "../db/index.js";
+import { autoImportModes, type AutoImportMode } from "../import/auto-import.js";
 import { serverSettings, users } from "../db/schema.js";
 import { createJellyfinClient, JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 import { DEFAULT_SCENE_SETTINGS, MAX_SCENE_MARGIN, videoQualities, type SceneSettings } from "../jellyfin/scene.js";
@@ -22,6 +23,8 @@ export interface ServerSettingsValues extends SceneSettings {
   jellyfinUrl: string | null;
   /** Zugang für Importe, Bilder und Szenen aller Nutzer */
   jellyfinApiKey: string | null;
+  /** Neue Folgen aus Jellyfin von selbst importieren */
+  autoImport: AutoImportMode;
   tmdbApiKey: string | null;
   /** Sprache der TMDB-Abfragen (beeinflusst, welches Poster gewählt wird) */
   tmdbLanguage: string;
@@ -52,6 +55,7 @@ const KEYS = [
   "activeLanguages",
   "jellyfinUrl",
   "jellyfinApiKey",
+  "autoImport",
   "tmdbApiKey",
   "tmdbLanguage",
   "jimakuApiKey",
@@ -76,6 +80,7 @@ const DEFAULTS: ServerSettingsValues = {
   activeLanguages: [...learningLanguages],
   jellyfinUrl: null,
   jellyfinApiKey: null,
+  autoImport: "tracks",
   tmdbApiKey: null,
   tmdbLanguage: "en-US",
   jimakuApiKey: null,
@@ -129,6 +134,7 @@ const patchSchema = z.strictObject({
   jellyfinApiKey: z
     .preprocess(emptyToNull, z.string().trim().max(200).regex(/^[\w-]+$/, "This does not look like a Jellyfin API key").nullable())
     .optional(),
+  autoImport: z.enum(autoImportModes, "Unknown setting for new episodes").optional(),
   tmdbApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
   tmdbLanguage: z
     .string()

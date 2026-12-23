@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Auth } from "../auth/auth.js";
 import type { Db } from "../db/index.js";
 import { lemmas } from "../db/schema.js";
+import type { AutoImport } from "../import/auto-import.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
@@ -56,6 +57,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     settings: ServerSettings | null;
     translator: LineTranslator;
     words: WordProcessor;
+    autoImport: AutoImport;
     /** Woher Altersfreigaben kommen */
     ratingSources: () => RatingSources;
     /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
@@ -96,6 +98,14 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       }),
     );
   }
+
+  /** Automatischer Import neuer Folgen aus Jellyfin: Stand und wartende Folgen */
+  app.get("/api/admin/auto-import", () => deps.autoImport.status());
+  /** Sofort suchen, der Stand kommt über GET */
+  app.post("/api/admin/auto-import/check", async (_request, reply) => {
+    void deps.autoImport.check({ retryNow: true });
+    return reply.code(202).send(await deps.autoImport.status());
+  });
 
   if (dictionaryService) {
     app.get("/api/admin/dictionary", () => dictionaryService.status());

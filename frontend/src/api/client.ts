@@ -373,6 +373,7 @@ export interface ServerSettings {
   jellyfinApiKeySet: boolean;
   /** Konto einer Anmeldung von früher, die ein API-Schlüssel ablösen soll */
   jellyfinAccount: string | null;
+  autoImport: AutoImportMode;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
   jimakuConfigured: boolean;
@@ -395,6 +396,20 @@ export interface ServerSettings {
   sceneLeadIn: number;
   sceneLeadOut: number;
   locked: string[];
+}
+
+/** Neue Folgen aus Jellyfin: gar nicht, nur mit vorhandenen Untertiteln oder auch mit welchen aus dem Netz */
+export type AutoImportMode = "off" | "tracks" | "online";
+
+export interface AutoImportStatus {
+  mode: AutoImportMode;
+  running: boolean;
+  checkedAt: string | null;
+  error: string | null;
+  /** Neue Folgen, für die es noch keine Untertitel gibt */
+  waiting: { mediaId: number; title: string; season: number | null; number: number; name: string; reason: string; nextTry: string }[];
+  /** Neue Wörter warten, weil das DeepL-Kontingent knapp ist */
+  wordsHeldBack: boolean;
 }
 
 export type VideoQuality = "480p" | "720p" | "1080p" | "original";
@@ -774,7 +789,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -787,6 +802,8 @@ export const api = {
       bookorbitApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
+  autoImport: () => request<AutoImportStatus>("/api/admin/auto-import"),
+  checkAutoImport: () => request<AutoImportStatus>("/api/admin/auto-import/check", { method: "POST" }),
   deeplUsage: () => request<DeeplUsage>("/api/admin/deepl/usage"),
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>

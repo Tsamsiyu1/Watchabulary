@@ -5,16 +5,17 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookH
 
 import type { Db } from "../db/index.js";
 import { media, mediaUnits, subtitles } from "../db/schema.js";
-import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
+import { importJellyfinItem, subtitleQueryFor } from "../import/import-jellyfin.js";
+import { ImportConflictError, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 import { createScenePlaybacks, cutScene, newPlaybackId, qualityQuery, type SceneSettings } from "../jellyfin/scene.js";
 import { toLearningLanguage, type LearningLanguage } from "../languages.js";
 import type { ImportWith } from "../lib/language-tools.js";
 import { isWrittenIn } from "../lib/text-language.js";
-import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
+import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
 import { isVisible } from "../users/access.js";
 import { getLearningLanguage } from "../users/settings.js";
-import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
+import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
   db: Db;
@@ -159,27 +160,9 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       const provider = deps.subtitleProviders.find((p) => p.name.toLowerCase() === source);
       if (!provider?.languages.includes(language)) return { results: [], providers: null, configured: false };
 
-      const query = async (): Promise<SubtitleQuery | null> => {
-        const item = await jf.client.item(jf.session, itemId);
-        if (!item) return null;
-        const isEpisode = item.type === "Episode";
-        const work = isEpisode ? item.seriesId && (await jf.client.item(jf.session, item.seriesId)) : item;
-        return {
-          language,
-          type: isEpisode ? "episode" : "movie",
-          title: (isEpisode ? item.seriesName : item.name) ?? "",
-          originalTitle: (work && work.originalTitle) || null,
-          imdbId: (work && work.imdbId) || null,
-          tmdbId: (work && work.tmdbId) || null,
-          anilistId: (work && work.anilistId) || null,
-          year: isEpisode ? null : item.year,
-          season: item.season,
-          episode: item.episode,
-        };
-      };
-
-      const wanted = await query();
-      return { results: wanted ? await provider.search(wanted) : [], providers: null, configured: true };
+      const item = await jf.client.item(jf.session, itemId);
+      const results = item ? await provider.search(await subtitleQueryFor(jf.client, jf.session, item, language)) : [];
+      return { results, providers: null, configured: true };
     },
   );
 
@@ -253,21 +236,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     const isMovie = item.type === "Movie";
 
     try {
-      const result = await importWith(language, ({ tokenizer, dictionary }) => importSubtitles(db, tokenizer, dictionary, {
+      const result = await importJellyfinItem(db, importWith, {
+        item,
+        source,
         content,
+        language,
         media: { title: isMovie ? item.name : item.seriesName || item.name, type: isMovie ? "movie" : type },
-        unit: {
-          type: isMovie ? "movie" : "episode",
-          season: isMovie ? null : item.season,
-          number: isMovie ? null : item.episode,
-          title: isMovie ? null : item.name,
-        },
         replace,
-      }));
-      await linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
-      await setJellyfinArtwork(db, result.mediaUnitId, {
-        mediaItemId: isMovie ? item.id : item.seriesId,
-        seasonId: isMovie ? null : item.seasonId,
       });
       await deps.rateNewTitle(result.mediaId);
       return reply.code(201).send(result);
