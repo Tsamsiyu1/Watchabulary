@@ -4,7 +4,10 @@ import { mediaArtwork, type MediaArtwork } from "../artwork/artwork.js";
 import type { Db } from "../db/index.js";
 import { media, mediaUnits, type LearningMode } from "../db/schema.js";
 import { isVisible } from "../users/access.js";
-import { comprehensionPercent, countsForComprehension, isUnderstood } from "./comprehension.js";
+import { comprehensionPercent, countsForComprehension } from "./comprehension.js";
+import { isUnderstood } from "./learnable.js";
+
+const understoodEntry = isUnderstood(sql`lp.status`, sql`lp.card`);
 
 interface Understood {
   /** Gesprochene Wörter, jede Wiederholung zählt */
@@ -41,8 +44,8 @@ async function countByUnit(db: Db, userId: number, mode: LearningMode) {
   const own = mode === "form" ? sql`lp.form_id = wf.id` : sql`lp.lemma_id = wf.lemma_id`;
   const understoodLemmas =
     mode === "form"
-      ? sql`SELECT known.lemma_id FROM learning_progress lp JOIN word_forms known ON known.id = lp.form_id WHERE lp.user_id = ${userId} AND ${isUnderstood}`
-      : sql`SELECT lp.lemma_id FROM learning_progress lp WHERE lp.user_id = ${userId} AND lp.lemma_id IS NOT NULL AND ${isUnderstood}`;
+      ? sql`SELECT known.lemma_id FROM learning_progress lp JOIN word_forms known ON known.id = lp.form_id WHERE lp.user_id = ${userId} AND ${understoodEntry}`
+      : sql`SELECT lp.lemma_id FROM learning_progress lp WHERE lp.user_id = ${userId} AND lp.lemma_id IS NOT NULL AND ${understoodEntry}`;
   const rows = await db.rows<{ unit: number; total: number; understood: number }>(sql`
     WITH forms AS MATERIALIZED (
       SELECT wf.id, CASE WHEN wf.lemma_id IN (${understoodLemmas}) THEN 1 ELSE 0 END AS understood

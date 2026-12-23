@@ -5,7 +5,7 @@ import type { LearningMode } from "../db/schema.js";
 import { getNativeLanguage } from "../users/settings.js";
 import { addMeanings, FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { jlptLevelsFor } from "./jlpt.js";
-import { cardStateOf, lemmaIsLearnable, stageOf, type Stage } from "./learnable.js";
+import { isUnderstood, lemmaIsLearnable, stageOf, type Stage } from "./learnable.js";
 
 /** So viele Wörter schlägt die Vorbereitung auf eine Folge vor */
 export const PREPARATION_WORDS = 20;
@@ -64,9 +64,6 @@ export const countsForComprehension = sql`l.pos NOT IN (${sql.join(FUNCTION_WORD
       AND coalesce(l.jmdict_id, '') NOT LIKE 'name:%'
       AND ${lemmaIsLearnable(sql`l.id`)}`;
 
-/** Bedingung: Der Eintrag in learning_progress (als lp) gilt als verstanden. */
-export const isUnderstood = sql`(${stageOf(sql`lp.status`, sql`lp.card`)} = 'learned' OR (lp.status = 'learning' AND ${cardStateOf(sql`lp.card`)} = 2))`;
-
 /** Abgerundet, 100 heißt also wirklich alles */
 export const comprehensionPercent = (understood: number, total: number) => (total > 0 ? Math.floor((understood / total) * 100) : 0);
 
@@ -99,7 +96,7 @@ async function rankWords(db: Db, userId: number, mode: LearningMode, mediaUnitId
   const stage = stageOf(sql`lp.status`, sql`lp.card`);
   const progress = await db.rows<ProgressRow>(sql`
     SELECT ${target} AS target, ${lemmaId} AS "lemmaId", ${stage} AS stage,
-      CASE WHEN ${isUnderstood} THEN 1 ELSE 0 END AS understood
+      CASE WHEN ${isUnderstood(sql`lp.status`, sql`lp.card`)} THEN 1 ELSE 0 END AS understood
     FROM ${from}
     WHERE lp.user_id = ${userId} AND ${target} IS NOT NULL
   `);
