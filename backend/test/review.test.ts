@@ -216,6 +216,8 @@ describe("Vokabeltrainer", () => {
       media: { title: "Test", type: "anime" },
       unit: { type: "episode", season: 1, number: 3 },
     });
+    // So steht in jedem Satz noch genau ein anderes neues Wort, und alle vier sind gleich leicht
+    await setProgress(db, userId, "form", await formId("大きい"), "known");
     await setProgress(db, userId, "form", await formId("猫"), "learning");
     const texts: string[] = [];
     const others: string[] = [];
@@ -242,6 +244,92 @@ describe("Vokabeltrainer", () => {
     await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, more.mediaUnitId)).run();
     await startStudy(db, userId, { mediaUnitId: more.mediaUnitId });
     expect((await getNextCard(db, userId, scope({ now })))!.examples[0].source).toBe("Test · S1E3");
+  });
+
+  describe("Sätze, in denen alles andere bekannt ist", () => {
+    const lemmaId = async (baseForm: string) => (await db.select().from(lemmas).where(eq(lemmas.baseForm, baseForm)).get())!.id;
+    const add = async (lines: string[], number: number) =>
+      (
+        await importSubtitles(db, tokenizer, dictionary, {
+          content: srt(lines),
+          media: { title: "Test", type: "anime" },
+          unit: { type: "episode", season: 1, number },
+        })
+      ).mediaUnitId;
+
+    it("gehen vor, danach kommen die mit den wenigsten neuen Wörtern", async () => {
+      await add(["犬と猫と鳥。", "魚と猫と鳥と馬。", "犬と鳥と魚と馬と牛と猫。"], 3);
+      for (const mode of ["form", "lemma"] as const) {
+        const id = mode === "form" ? formId : lemmaId;
+        await setProgress(db, userId, mode, await id("猫"), "learning");
+        for (const word of ["犬", "鳥"]) await setProgress(db, userId, mode, await id(word), "known");
+        // Neue Wörter sonst: 1 (見る), 1 (いる), 2 (魚, 馬), 3 (魚, 馬, 牛)
+        let now = start;
+        for (let i = 0; i < 8; i++) {
+          const card = (await getNextCard(db, userId, scope({ mode, now })))!;
+          expect(card.examples[0].text).toBe("犬と猫と鳥。");
+          expect(card.examples.slice(1).map((example) => example.text).sort()).toEqual(["猫がいます。", "猫を見ました。"]);
+          now = new Date((await answerCard(db, userId, card.progressId, ratings.again, now)).dueAt);
+        }
+      }
+    });
+
+    it("wechseln sich ab, wenn es mehrere gibt", async () => {
+      await add(["犬と猫。", "鳥と猫。", "猫と魚と馬。", "猫と魚と牛。"], 3);
+      await setProgress(db, userId, "form", await formId("猫"), "learning");
+      for (const word of ["犬", "鳥"]) await setProgress(db, userId, "form", await formId(word), "known");
+      const texts: string[] = [];
+      let now = start;
+      for (let i = 0; i < 6; i++) {
+        const card = (await getNextCard(db, userId, scope({ now })))!;
+        texts.push(card.examples[0].text);
+        now = new Date((await answerCard(db, userId, card.progressId, ratings.again, now)).dueAt);
+      }
+      expect(new Set(texts)).toEqual(new Set(["犬と猫。", "鳥と猫。"]));
+      for (let i = 1; i < texts.length; i++) expect(texts[i]).not.toBe(texts[i - 1]);
+    });
+
+    it("stehen auch bei höchstens drei Stellen vorne, aber nicht vor gewählten Folgen und Stellen mit Video", async () => {
+      await setProgress(db, userId, "form", await formId("猫"), "learning");
+      const { progressId } = (await getNextCard(db, userId, scope()))!;
+      const texts = async (extra: object = {}) => (await getNextCard(db, userId, scope(extra)))!.examples.map((example) => example.text);
+      expect(await texts()).toEqual(["猫を見ました。", "猫がいます。"]);
+
+      // Eine andere Form von いる reicht, und im Trainer muss sie nur die Lernschritte hinter sich haben
+      await add(["犬がいた。"], 3);
+      const other = await setProgressCard("いた", { state: 1 });
+      expect(await texts({ cards: [progressId] })).toEqual(["猫を見ました。", "猫がいます。"]);
+      await db.update(learningProgress).set({ card: { state: 2, scheduledDays: 4 } }).where(eq(learningProgress.id, other)).run();
+      expect(await texts({ cards: [progressId] })).toEqual(["猫がいます。", "猫を見ました。"]);
+
+      expect((await texts({ cards: [progressId], mediaUnitId: episode1 }))[0]).toBe("猫を見ました。");
+      await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, episode1)).run();
+      await startStudy(db, userId, { mediaUnitId: episode1 });
+      expect((await texts({ cards: [progressId] }))[0]).toBe("猫を見ました。");
+    });
+
+    it("dürfen ignorierte Wörter und solche ohne Bedeutung enthalten, bekannte anderer Nutzer zählen nicht", async () => {
+      await add(["謎と猫と鳥。"], 3);
+      await setProgress(db, userId, "form", await formId("猫"), "learning");
+      const first = async () => (await getNextCard(db, userId, scope()))!.examples[0].text;
+      const [other] = await db.insert(users).values({ username: "other" }).returning({ id: users.id }).all();
+      await setProgress(db, other.id, "form", await formId("鳥"), "known");
+      expect(await first()).toBe("猫を見ました。");
+      await setProgress(db, userId, "form", await formId("鳥"), "ignored");
+      expect(await first()).toBe("謎と猫と鳥。");
+    });
+
+    /** Karte im Trainer mit diesem Stand */
+    async function setProgressCard(surface: string, card: Record<string, unknown>): Promise<number> {
+      await setProgress(db, userId, "form", await formId(surface), "learning");
+      const [row] = await db
+        .update(learningProgress)
+        .set({ card, nextReviewAt: new Date(start.getTime() + DAY) })
+        .where(eq(learningProgress.formId, await formId(surface)))
+        .returning({ id: learningProgress.id })
+        .all();
+      return row.id;
+    }
   });
 
   it("wechselt reihum zwischen den Szenen eines Wortes", async () => {

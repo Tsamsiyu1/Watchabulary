@@ -55,6 +55,7 @@ import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { checkTypedAnswer } from "../review/typed-answer.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
 import { getLearningStats, timeZoneFrom } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
@@ -64,10 +65,18 @@ import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
+import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
 import { getLearnerWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getPositions } from "../vocabulary/positions.js";
+import { getUpNext } from "../vocabulary/up-next.js";
 import { getLines, getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
+
+const typedSchema = z.object({
+  text: z.string().max(200),
+  subtitleId: z.number().int().positive().optional(),
+  positionStart: z.number().int().min(0).optional(),
+});
 
 const reportSchema = z.object({
   reason: z.enum(reportReasons),
@@ -403,6 +412,18 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return (await reportWord(db, request.userId, id, input.data)) ? reply.code(204).send() : reply.code(404).send({ error: "Card not found" });
   });
 
+  /** Lückentext: vergleicht das getippte Wort mit dem im Satz. Bewertet wird die Karte erst danach vom Nutzer. */
+  app.post<{ Params: { id: string } }>("/api/review/:id/typed", async (request, reply) => {
+    const id = toId(request.params.id);
+    const input = typedSchema.safeParse(request.body);
+    if (!id || !input.success) return reply.code(400).send({ error: "Invalid request" });
+    const { subtitleId } = input.data;
+    const { tokenizer } = await toolsFor(await getLearningLanguage(db, request.userId));
+    const visible = subtitleId === undefined || (await canSeeSubtitle(db, request.userId, subtitleId));
+    const result = visible ? await checkTypedAnswer(db, tokenizer, request.userId, id, input.data) : null;
+    return result ?? reply.code(404).send({ error: "Card not found" });
+  });
+
   /** Eine andere Videostelle zum Wort der Karte, reihum nach `previous` (Untertitelzeile). */
   app.get<{ Params: { id: string }; Querystring: ReviewQuery["Querystring"] & { previous?: string } }>("/api/review/:id/scene", async (request, reply) => {
     const id = toId(request.params.id);
@@ -449,6 +470,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       mode: await getLearningMode(db, request.userId),
       native: await getNativeLanguage(db, request.userId),
     });
+  });
+
+  /** Satzmuster einer Untertitelzeile (〜てしまう) mit Erklärung, für die Rückseite der Lernkarte */
+  app.get<{ Params: { id: string } }>("/api/subtitles/:id/grammar", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid ID" });
+    if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
+    const { userId } = request;
+    return await getSentenceGrammar(db, deps.tokenizer, id, await getLearningLanguage(db, userId), await getNativeLanguage(db, userId));
   });
 
   app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(
@@ -526,6 +556,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress(), studying: studyingUnit(studied, unit) })),
     }));
   });
+
+  /** Alles, was der Nutzer sehen darf, danach sortiert, wie viel er schon versteht */
+  app.get("/api/up-next", async (request) => await getUpNext(db, request.userId, await getLearningMode(db, request.userId)));
 
   /** Eine Serie bzw. ein Film mit Folgen, Bildern und Fortschritt. */
   app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {

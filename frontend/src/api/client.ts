@@ -108,6 +108,15 @@ export interface Comprehension {
   words: PreparationWord[];
 }
 
+/** Folge oder Kapitel mit dem Anteil, den man schon versteht */
+export interface RankedUnit extends Pick<MediaUnit, "id" | "season" | "number" | "title" | "type">, Pick<Comprehension, "total" | "understood" | "percent"> {}
+
+/** Serie, Film oder Buch, alle Folgen zusammen */
+export interface RankedMedia extends Pick<Media, "id" | "title" | "type" | "author" | "artwork">, Pick<Comprehension, "total" | "understood" | "percent"> {
+  /** In der Reihenfolge der Serie */
+  units: RankedUnit[];
+}
+
 /** Wort in der Liste einer JLPT-Stufe, über alle Medien gezählt */
 export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime" | "firstSubtitleId"> {
   lemmaId: number;
@@ -295,6 +304,14 @@ export interface ReviewExample {
   jellyfinItemId: string | null;
   jellyfinMediaSourceId: string | null;
   furigana: FuriganaPart[];
+}
+
+/** Ergebnis im Lückentext. form: das richtige Wort in einer anderen Form */
+export interface TypedResult {
+  result: "correct" | "form" | "wrong";
+  /** Was in der Lücke steht */
+  answer: string;
+  reading: string | null;
 }
 
 export interface ReviewCard {
@@ -680,6 +697,16 @@ export interface SentenceWord {
   functionWord: boolean;
 }
 
+/** Ein Satzmuster wie 〜てしまう im Satz der Lernkarte, erklärt in der eigenen Sprache */
+export interface SentencePattern {
+  id: string;
+  label: string;
+  /** Wie es im Satz steht */
+  text: string;
+  meaning: string;
+  explanation: string;
+}
+
 /** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
 export interface SceneRequest {
   itemId: string;
@@ -818,6 +845,7 @@ export const api = {
     request<SentenceMeaning[]>(`/api/subtitles/${example.subtitleId}/meanings?start=${example.positionStart}`),
   /** Alle Wörter eines Satzes mit Bedeutungen in der eigenen Sprache */
   sentenceWords: (subtitleId: number) => request<SentenceWord[]>(`/api/subtitles/${subtitleId}/words`),
+  sentenceGrammar: (subtitleId: number) => request<SentencePattern[]>(`/api/subtitles/${subtitleId}/grammar`),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
   createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
     request<{ id: number }>("/api/admin/users", json("POST", user)),
@@ -888,6 +916,8 @@ export const api = {
   /** Dem Admin melden, dass mit dem Wort der Karte etwas nicht stimmt */
   reportWord: (progressId: number, reason: ReportReason, note: string, example?: ReviewExample) =>
     request<void>(`/api/review/${progressId}/report`, json("POST", { reason, note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
+  checkTyped: (progressId: number, text: string, example?: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
+    request<TypedResult>(`/api/review/${progressId}/typed`, json("POST", { text, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */
@@ -907,6 +937,8 @@ export const api = {
   /** Alles Importierte in allen Sprachen */
   adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),
   listMedia: () => request<Media[]>("/api/media"),
+  /** Alle Titel, der verständlichste zuerst */
+  upNext: () => request<RankedMedia[]>("/api/up-next"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   /** Wo in den Folgen die gelernten Wörter liegen */
   getMediaPositions: (id: number) => request<MediaPositions>(`/api/media/${id}/positions`),

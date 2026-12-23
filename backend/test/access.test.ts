@@ -165,9 +165,12 @@ describe("Ein gesperrter Titel", () => {
 
   it("zählt nirgends mit und liefert keine Sätze", async () => {
     const before = await get("/api/progress");
+    const upNext = async () => ((await get("/api/up-next")) as { title: string }[]).map((entry) => entry.title);
+    expect(await upNext()).toContain("Geheim");
     expect((await get(`/api/words/${dog}/places`)).total).toBe(1);
     await allow({ maxAge: 12 });
     expect((await get("/api/progress")).total).toBeLessThan(before.total);
+    expect(await upNext()).not.toContain("Geheim");
     expect(await get(`/api/words/${dog}/places`)).toEqual({ total: 0, places: [] });
   });
 

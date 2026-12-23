@@ -16,11 +16,13 @@ import SeriesView from "./views/SeriesView.vue";
 import ServerSettingsView from "./views/ServerSettingsView.vue";
 import SetupView from "./views/SetupView.vue";
 import StatsView from "./views/StatsView.vue";
+import UpNextView from "./views/UpNextView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", name: "home", component: HomeView },
+    { path: "/next", name: "next", component: UpNextView },
     { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
     // Erst laden, wenn jemand etwas schaut

@@ -30,6 +30,13 @@ export const stageOf = (status: SQLWrapper, card: SQLWrapper): SQL<Stage> => sql
   WHEN ${status} = 'learning' THEN 'learning'
   ELSE 'new' END`;
 
+/**
+ * Versteht der Nutzer das Wort schon? Dafür reicht, dass es im Trainer die Lernschritte hinter sich hat, es muss noch
+ * nicht als gelernt gelten.
+ */
+export const isUnderstood = (status: SQLWrapper, card: SQLWrapper): SQL =>
+  sql`(${stageOf(status, card)} = 'learned' OR (${status} = 'learning' AND ${cardStateOf(card)} = 2))`;
+
 export const lemmaHasMeaning = (lemmaId: SQLWrapper): SQL =>
   sql`EXISTS (SELECT 1 FROM lemma_meanings lm WHERE lm.lemma_id = ${lemmaId})`;
 
