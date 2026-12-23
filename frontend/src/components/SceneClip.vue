@@ -21,6 +21,8 @@ const props = defineProps<{
   hasOther: boolean;
   /** Die andere Szene wird gerade gesucht */
   busy: boolean;
+  /** Vorausgeladenes behalten, wenn dieser Player verschwindet: Der nächste braucht es */
+  keepPreloaded?: boolean;
 }>();
 const emit = defineEmits<{ failed: []; other: [] }>();
 
@@ -64,7 +66,7 @@ watch(
 watch([() => props.next, loading], () => {
   if (props.next && !loading.value) preloadScene(props.next, props.scene);
 });
-onBeforeUnmount(() => preloadScene(null));
+onBeforeUnmount(() => props.keepPreloaded || preloadScene(null));
 // Im großen Player läuft der Ton sonst doppelt
 watch(currentScene, (open) => {
   if (open) stop();

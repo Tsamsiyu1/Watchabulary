@@ -47,7 +47,7 @@ export async function setExamTasks(db: Db, userId: number, value: readonly ExamT
   await db.update(users).set({ examTasks: examTaskTypes.filter((type) => value.includes(type)) }).where(eq(users.id, userId)).run();
 }
 
-/** Mindestens eine Aufgabenart, sonst bliebe die Prüfung leer */
+/** Mindestens eine Lernmethode, sonst bliebe die Prüfung leer */
 export const isExamTasks = (value: unknown): value is ExamTaskType[] =>
   Array.isArray(value) && value.length > 0 && value.every((type) => examTaskTypes.includes(type));
 

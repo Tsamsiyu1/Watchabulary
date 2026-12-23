@@ -72,10 +72,12 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
       .orderBy(asc(studies.id))
       .all();
 
+    // Die kleinste Version, die alles darin kennt, damit es möglichst auch ältere Server lesen
+    const listens = user.examTasks?.some((type) => type === "listenWord" || type === "listenSentence");
+    const otherLanguages = rows.some(({ lemma }) => lemma.language !== DEFAULT_LEARNING_LANGUAGE) || studied.some((study) => study.language !== DEFAULT_LEARNING_LANGUAGE);
     return {
       format: BACKUP_FORMAT,
-      // Mit nur japanischen Wörtern lesen es auch ältere Server
-      version: rows.some(({ lemma }) => lemma.language !== DEFAULT_LEARNING_LANGUAGE) || studied.some((study) => study.language !== DEFAULT_LEARNING_LANGUAGE) ? BACKUP_VERSION : 1,
+      version: listens ? BACKUP_VERSION : otherLanguages ? 2 : 1,
       createdAt: now.toISOString(),
       settings: {
         learningMode: user.learningMode,

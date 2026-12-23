@@ -9,7 +9,8 @@ import { t } from "../i18n";
 
 /**
  * Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an
- * seiner Stelle. Die Wörter in `words` lassen sich anklicken. Ohne Position (im Player) ist nichts hervorgehoben.
+ * seiner Stelle und überall sonst, wo es noch einmal steht. Die Wörter in `words` lassen sich anklicken. Ohne Position
+ * (im Player) ist nichts hervorgehoben.
  */
 const props = defineProps<{ example: Example; wordOnly?: boolean; gap?: boolean; words?: SentenceWord[]; selected?: SentenceWord | null }>();
 const emit = defineEmits<{ select: [word: SentenceWord] }>();
@@ -44,6 +45,16 @@ function pieces(from: number, to: number): Piece[] {
   return result;
 }
 
+/** Weitere Stellen mit demselben Wort. Teile anderer Wörter bleiben stehen: 本 in 本当, einzelne Kana. */
+function repeats(text: string, start: number, end: number): [start: number, end: number][] {
+  const word = text.slice(start, end);
+  if (!/\p{Script=Han}|../u.test(word)) return [];
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const letters = learningLanguage.value === "ja" ? "\\p{Script=Han}" : "\\p{L}\\p{N}";
+  const whole = `(?<![${letters}])${escaped}(?![${letters}])`;
+  return [...text.matchAll(new RegExp(whole, "giu"))].map(({ index }): [number, number] => [index, index + word.length]).filter(([from, to]) => to <= start || from >= end);
+}
+
 const segments = computed<Segment[]>(() => {
   const { text, positionStart = -1, positionEnd = -1 } = props.example;
   if (props.wordOnly) return [{ start: positionStart, pieces: pieces(positionStart, positionEnd), marked: true, word: null }];
@@ -51,6 +62,8 @@ const segments = computed<Segment[]>(() => {
   // Das Wort der Karte bleibt auch dann hervorgehoben, wenn es nicht unter den anklickbaren ist
   const ranges: { start: number; end: number; word: SentenceWord | null }[] = (props.words ?? []).map((word) => ({ start: word.start, end: word.end, word }));
   if (positionStart >= 0 && !ranges.some((range) => range.start < positionEnd && range.end > positionStart)) ranges.push({ start: positionStart, end: positionEnd, word: null });
+  const hidden = props.gap && positionStart >= 0 ? repeats(text, positionStart, positionEnd) : [];
+  for (const [start, end] of hidden) ranges.push({ start, end, word: null });
   ranges.sort((a, b) => a.start - b.start);
 
   const result: Segment[] = [];
@@ -61,7 +74,7 @@ const segments = computed<Segment[]>(() => {
   for (const { start, end, word } of ranges) {
     if (start < position) continue;
     plain(position, start);
-    result.push({ start, pieces: pieces(start, end), marked: start < positionEnd && end > positionStart, word });
+    result.push({ start, pieces: pieces(start, end), marked: (start < positionEnd && end > positionStart) || hidden.some(([from]) => from === start), word });
     position = end;
   }
   plain(position, text.length);

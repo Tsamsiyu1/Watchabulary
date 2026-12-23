@@ -360,12 +360,15 @@ export interface ReviewCard {
   intervals: Record<Rating, string>;
 }
 
-/** gap: Lückentext zum Tippen, choice: Multiple Choice */
-export type ExamTaskType = "gap" | "choice";
+/** Lernmethoden. gap: Lückentext zum Tippen, choice: Multiple Choice, listenWord und listenSentence: Hörverständnis */
+export type ExamTaskType = "gap" | "choice" | "listenWord" | "listenSentence";
 
-/** Aufgabe der Prüfung. gap: das fehlende Wort tippen, meaning: seine Bedeutung wählen, word: das fehlende Wort wählen */
+/**
+ * Aufgabe der Prüfung. gap: das fehlende Wort tippen, meaning: seine Bedeutung wählen, word: das fehlende Wort wählen,
+ * listenWord: die Szene hören und das fehlende Wort tippen, listenSentence: den Satz nur hören und seine Bedeutung wählen
+ */
 export interface ExamTask {
-  kind: "gap" | "meaning" | "word";
+  kind: "gap" | "meaning" | "word" | "listenWord" | "listenSentence";
   card: ReviewCard;
   options: { text: string; reading: string | null }[];
   /** Welche Auswahl stimmt */
@@ -381,8 +384,11 @@ export interface ThemeColors {
   accent: string;
 }
 
-/** Neues Wort mit Bedeutungen zur Auswahl, leer, wenn es keine falschen gibt */
-export type NewWord = Pick<ExamTask, "card" | "options" | "answer">;
+/** Neues Wort mit seinen Aufgaben nach dem Kennenlernen */
+export interface NewWord {
+  card: ReviewCard;
+  tasks: Omit<ExamTask, "card">[];
+}
 
 export interface Settings {
   /** null, solange noch nichts gewählt ist */
@@ -403,7 +409,7 @@ export interface Settings {
   themeColors: ThemeColors | null;
   /** Balken zeigen, wo in der Folge die Wörter liegen */
   progressPositions: boolean;
-  /** Aufgabenarten in der Prüfung, mindestens eine */
+  /** Lernmethoden in Prüfung, Auffrischen und Runden mit neuen Wörtern, mindestens eine */
   examTasks: ExamTaskType[];
   /** Neue Wörter in Runden mit wechselnden Aufgaben statt als einzelne Karten */
   newWordRounds: boolean;
@@ -626,6 +632,9 @@ export interface StudyScope {
   /** Mit mediaUnitId: nur die Wörter, die für diese Folge am meisten bringen */
   prepare?: boolean;
 }
+
+/** Nur ein Gerät, das Szenen abspielen kann, bekommt Aufgaben zum Hören */
+const audioQuery = (audio: boolean) => (audio ? "&audio=true" : "");
 
 const aheadQuery = (ahead?: string | null) => (ahead ? `&ahead=${encodeURIComponent(ahead)}` : "");
 
@@ -1006,10 +1015,10 @@ export const api = {
   checkTyped: (progressId: number, text: string, example?: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
     request<TypedResult>(`/api/review/${progressId}/typed`, json("POST", { text, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   /** Die nächsten neuen Wörter für eine Runde (round.ts) */
-  newWords: (scope?: StudyScope) => request<NewWord[]>(`/api/review/new-words?${reviewQuery(scope)}`),
-  exam: (scope?: StudyScope) => request<ExamTask[]>(`/api/exam?${reviewQuery(scope)}`),
+  newWords: (scope: StudyScope, audio: boolean) => request<NewWord[]>(`/api/review/new-words?${reviewQuery(scope)}${audioQuery(audio)}`),
+  exam: (scope: StudyScope, audio: boolean) => request<ExamTask[]>(`/api/exam?${reviewQuery(scope)}${audioQuery(audio)}`),
   finishExamWord: (progressId: number, passed: boolean) => request<void>(`/api/exam/${progressId}`, json("POST", { passed })),
-  brushUp: (scope?: StudyScope) => request<ExamTask[]>(`/api/brush-up?${reviewQuery(scope)}`),
+  brushUp: (scope: StudyScope, audio: boolean) => request<ExamTask[]>(`/api/brush-up?${reviewQuery(scope)}${audioQuery(audio)}`),
   finishBrushUpWord: (progressId: number, passed: boolean) => request<void>(`/api/brush-up/${progressId}`, json("POST", { passed })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),

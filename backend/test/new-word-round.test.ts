@@ -4,16 +4,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createBackup } from "../src/backup/create.js";
 import { restoreBackup } from "../src/backup/restore.js";
 import type { Db } from "../src/db/index.js";
-import { learningProgress, users } from "../src/db/schema.js";
+import { learningProgress, mediaUnits, users, type ExamTaskType } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { TextAnalyzer } from "../src/lib/analyzer.js";
 import { EnglishTokenizer } from "../src/lib/english/tokenize.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { getNewWordRound, ROUND_WORDS } from "../src/review/new-word-round.js";
+import type { SentenceSource } from "../src/review/sentence-choice.js";
+import { startStudy } from "../src/study/studies.js";
 import { addToDeck, answerCard, getNextCard, getReviewCounts, ratings, type ReviewScope } from "../src/review/review.js";
 import { buildApp } from "../src/server/app.js";
-import { getNewWordRounds, setLanguages, setNewCardsPerDay, setNewWordRounds } from "../src/users/settings.js";
+import { getNewWordRounds, setExamTasks, setLanguages, setNewCardsPerDay, setNewWordRounds } from "../src/users/settings.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
 
@@ -63,16 +65,42 @@ describe("Runde mit neuen Wörtern", () => {
 
   it("stellt schon in der ersten Runde vier Bedeutungen zur Wahl", async () => {
     await addToDeck(db, userId, { mediaUnitId: unitId }, "form");
-    for (const { card, options, answer } of await getNewWordRound(db, userId, scope())) {
+    for (const { card, tasks } of await getNewWordRound(db, userId, scope())) {
+      expect(tasks.map(({ kind }) => kind)).toEqual(["meaning", "gap"]);
+      const [{ options, answer }] = tasks;
       expect(new Set(options.map((option) => option.text)).size).toBe(4);
       expect(options[answer].text).toBe(`meaning of ${card.text}`);
     }
   });
 
+  it("richtet sich nach den gewünschten Lernmethoden", async () => {
+    await addToDeck(db, userId, { mediaUnitId: unitId }, "form");
+    const kinds = async (types: ExamTaskType[], listening = {}) => {
+      await setExamTasks(db, userId, types);
+      return (await getNewWordRound(db, userId, scope(), listening)).map(({ tasks }) => tasks.map(({ kind }) => kind).join());
+    };
+    expect(await kinds(["gap"])).toEqual(Array(5).fill("gap"));
+    expect(await kinds(["choice"])).toEqual(Array(5).fill("meaning"));
+    // Ohne Ton und Übersetzungen kommt etwas Ähnliches
+    expect(await kinds(["listenWord"])).toEqual(Array(5).fill("gap"));
+    expect(await kinds(["listenSentence"])).toEqual(Array(5).fill("meaning"));
+    expect(await kinds(["gap", "listenSentence"])).toEqual(Array(5).fill("gap"));
+
+    await db.update(mediaUnits).set({ jellyfinItemId: "x" }).run();
+    await startStudy(db, userId, { mediaUnitId: unitId });
+    const sentences: SentenceSource = {
+      saved: async (ids) => new Map(ids.map((id) => [id, `Satz${id} eins${id} zwei${id}`])),
+      translate: async () => null,
+      others: async () => ["東", "西", "南"].map((text) => ({ text, sentence: `Falsch${text} drei${text}` })),
+    };
+    const all = await kinds(["gap", "choice", "listenWord", "listenSentence"], { audio: true, sentences });
+    expect(all).toEqual(["meaning,listenWord", "listenSentence,gap", "meaning,listenWord", "listenSentence,gap", "meaning,listenWord"]);
+  });
+
   it("lässt die Auswahl weg, wenn es kein anderes Wort gibt", async () => {
     const single = await importLines(["桜。"], tokenizer, "Andere");
     await addToDeck(db, userId, { mediaUnitId: single }, "form");
-    expect(await getNewWordRound(db, userId, scope())).toMatchObject([{ card: { text: "桜" }, options: [], answer: -1 }]);
+    expect(await getNewWordRound(db, userId, scope())).toMatchObject([{ card: { text: "桜" }, tasks: [{ kind: "gap", options: [], answer: -1 }] }]);
   });
 
   it("hält sich an das Tageslimit und die gewählte Folge", async () => {
@@ -94,7 +122,7 @@ describe("Runde mit neuen Wörtern", () => {
     await addToDeck(db, userId, { mediaUnitId: english }, "form");
     const round = await getNewWordRound(db, userId, scope());
     expect(wordsOf(round)).toEqual(["cat", "ate", "bread", "dog", "drinks"]);
-    expect(round.every(({ options }) => options.length > 1 && options.every((option) => option.text.startsWith("de ")))).toBe(true);
+    expect(round.every(({ tasks: [{ options }] }) => options.length > 1 && options.every((option) => option.text.startsWith("de ")))).toBe(true);
   });
 
   it("steht als Einstellung in der Sicherung", async () => {

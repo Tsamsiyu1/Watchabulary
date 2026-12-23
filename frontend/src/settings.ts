@@ -29,8 +29,8 @@ export const newCardOrder = ref<NewCardOrder>("appearance");
 export const largePlayer = ref(false);
 /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen */
 export const progressPositions = ref(true);
-/** Aufgabenarten in der Prüfung */
-export const examTasks = ref<ExamTaskType[]>(["gap", "choice"]);
+/** Lernmethoden in Prüfung, Auffrischen und Runden mit neuen Wörtern */
+export const examTasks = ref<ExamTaskType[]>(["gap", "choice", "listenWord", "listenSentence"]);
 /** Neue Wörter in Runden mit wechselnden Aufgaben lernen */
 export const newWordRounds = ref(false);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
