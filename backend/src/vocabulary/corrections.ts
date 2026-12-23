@@ -301,10 +301,10 @@ async function moveProgress(tx: Db, column: "formId" | "lemmaId", from: number, 
       continue;
     }
     if ((old.lastSeenAt?.getTime() ?? 0) > (own.lastSeenAt?.getTime() ?? 0)) {
-      const { status, correctCount, wrongCount, lastSeenAt, nextReviewAt, addedAt, card } = old;
+      const { status, correctCount, wrongCount, lastSeenAt, nextReviewAt, addedAt, card, examPassedAt } = old;
       await tx
         .update(learningProgress)
-        .set({ status, correctCount, wrongCount, lastSeenAt, nextReviewAt, addedAt, card })
+        .set({ status, correctCount, wrongCount, lastSeenAt, nextReviewAt, addedAt, card, examPassedAt })
         .where(eq(learningProgress.id, own.id))
         .run();
     }

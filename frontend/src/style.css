@@ -2072,6 +2072,131 @@ a.button.disabled {
   color: var(--red);
 }
 
+/* Prüfung */
+.exam-offer {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: center;
+  margin: 1rem 0;
+  padding: 1rem;
+  border-radius: 8px;
+  background: var(--hover);
+  text-align: center;
+}
+
+.exam-offer p {
+  margin: 0;
+}
+
+.due-card .exam-offer {
+  margin: 0;
+}
+
+.exam-position {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  margin-bottom: 1rem;
+  accent-color: var(--accent);
+}
+
+.exam-question {
+  margin: 0 0 1rem;
+}
+
+.exam .flash-base {
+  justify-content: center;
+}
+
+.exam-meaning {
+  margin: 0.5rem 0 1rem;
+  font-size: 1.15rem;
+}
+
+.exam-options {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.exam-options button {
+  width: 100%;
+  height: 100%;
+  min-height: 3.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: left;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.exam-options button:hover {
+  border-color: var(--accent);
+}
+
+.exam-options kbd {
+  margin-left: 0;
+}
+
+.phone .exam-options {
+  grid-template-columns: 1fr;
+}
+
+.phone .exam-options kbd,
+.phone .exam-actions kbd {
+  display: none;
+}
+
+.exam-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+.exam-actions button {
+  flex: 1;
+  padding: 0.65rem;
+}
+
+.exam-score {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.exam-mistakes {
+  list-style: none;
+  margin: 1.25rem 0;
+  padding: 0;
+  text-align: left;
+}
+
+.exam-mistakes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.9rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.exam-mistake-word {
+  font-size: 1.4rem;
+}
+
+.exam-mistake-sentence {
+  flex-basis: 100%;
+}
+
 /* Diese Bewertung geben Leertaste und Enter */
 .rate.suggested {
   box-shadow: inset 0 0 0 1px currentColor;

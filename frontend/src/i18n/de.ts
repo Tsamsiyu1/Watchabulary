@@ -403,6 +403,11 @@ const texts = {
   "Particles, names and ignored words are left out.": "Partikel, Namen und ignorierte Wörter zählen nicht mit.",
   "Articles, pronouns, names and ignored words are left out.": "Artikel, Pronomen, Namen und ignorierte Wörter zählen nicht mit.",
 
+  // components/ExamOffer.vue
+  "Ready for an exam?": "Bereit für eine Prüfung?",
+  "You have finished practising {n} word.|You have finished practising {n} words.": "Du hast {n} Wort fertig geübt.|Du hast {n} Wörter fertig geübt.",
+  "Start exam": "Prüfung starten",
+
   // components/ImportForm.vue
   "Import subtitles": "Untertitel importieren",
   "SRT, ASS or VTT with {language} text. The format is detected automatically.": "SRT, ASS oder VTT mit Text auf {language}. Das Format wird automatisch erkannt.",
@@ -924,6 +929,26 @@ const texts = {
   "Watch episode": "Folge ansehen",
   "{learned} of {total} learned": "{learned} von {total} gelernt",
 
+  // views/ExamView.vue
+  Exam: "Prüfung",
+  "{position} of {total}": "{position} von {total}",
+  "What does this word mean?": "Was bedeutet dieses Wort?",
+  "Which word is missing?": "Welches Wort fehlt?",
+  "Which word is it?": "Welches Wort ist es?",
+  "✓ Correct": "✓ Richtig",
+  "Your answer: {given}": "Deine Antwort: {given}",
+  "Count as correct": "Als richtig zählen",
+  Next: "Weiter",
+  "Show result": "Ergebnis zeigen",
+  "Exam finished": "Prüfung beendet",
+  "Everything correct!": "Alles richtig!",
+  "{right} of {total} correct": "{right} von {total} richtig",
+  "These words come back in the review in about 10 minutes and then in another exam.": "Diese Wörter kommen in etwa 10 Minuten beim Wiederholen wieder und danach in einer weiteren Prüfung.",
+  "Next exam ({n} word)|Next exam ({n} words)": "Nächste Prüfung ({n} Wort)|Nächste Prüfung ({n} Wörter)",
+  "Back to review": "Zurück zum Wiederholen",
+  "No exam yet": "Noch keine Prüfung",
+  "An exam appears once you have finished practising at least 5 words, in other words when they are past the learning steps.": "Eine Prüfung erscheint, sobald du mindestens 5 Wörter fertig geübt hast, also wenn sie die Lernschritte hinter sich haben.",
+
   // views/HomeView.vue
   Learning: "Lernt",
   "{learned} / {total} forms": "{learned} / {total} Formen",
@@ -1029,6 +1054,7 @@ const texts = {
   "Repeat {n} card now|Repeat {n} cards now": "{n} Karte jetzt wiederholen|{n} Karten jetzt wiederholen",
   "You have reached today's limit for new words. Learn some more?": "Du hast das heutige Limit für neue Wörter erreicht. Noch ein paar lernen?",
   "{n} more word|{n} more words": "{n} weiteres Wort|{n} weitere Wörter",
+  "Exam with {n} word|Exam with {n} words": "Prüfung mit {n} Wort|Prüfung mit {n} Wörtern",
   "Which word do you hear?": "Welches Wort hörst du?",
   "Show sentence with a gap": "Satz mit Lücke zeigen",
   "Right word, but a different form.": "Richtiges Wort, aber eine andere Form.",

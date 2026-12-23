@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api, countLabel, isBook, type JlptLevelStats, type LearningStats, type Media, type OverallProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
+import ExamOffer from "../components/ExamOffer.vue";
 import JlptOverview from "../components/JlptOverview.vue";
 import MediaPoster from "../components/MediaPoster.vue";
 import ProgressBar from "../components/ProgressBar.vue";
@@ -188,6 +189,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
           {{ t("Start review") }}
         </RouterLink>
         <p v-else class="muted">{{ t("Nothing due right now.") }}</p>
+        <ExamOffer v-if="dueCounts.exam" :words="dueCounts.exam" />
         <RouterLink v-if="streak" :to="{ name: 'stats' }" class="streak-link">
           <template v-if="streak.current">
             <strong>{{ t("{n}-day streak|{n}-day streak", { n: streak.current }) }}</strong>

@@ -298,6 +298,7 @@ async function restoreProgress(tx: Db, userId: number, targets: Target[]) {
       lastSeenAt,
       addedAt: toDate(word.addedAt),
       card: word.card,
+      examPassedAt: toDate(word.examPassedAt ?? null),
       nextReviewAt: word.card && new Date(word.card.dueAt),
     };
     const current = existing.get(targetKey(kind, id));

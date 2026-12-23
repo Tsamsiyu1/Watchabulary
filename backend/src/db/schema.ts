@@ -532,6 +532,8 @@ export const learningProgress = sqliteTable(
     addedAt: integer("added_at", { mode: "timestamp_ms" }),
     /** FSRS-Karte (ts-fsrs) als JSON, leer solange noch nie gelernt */
     card: text("card", { mode: "json" }).$type<Record<string, unknown>>(),
+    /** In der Prüfung gewusst (review/exam.ts). Mit „Again“ wieder leer, dann kommt das Wort noch einmal in eine Prüfung. */
+    examPassedAt: integer("exam_passed_at", { mode: "timestamp" }),
   },
   (table) => [
     check(

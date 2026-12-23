@@ -183,6 +183,13 @@
       "when": 1798036475542,
       "tag": "0025_user_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798037192587,
+      "tag": "0026_exam",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createWebHistory, type RouteLocationNormalized } from "vue-router";
 
 import { onUnauthorized } from "./api/client";
 import { authConfig, currentUser, loadSession } from "./auth";
@@ -6,6 +6,7 @@ import { browserLanguage, setUiLanguage } from "./i18n";
 import { languagesChosen, settingsOf } from "./settings";
 import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
+import ExamView from "./views/ExamView.vue";
 import HomeView from "./views/HomeView.vue";
 import JlptView from "./views/JlptView.vue";
 import LanguagesView from "./views/LanguagesView.vue";
@@ -19,6 +20,16 @@ import SetupView from "./views/SetupView.vue";
 import StatsView from "./views/StatsView.vue";
 import UpNextView from "./views/UpNextView.vue";
 
+/** Was gelernt oder geprüft wird, steht in der Adresse */
+const studyProps = ({ query }: RouteLocationNormalized) => ({
+  episode: query.episode ? Number(query.episode) : null,
+  series: query.series ? Number(query.series) : null,
+  season: query.season === undefined ? undefined : query.season === "none" ? null : Number(query.season),
+  jlpt: query.jlpt === "all" ? ("all" as const) : /^[1-6]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
+  list: query.list ? Number(query.list) : null,
+  prepare: query.prepare === "true",
+});
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -31,19 +42,8 @@ export const router = createRouter({
     { path: "/jlpt/:level([1-6])", name: "jlpt", component: JlptView, props: (route) => ({ level: Number(route.params.level) }) },
     { path: "/lists", name: "lists", component: ListsView },
     { path: "/lists/:id(\\d+)", name: "list", component: ListView, props: (route) => ({ id: Number(route.params.id) }) },
-    {
-      path: "/review",
-      name: "review",
-      component: ReviewView,
-      props: ({ query }) => ({
-        episode: query.episode ? Number(query.episode) : null,
-        series: query.series ? Number(query.series) : null,
-        season: query.season === undefined ? undefined : query.season === "none" ? null : Number(query.season),
-        jlpt: query.jlpt === "all" ? "all" : /^[1-6]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
-        list: query.list ? Number(query.list) : null,
-        prepare: query.prepare === "true",
-      }),
-    },
+    { path: "/review", name: "review", component: ReviewView, props: studyProps },
+    { path: "/exam", name: "exam", component: ExamView, props: studyProps },
     { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {

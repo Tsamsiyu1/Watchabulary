@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 
 import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest, type TypedResult } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
+import ExamOffer from "../components/ExamOffer.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import KanjiLinks from "../components/KanjiLinks.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
@@ -377,6 +378,8 @@ watch(
         <p class="muted">
           {{ scopeTitle ?? t("All words") }} · {{ learningMode === "form" ? t("each form separately") : t("by base form") }}
         </p>
+        <!-- Ist nichts mehr dran, steht das Angebot groß in der Mitte -->
+        <RouterLink v-if="card && counts?.exam" :to="{ name: 'exam', query: $route.query }" class="text-link">{{ t("Exam with {n} word|Exam with {n} words", { n: counts.exam }) }}</RouterLink>
       </div>
       <div v-if="counts" class="review-counts" :title="t('New · Learning · Review')">
         <span class="count-new">{{ counts.new }}</span>
@@ -406,6 +409,7 @@ watch(
       <p v-else-if="!extraChoices.length" class="muted">
         {{ t("Press “+ Study” on a series, movie or book to learn its words, or mark single words with “Learn” in an episode or chapter.") }}
       </p>
+      <ExamOffer v-if="counts?.exam" :words="counts.exam" :query="$route.query" />
       <div v-if="counts?.learningSoon" class="review-extra">
         <button type="button" :disabled="busy" @click="reviewSoon">
           {{ t("Repeat {n} card now|Repeat {n} cards now", { n: counts.learningSoon }) }}
