@@ -1,17 +1,30 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import type { ReviewExample } from "../api/client";
+import type { ReviewExample, SentenceWord } from "../api/client";
 import { showFurigana } from "../furigana";
 import { learningLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 
-/** Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an seiner Stelle. */
-const props = defineProps<{ example: ReviewExample; wordOnly?: boolean; gap?: boolean }>();
+/**
+ * Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an
+ * seiner Stelle. Die Wörter in `words` lassen sich anklicken.
+ */
+const props = defineProps<{ example: ReviewExample; wordOnly?: boolean; gap?: boolean; words?: SentenceWord[]; selected?: SentenceWord | null }>();
+const emit = defineEmits<{ select: [word: SentenceWord] }>();
 
 interface Piece {
   text: string;
   reading: string | null;
+}
+
+interface Segment {
+  start: number;
+  pieces: Piece[];
+  /** Das Wort der Karte */
+  marked: boolean;
+  /** Lässt sich anklicken */
+  word: SentenceWord | null;
 }
 
 function pieces(from: number, to: number): Piece[] {
@@ -28,16 +41,53 @@ function pieces(from: number, to: number): Piece[] {
   return result;
 }
 
-const word = computed(() => pieces(props.example.positionStart, props.example.positionEnd));
-const before = computed(() => pieces(0, props.example.positionStart));
-const after = computed(() => pieces(props.example.positionEnd, props.example.text.length));
+const segments = computed<Segment[]>(() => {
+  const { text, positionStart, positionEnd } = props.example;
+  if (props.wordOnly) return [{ start: positionStart, pieces: pieces(positionStart, positionEnd), marked: true, word: null }];
+
+  // Das Wort der Karte bleibt auch dann hervorgehoben, wenn es nicht unter den anklickbaren ist
+  const ranges: { start: number; end: number; word: SentenceWord | null }[] = (props.words ?? []).map((word) => ({ start: word.start, end: word.end, word }));
+  if (!ranges.some((range) => range.start < positionEnd && range.end > positionStart)) ranges.push({ start: positionStart, end: positionEnd, word: null });
+  ranges.sort((a, b) => a.start - b.start);
+
+  const result: Segment[] = [];
+  const plain = (from: number, to: number) => {
+    if (from < to) result.push({ start: from, pieces: pieces(from, to), marked: false, word: null });
+  };
+  let position = 0;
+  for (const { start, end, word } of ranges) {
+    if (start < position) continue;
+    plain(position, start);
+    result.push({ start, pieces: pieces(start, end), marked: start < positionEnd && end > positionStart, word });
+    position = end;
+  }
+  plain(position, text.length);
+  return result;
+});
+
+function onClick(event: MouseEvent, word: SentenceWord) {
+  // Nach einem Mausklick soll die Leertaste wieder die Karte bewerten statt das Wort zu schließen
+  if (event.detail > 0) (event.currentTarget as HTMLElement).blur();
+  emit("select", word);
+}
 </script>
 
 <template>
   <span :lang="learningLanguage"
-    ><template v-if="!wordOnly"><FuriganaText v-for="(piece, i) in before" :key="i" v-bind="piece" /></template
-    ><mark v-if="gap" aria-label="missing word">＿＿＿</mark
-    ><component v-else :is="wordOnly ? 'span' : 'mark'"><FuriganaText v-for="(piece, i) in word" :key="i" v-bind="piece" /></component
-    ><template v-if="!wordOnly"><FuriganaText v-for="(piece, i) in after" :key="i" v-bind="piece" /></template
+    ><template v-for="segment in segments" :key="segment.start"
+      ><mark v-if="gap && segment.marked" aria-label="missing word">＿＿＿</mark
+      ><component
+        v-else-if="segment.word"
+        :is="segment.marked ? 'mark' : 'span'"
+        :class="['sentence-word', { selected: segment.word === selected }]"
+        role="button"
+        tabindex="0"
+        :aria-expanded="segment.word === selected"
+        @click="onClick($event, segment.word)"
+        @keydown.enter.prevent.stop="emit('select', segment.word)"
+        @keydown.space.prevent.stop="emit('select', segment.word)"
+        ><FuriganaText v-for="(piece, i) in segment.pieces" :key="i" v-bind="piece" /></component
+      ><component v-else :is="segment.marked && !wordOnly ? 'mark' : 'span'"><FuriganaText v-for="(piece, i) in segment.pieces" :key="i" v-bind="piece" /></component
+    ></template
   ></span>
 </template>
