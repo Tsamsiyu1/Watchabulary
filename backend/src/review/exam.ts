@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, lemmaMeanings, lemmas, wordForms, type ExamTaskType } from "../db/schema.js";
@@ -70,8 +70,8 @@ function shuffle<T>(list: readonly T[]): T[] {
 const meaningText = (meanings: string[]) => meanings.slice(0, 3).join(", ");
 const comparable = (meaning: string) => meaning.toLowerCase().trim();
 
-/** Andere Wörter, die der Nutzer schon geübt hat */
-async function findDecoys(db: Db, userId: number, mode: ReviewScope["mode"]): Promise<Decoy[]> {
+/** Andere Wörter, die der Nutzer schon geübt hat, dazu die Karten aus `more` */
+export async function findDecoys(db: Db, userId: number, mode: ReviewScope["mode"], more: number[] = []): Promise<Decoy[]> {
   const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const rows = await db
     .select({ lemma: lemmas, form: wordForms })
@@ -82,7 +82,7 @@ async function findDecoys(db: Db, userId: number, mode: ReviewScope["mode"]): Pr
       and(
         eq(learningProgress.userId, userId),
         ne(learningProgress.status, "ignored"),
-        isNotNull(learningProgress.card),
+        or(isNotNull(learningProgress.card), inArray(learningProgress.id, more)),
         isNotNull(target),
         targetIsLearnable(mode, target, userId),
         inLearningLanguage(userId, lemmaOf(mode, target)),
@@ -128,7 +128,7 @@ function pickDecoys(card: ReviewCard, decoys: Decoy[]): Decoy[] {
   return picked;
 }
 
-function createTask(kind: ExamKind, card: ReviewCard, decoys: Decoy[]): ExamTask {
+export function createTask(kind: ExamKind, card: ReviewCard, decoys: Decoy[]): ExamTask {
   const wrong = kind === "gap" || !card.meanings.length ? [] : pickDecoys(card, decoys);
   if (!wrong.length) return { kind: "gap", card, options: [], answer: -1 };
   const right: ExamOption =

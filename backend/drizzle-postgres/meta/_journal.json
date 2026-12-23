@@ -127,6 +127,13 @@
       "when": 1798037753771,
       "tag": "0017_exam_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798039455237,
+      "tag": "0018_new_word_rounds",
+      "breakpoints": true
     }
   ]
 }

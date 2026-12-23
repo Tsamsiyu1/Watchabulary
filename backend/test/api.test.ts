@@ -129,7 +129,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice"] });
+    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice"], newWordRounds: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -150,6 +150,8 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { progressPositions: 0 } })).statusCode).toBe(400);
     for (const examTasks of [[], ["essay"], "gap"]) expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { examTasks } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { examTasks: ["choice"] } })).json()).toMatchObject({ examTasks: ["choice"] });
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newWordRounds: 1 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newWordRounds: true } })).json()).toMatchObject({ newWordRounds: true });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { progressPositions: false } })).json()).toMatchObject({ progressPositions: false });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
   });

@@ -675,6 +675,38 @@ export async function getNextCard(
   return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), video: Boolean(scope.cards), allVideos: scope.allVideos, series });
 }
 
+/** So viele weitere neue Karten nennt getNewCards */
+const WAITING_CARDS = 50;
+
+/**
+ * Die nächsten `count` neuen Karten in der eingestellten Reihenfolge, höchstens so viele, wie das Tageslimit noch
+ * zulässt. waiting: IDs einiger weiterer, die danach kommen.
+ */
+export async function getNewCards(db: Db, userId: number, scope: ReviewScope, count: number): Promise<{ cards: ReviewCard[]; waiting: number[] }> {
+  const now = scope.now ?? new Date();
+  const series = seriesRankOnce(db, userId, scope.mode);
+  const wanted = Math.min(count, await newCardsLeftToday(db, userId, scope.dayStart));
+  const ids: number[] = [];
+  const others = () => and(scopeFilter(db, userId, scope), notInArray(learningProgress.id, ids));
+  const cards: ReviewCard[] = [];
+  while (ids.length < wanted) {
+    const pick = await firstNewCard(db, userId, scope, others(), series);
+    if (!pick) break;
+    ids.push(pick.id);
+    const card = await describeCard(db, pick.id, null, { now, episodes: episodeFilter(scope), video: Boolean(scope.cards), allVideos: scope.allVideos, series });
+    if (card) cards.push(card);
+  }
+  if (!cards.length) return { cards, waiting: [] };
+  const waiting = await db
+    .select({ id: learningProgress.id })
+    .from(learningProgress)
+    .where(and(others(), isNull(learningProgress.card)))
+    .orderBy(asc(learningProgress.id))
+    .limit(WAITING_CARDS)
+    .all();
+  return { cards, waiting: waiting.map((row) => row.id) };
+}
+
 /** Mehrere begonnene Karten auf einmal, in der Reihenfolge von `ids` */
 export async function describeCards(db: Db, userId: number, ids: number[], scope: ReviewScope): Promise<ReviewCard[]> {
   if (!ids.length) return [];

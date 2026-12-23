@@ -112,6 +112,7 @@ export const backupSchema = z.object({
     themeColors: z.custom<ThemeColors>(isThemeColors).optional(),
     progressPositions: z.boolean().optional(),
     examTasks: z.custom<ExamTaskType[]>(isExamTasks).optional(),
+    newWordRounds: z.boolean().optional(),
   }),
   studies: z.array(study),
   words: z.array(word),
