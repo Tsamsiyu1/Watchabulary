@@ -58,6 +58,7 @@ import { getLearningStats, timeZoneFrom } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
+import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
@@ -147,10 +148,22 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     language === "en"
       ? { tokenizer: await EnglishTokenizer.create(), dictionary: deps.englishDictionary ?? null }
       : { tokenizer: deps.tokenizer, dictionary: deps.dictionary };
+  const translator = createLineTranslator(db);
+  const words = createWordProcessor({
+    db,
+    translator,
+    get deepl() {
+      return deps.deepl ?? null;
+    },
+    dictionaryService: deps.dictionaryService,
+  });
   const importWith: ImportWith = async (language, action) => {
     const tools = await toolsFor(language);
+    const lastWord = await words.lastWord();
     const result = await action(tools);
-    if (!tools.dictionary) deps.dictionaryService?.complete(language);
+    // Ohne Wörterbuch fehlt fast jede Bedeutung, das wäre für DeepL viel zu viel
+    if (tools.dictionary) words.processNew(language, lastWord);
+    else deps.dictionaryService?.complete(language);
     return result;
   };
   /** Lesungen über dem Satz einer Lernkarte */
@@ -384,8 +397,6 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return example ? (await withFurigana(request.userId, [example]))[0] : reply.code(404).send({ error: "No other scene for this word" });
   });
 
-  const translator = createLineTranslator(db);
-
   /** Satz und Wort auf der Lernkarte übersetzt. Eigene Anfrage, damit die Karte nicht auf DeepL wartet. */
   app.get<{ Params: { id: string }; Querystring: { start?: string; end?: string } }>(
     "/api/subtitles/:id/translation",
@@ -404,6 +415,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
     },
   );
+
+  /** Was die Vokabel an dieser Stelle in den schon übersetzten Sätzen heißt, gleiche Bedeutungen zusammengefasst */
+  app.get<{ Params: { id: string }; Querystring: { start?: string } }>("/api/subtitles/:id/meanings", async (request, reply) => {
+    const id = toId(request.params.id);
+    const start = optionalNumber(request.query.start);
+    if (!id || start === null) return reply.code(400).send({ error: "Invalid request" });
+    if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
+    return await translator.meanings(id, start, await getNativeLanguage(db, request.userId), request.userId);
+  });
 
   /** Wörter einer Untertitelzeile mit Bedeutungen, zum Anklicken im Satz der Lernkarte */
   app.get<{ Params: { id: string } }>("/api/subtitles/:id/words", async (request, reply) => {
@@ -784,12 +804,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   });
 
+  app.addHook("onClose", () => words.close());
+
   // --- Administration -------------------------------------------------
 
   registerAdminRoutes(app, {
     db,
     auth,
     translator,
+    words,
     get deepl() {
       return deps.deepl ?? null;
     },

@@ -15,6 +15,7 @@ import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
 import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
+import type { WordProcessor } from "../vocabulary/process-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
@@ -54,6 +55,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     auth: Auth;
     settings: ServerSettings | null;
     translator: LineTranslator;
+    words: WordProcessor;
     /** Woher Altersfreigaben kommen */
     ratingSources: () => RatingSources;
     /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
@@ -106,10 +108,27 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     });
   }
 
+  const processingLanguage = async (input: unknown, userId: number) =>
+    z.object({ language: languageSchema.optional() }).parse(input ?? {}).language ?? (await getLearningLanguage(db, userId));
+
   app.get("/api/admin/words", (request, reply) => 
     run(reply, async () => {
       const { language = await getLearningLanguage(db, request.userId), ...options } = wordListSchema.parse(request.query);
       return await listWords(db, { ...options, language, native: await getNativeLanguage(db, request.userId) });
+    }),
+  );
+
+  /** Stand der Verarbeitung aller Wörter, und was sie bei DeepL kosten würde */
+  app.get("/api/admin/words/processing", (request, reply) =>
+    run(reply, async () => await deps.words.status(await processingLanguage(request.query, request.userId))),
+  );
+
+  app.post("/api/admin/words/processing", (request, reply) =>
+    run(reply, async () => {
+      const language = await processingLanguage(request.body, request.userId);
+      if (!(await toolsFor(language)).dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
+      if (!deps.words.processAll(language)) return reply.code(409).send({ error: "Words are already being processed" });
+      return reply.code(202).send(await deps.words.status(language));
     }),
   );
 
@@ -200,12 +219,12 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Vorschlag von DeepL für ein Wort ohne Wörterbucheintrag, dazu sein Beispielsatz übersetzt. Gespeichert wird die Bedeutung erst über PUT. */
+  /** Vorschlag von DeepL für ein Wort ohne Wörterbucheintrag, dazu seine Beispielsätze übersetzt. Gespeichert werden die Bedeutungen erst über PUT. */
   app.post<{ Params: { id: string } }>("/api/admin/words/:id/translation", (request, reply) =>
     run(reply, async () => {
       if (!deps.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
       const translation = await deps.translator.word(deps.deepl, idSchema.parse(request.params.id), await getNativeLanguage(db, request.userId));
-      return translation ? { meaning: translation.word, sentence: translation.sentence } : reply.code(404).send({ error: "Word not found" });
+      return translation ?? reply.code(404).send({ error: "Word not found" });
     }),
   );
 

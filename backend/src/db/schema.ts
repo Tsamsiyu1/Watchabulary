@@ -110,7 +110,7 @@ export const lineTranslations = sqliteTable(
     subtitleId: integer("subtitle_id")
       .notNull()
       .references(() => subtitles.id, { onDelete: "cascade" }),
-    /** Wort, wie es in der Zeile steht. Leer = die ganze Zeile */
+    /** Wort für sich, oder `<w>von:bis</w>` für die ganze Zeile mit dem Wort an dieser Stelle markiert. Leer = Zeile ohne Markierung, aus älteren Versionen */
     surface: text("surface").notNull(),
     language: text("language").notNull(),
     translation: text("translation").notNull(),

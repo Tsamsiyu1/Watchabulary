@@ -69,7 +69,8 @@ export function createDeeplClient(options: { apiKey: string; fetch?: typeof fetc
   }
 
   return {
-    async translate(text: string, context: string, languages: { from: LearningLanguage; to: NativeLanguage }): Promise<string> {
+    /** Mit `xml` bleiben Tags im Text um die Wörter stehen, die sie im Original umschließen. */
+    async translate(text: string, context: string, languages: { from: LearningLanguage; to: NativeLanguage }, options: { xml?: boolean } = {}): Promise<string> {
       const { translations } = await request<{ translations?: { text: string }[] }>("/translate", {
         text: [text],
         source_lang: SOURCE_LANGUAGES[languages.from],
@@ -77,6 +78,7 @@ export function createDeeplClient(options: { apiKey: string; fetch?: typeof fetc
         context,
         // Eine Untertitelzeile bleibt ein Stück
         split_sentences: "0",
+        ...(options.xml && { tag_handling: "xml", tag_handling_version: "v2" }),
       });
       const translated = translations?.[0]?.text?.trim();
       if (!translated) throw new DeeplError("Unexpected response from DeepL");

@@ -7,8 +7,11 @@ import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
+import MeaningList from "../components/MeaningList.vue";
 import SentenceLookup from "../components/SentenceLookup.vue";
+import SentenceMeanings from "../components/SentenceMeanings.vue";
 import SentenceText from "../components/SentenceText.vue";
+import TranslatedSentence from "../components/TranslatedSentence.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { levelName, levelTest } from "../languages";
@@ -388,7 +391,7 @@ watch(
           <SentenceLookup v-if="revealed" :example="passage" :can-translate="canTranslate" />
           <SentenceText v-else :example="passage" />
         </blockquote>
-        <figcaption v-if="revealed && translation" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</figcaption>
+        <figcaption v-if="revealed && translation" class="flash-translation"><TranslatedSentence :translation="translation" /></figcaption>
       </figure>
 
       <div v-if="concealed" class="flash-front">
@@ -409,7 +412,7 @@ watch(
           <SentenceLookup v-if="revealed" class="flash-sentence" :example="card.examples[0]" :can-translate="canTranslate" />
           <p v-else class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
         </template>
-        <p v-if="revealed && translation && !passage" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</p>
+        <p v-if="revealed && translation && !passage" class="flash-translation"><TranslatedSentence :translation="translation" /></p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
@@ -437,9 +440,7 @@ watch(
           <span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong>
         </p>
         <p v-else-if="translationError" class="muted hint">No translation of the sentence: {{ translationError }}</p>
-        <ol v-if="card.meanings.length" class="flash-meanings">
-          <li v-for="meaning in card.meanings.slice(0, 5)" :key="meaning">{{ meaning }}</li>
-        </ol>
+        <MeaningList v-if="card.meanings.length" :meanings="card.meanings" :fits="translation?.fits ?? null" />
         <p v-else class="muted">No meaning in the dictionary.</p>
 
         <p v-for="entry in card.listNotes" :key="entry.list" class="flash-list-note">
@@ -447,6 +448,8 @@ watch(
           <strong v-if="entry.meanings.length">{{ entry.meanings.join("; ") }}</strong>
           <span v-if="entry.note">{{ entry.note }}</span>
         </p>
+
+        <SentenceMeanings v-if="canTranslate && card.examples.length" :examples="card.examples" />
 
         <ul v-if="card.examples.length > 1" class="flash-examples">
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">

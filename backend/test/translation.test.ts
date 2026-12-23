@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 
 import type { Db } from "../src/db/index.js";
 import { createTestDb } from "./helpers/db.js";
-import { lemmas, lineTranslations, occurrences, subtitles } from "../src/db/schema.js";
+import { lemmaMeanings, lemmas, lineTranslations, occurrences, subtitles } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { deleteMediaUnit } from "../src/media/media.js";
@@ -124,26 +124,88 @@ describe("Übersetzung auf der Lernkarte", () => {
     return `/api/subtitles/${found.subtitleId}/translation?start=${found.positionStart}&end=${found.positionEnd}`;
   };
 
-  it("übersetzt Zeile und Wort mit Kontext, aber nur einmal", async () => {
+  it("übersetzt die Zeile mit markiertem Wort und Kontext, aber nur einmal", async () => {
     const url = await place("してくれません");
-    const expected = { sentence: "EN(いいかげんにしてくれませんか？).", word: "EN(してくれません)" };
+    const expected = { sentence: "EN(いいかげんにしてくれませんか？).", word: "してくれません", marks: [[9, 16]], fits: null };
     // Zwei gleichzeitige Anfragen teilen sich das Ergebnis
     const both = await Promise.all([get(url), get(url)]);
     expect(both.map((r) => r.json())).toEqual([expected, expected]);
-    expect(api.calls).toHaveLength(2);
-    expect(api.calls.map((c) => [c.body!.text[0], c.body!.context])).toEqual([
-      ["いいかげんにしてくれませんか？", "猫がいた。\nはい。"],
-      ["してくれません", "猫がいた。\nいいかげんにしてくれませんか？\nはい。"],
+    expect(api.calls.map((c) => c.body)).toMatchObject([
+      { text: ["いいかげんに<w>してくれません</w>か？"], context: "猫がいた。\nはい。", tag_handling: "xml", tag_handling_version: "v2" },
     ]);
     expect((await get(url)).json()).toEqual(expected);
-    expect(api.calls).toHaveLength(2);
+    expect(api.calls).toHaveLength(1);
 
     await deleteMediaUnit(db, unitId);
     expect(await db.select().from(lineTranslations).all()).toEqual([]);
   });
 
-  it("schlägt Admins eine Bedeutung für ein Wort vor und übersetzt den Satz, einmal bezahlt", async () => {
-    const { id } = (await db.select().from(lemmas).all()).find((lemma) => lemma.baseForm === "猫")!;
+  /** DeepL antwortet mit diesen Übersetzungen, sonst wie immer */
+  const answer = (translations: Record<string, string>) => {
+    api = fakeDeepl((call) => {
+      const text = translations[call.body!.text[0]];
+      return text === undefined ? undefined : Response.json({ translations: [{ text }] });
+    });
+    deepl = createDeeplClient({ apiKey: "k:fx", fetch: api.fetch });
+  };
+  const addLines = (lines: string[]) =>
+    importSubtitles(db, tokenizer, null, {
+      content: lines.map((t, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},900\n${t}\n`).join("\n"),
+      media: { title: "Mehr", type: "movie" },
+      unit: { type: "movie" },
+    });
+  const lemma = async (baseForm: string) => (await db.select().from(lemmas).all()).find((entry) => entry.baseForm === baseForm)!;
+  const know = async (baseForm: string, meanings: string[]) => {
+    const { id } = await lemma(baseForm);
+    await db.insert(lemmaMeanings).values(meanings.map((meaning, position) => ({ lemmaId: id, language: "eng", meaning, position }))).run();
+  };
+
+  it("nimmt das Wort aus dem übersetzten Satz und sagt, welche Bedeutung passt", async () => {
+    await know("猫", ["cat", "geisha"]);
+    answer({ "<w>猫</w>がいた。": "Tom &amp; <w>the cats</w> were here." });
+    expect((await get(await place("猫"))).json()).toEqual({ sentence: "Tom & the cats were here.", word: "the cats", marks: [[6, 14]], fits: ["cat"] });
+  });
+
+  it("sagt, wenn keine Bedeutung passt", async () => {
+    await know("猫", ["cat"]);
+    answer({ "<w>猫</w>がいた。": "There was a <w>wheelbarrow</w>." });
+    expect((await get(await place("猫"))).json()).toMatchObject({ word: "wheelbarrow", fits: [] });
+  });
+
+  it("übersetzt das Wort einzeln, wenn DeepL die Markierung verliert", async () => {
+    answer({ "<w>猫</w>がいた。": "It was there.", 猫: "Cat." });
+    const expected = { sentence: "It was there.", word: "Cat", marks: [], fits: null };
+    expect((await get(await place("猫"))).json()).toEqual(expected);
+    answer({ "いいかげんに<w>してくれません</w>か？": "Er <w>hört</w> nicht <w>auf</w>." });
+    expect((await get(await place("してくれません"))).json()).toMatchObject({ word: "hört … auf", marks: [[3, 7], [14, 17]] });
+  });
+
+  it("fasst Sätze mit derselben Bedeutung zusammen und trennt andere", async () => {
+    await know("猫", ["cat"]);
+    await addLines(["猫が好き。", "猫を押す。", "猫を運ぶ。", "猫だ。"]);
+    answer({
+      "<w>猫</w>がいた。": "<w>The cat</w> was here.",
+      "<w>猫</w>が好き。": "I like <w>cats</w>.",
+      "<w>猫</w>を押す。": "I push <w>the wheelbarrow</w>.",
+      "<w>猫</w>を運ぶ。": "I carry <w>wheelbarrows</w>.",
+    });
+    const url = (await place("猫")).replace("translation", "meanings");
+    expect((await get(url)).json()).toEqual([]);
+    const lines = await db.select().from(subtitles).all();
+    // Der letzte Satz bleibt unübersetzt und zählt deshalb nicht
+    for (const line of lines.filter(({ text }) => text.startsWith("猫") && text !== "猫だ。")) await get(`/api/subtitles/${line.id}/translation?start=0&end=1`);
+    const calls = api.calls.length;
+    expect((await get(url)).json()).toMatchObject([
+      { meaning: "cat", inDictionary: true, count: 2, examples: [{ text: "猫がいた。", sentence: "The cat was here." }, { text: "猫が好き。" }] },
+      { meaning: "the wheelbarrow", inDictionary: false, count: 2, examples: [{ text: "猫を押す。" }, { text: "猫を運ぶ。" }] },
+    ]);
+    expect(api.calls).toHaveLength(calls);
+    expect((await get(url, {})).statusCode).toBe(401);
+    expect((await get("/api/subtitles/999/meanings?start=0")).statusCode).toBe(404);
+  });
+
+  it("schlägt Admins Bedeutungen aus den Sätzen vor, einmal bezahlt", async () => {
+    const { id } = await lemma("猫");
     const ask = (headers: Record<string, string>, word: number | string = id) =>
       app.inject({ method: "POST", url: `/api/admin/words/${word}/translation`, headers: { origin: ORIGIN, ...headers } });
     const anna = cookieOf(
@@ -154,18 +216,33 @@ describe("Übersetzung auf der Lernkarte", () => {
     expect((await ask({ cookie }, "x")).statusCode).toBe(400);
     expect(api.calls).toHaveLength(0);
 
-    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)", sentence: "EN(猫がいた。)." });
-    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)", sentence: "EN(猫がいた。)." });
-    expect(api.calls.map((c) => [c.body!.text[0], c.body!.context])).toEqual([
-      ["猫がいた。", "いいかげんにしてくれませんか？\nはい。"],
-      ["猫", "猫がいた。\nいいかげんにしてくれませんか？\nはい。"],
-    ]);
-    // Auch die Lernkarte nimmt Wort und Satz aus dem Speicher
-    expect((await get(await place("猫"))).json()).toEqual({ sentence: "EN(猫がいた。).", word: "EN(猫)" });
-    expect(api.calls).toHaveLength(2);
+    await addLines(["猫がいた。", "猫が好き。", "猫を押す。", "猫を運ぶ。"]);
+    answer({ "<w>猫</w>がいた。": "<w>Cat</w> was here.", "<w>猫</w>が好き。": "I like <w>cats</w>.", "<w>猫</w>を押す。": "I push <w>a wheelbarrow</w>." });
+    const expected = {
+      meanings: ["Cat", "wheelbarrow"],
+      examples: [{ text: "猫がいた。", sentence: "Cat was here.", marks: [[0, 3]] }, { text: "猫が好き。" }, { text: "猫を押す。" }],
+    };
+    expect((await ask({ cookie })).json()).toMatchObject(expected);
+    expect((await ask({ cookie })).json()).toMatchObject(expected);
+    // Gleiche Sätze nur einmal, und höchstens drei
+    expect(api.calls).toHaveLength(3);
+    // Auch die Lernkarte nimmt den gespeicherten Satz
+    expect((await get(await place("猫"))).json()).toMatchObject({ sentence: "Cat was here.", word: "Cat" });
+    expect(api.calls).toHaveLength(3);
 
     deepl = null;
     expect((await ask({ cookie })).statusCode).toBe(404);
+  });
+
+  it("schlägt die Grundform vor, wenn sie dasselbe meint wie der Satz", async () => {
+    await addLines(["よく眠った。"]);
+    const { id } = await lemma("眠る");
+    const ask = async () => (await app.inject({ method: "POST", url: `/api/admin/words/${id}/translation`, headers: { origin: ORIGIN, cookie } })).json().meanings;
+    answer({ "よく<w>眠った</w>。": "I <w>slept</w> well.", 眠る: "To sleep." });
+    expect(await ask()).toEqual(["To sleep"]);
+    await db.delete(lineTranslations).run();
+    answer({ "よく<w>眠った</w>。": "I <w>slept</w> well.", 眠る: "To close." });
+    expect(await ask()).toEqual(["slept"]);
   });
 
   it("übersetzt nur Wörter aus Untertiteln und nur für Angemeldete", async () => {

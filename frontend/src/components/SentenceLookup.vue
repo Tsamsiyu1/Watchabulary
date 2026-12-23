@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
-import { api, type ReviewExample, type SentenceWord } from "../api/client";
+import { api, type LineTranslation, type ReviewExample, type SentenceWord } from "../api/client";
 import { nativeLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
+import MeaningList from "./MeaningList.vue";
 import SentenceText from "./SentenceText.vue";
 
 /** Beispielsatz, in dem man jedes Wort anklicken kann. Was es bedeutet, steht dann direkt darunter. */
@@ -15,7 +16,7 @@ const props = defineProps<{
 
 const words = ref<SentenceWord[]>([]);
 const selected = ref<SentenceWord | null>(null);
-const translation = ref<string | null>(null);
+const translation = ref<LineTranslation | null>(null);
 const error = ref<string | null>(null);
 
 watch(
@@ -43,7 +44,7 @@ async function select(word: SentenceWord) {
   const { subtitleId } = props.example;
   // Die Übersetzung ist eine Zugabe, ohne sie bleiben die Bedeutungen aus dem Wörterbuch
   const result = await api.translateLine({ subtitleId, positionStart: word.start, positionEnd: word.end }).catch(() => null);
-  if (selected.value === word) translation.value = result?.word ?? null;
+  if (selected.value === word) translation.value = result;
 }
 </script>
 
@@ -56,8 +57,8 @@ async function select(word: SentenceWord) {
         <span v-if="selected.grammar" class="muted">{{ selected.grammar }}</span>
         <button type="button" class="word-info-close" aria-label="Close" @click="selected = null">×</button>
       </p>
-      <p v-if="translation" :lang="nativeLanguage"><span class="muted">In this sentence</span> <strong>{{ translation }}</strong></p>
-      <p v-if="selected.meanings.length">{{ selected.meanings.slice(0, 5).join("; ") }}</p>
+      <p v-if="translation" :lang="nativeLanguage"><span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong></p>
+      <MeaningList v-if="selected.meanings.length" :meanings="selected.meanings" :fits="translation?.fits ?? null" />
       <p v-else-if="!translation" class="muted">No meaning in the dictionary.</p>
       <p v-if="selected.baseMeanings.length" class="muted">Base form: {{ selected.baseMeanings.slice(0, 3).join("; ") }}</p>
     </div>
