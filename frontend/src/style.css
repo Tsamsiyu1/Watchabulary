@@ -2571,6 +2571,46 @@ label.button:focus-within {
   font-size: 0.85rem;
 }
 
+.stat-of {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+/* Server-Statistik im Adminbereich */
+.server-jlpt h2 {
+  margin-bottom: 0;
+}
+
+.server-jlpt .hint {
+  margin: 0 0 0.75rem;
+}
+
+.server-jlpt li {
+  grid-template-columns: 2.4rem 1fr 2.8rem 6.2rem;
+}
+
+.library-counts {
+  margin: 0;
+}
+
+.library-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-counts > div:last-child {
+  border-bottom: none;
+}
+
+.library-counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .chart-legend {
   display: flex;
   flex-wrap: wrap;

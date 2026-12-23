@@ -163,6 +163,21 @@ export interface LearningStats {
   forecast: { date: string; learned: number; learning: number }[];
 }
 
+/** Zahlen über alle Nutzer für den Adminbereich. Wörter sind Grundformen ohne Partikel und Ähnliches. */
+export interface ServerStats {
+  vocabulary: { words: number; forms: number; withoutMeaning: number; learned: number; learning: number };
+  library: { lines: number; types: { type: string; titles: number; units: number }[] };
+  /** `learned`: von mindestens einem Nutzer */
+  jlpt: { level: number; listTotal: number; inMedia: number; learned: number }[];
+  learning: {
+    users: number;
+    activeLast7Days: number;
+    activeLast30Days: number;
+    totalReviews: number;
+    history: (LearningStats["history"][number] & { learners: number })[];
+  };
+}
+
 export interface Occurrence {
   subtitleId: number;
   startTime: number;
@@ -539,9 +554,11 @@ const studyPath = (target: StudyTarget) =>
     ? `/api/media-units/${target.mediaUnitId}/study`
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
+const timeZoneQuery = () => new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+
 export const api = {
   learningStats: () =>
-    request<LearningStats>(`/api/stats?${new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
+    request<LearningStats>(`/api/stats?${timeZoneQuery()}`),
   getSettings: () => request<Settings>("/api/settings"),
   prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
   /** Jellyfin soll aufhören, das Video umzuwandeln */
@@ -582,6 +599,7 @@ export const api = {
   setUserAdmin: (id: number, isAdmin: boolean) => request<void>(`/api/admin/users/${id}`, json("PATCH", { isAdmin })),
   resetUserPassword: (id: number, newPassword: string) =>
     request<void>(`/api/admin/users/${id}/password`, json("POST", { newPassword })),
+  serverStats: () => request<ServerStats>(`/api/admin/stats?${timeZoneQuery()}`),
   serverVersion: () => request<{ version: string; commit: string | null }>("/api/admin/version"),
   listWords: (filter: WordFilter, search = "", offset = 0) =>
     request<WordPage>(`/api/admin/words?${new URLSearchParams({ filter, search, offset: String(offset) })}`),

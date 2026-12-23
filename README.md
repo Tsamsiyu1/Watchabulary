@@ -102,6 +102,8 @@ Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter
 - Serie und Wiederholungen zählen beide Lernmodi zusammen, auch rückwirkend, denn jede Bewertung steht in `review_logs`. Die Vorschau gilt für den eingestellten Lernmodus.
 - In der Vorschau zählt Überfälliges zu heute. Neue Wörter sind nicht dabei, und jede Karte steht nur mit ihrem nächsten Termin drin.
 
+Admins sehen unter „Server settings“ → „Statistics“ dieselben Wiederholungen über alle Nutzer zusammen, dazu wie viele davon gerade lernen, wie viele Wörter und Titel es gibt und wie viel der JLPT-Listen in den Medien vorkommt (`backend/src/stats/server-stats.ts`). Ein Wort zählt dort als gelernt, sobald es irgendein Nutzer gelernt hat, egal in welchem Lernmodus.
+
 ### JLPT
 
 Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: in der Vokabelliste, im Seitenpanel und auf der Lernkarte. Die Übersicht zeigt pro Stufe, wie viele Wörter der Liste gelernt sind, wie viele in Arbeit und wie viele in den eigenen Medien vorkommen. Ein Klick auf N5 bis N1 öffnet die Wortliste der Stufe mit allen Wörtern, die in den eigenen Medien vorkommen. „▶ Scene“ spielt dort bei jedem Klick eine andere Stelle mit dem Wort ab, sofern Jellyfin verbunden ist.

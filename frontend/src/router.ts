@@ -40,7 +40,7 @@ export const router = createRouter({
     { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {
-      path: "/settings/:section(import|subtitles|words|dictionary|users|registration)",
+      path: "/settings/:section(statistics|import|subtitles|words|dictionary|users|registration)",
       name: "settings",
       component: ServerSettingsView,
       props: true,

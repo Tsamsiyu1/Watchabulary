@@ -6,6 +6,8 @@ import type { Db } from "../db/index.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
+import { getServerStats } from "../stats/server-stats.js";
+import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
@@ -150,6 +152,12 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   );
 
   app.get("/api/admin/version", async () => serverVersion());
+
+  /** Zahlen über alle Nutzer. `timeZone` wie bei /api/stats. */
+  app.get<{ Querystring: { timeZone?: string } }>("/api/admin/stats", async (request, reply) => {
+    const timeZone = timeZoneFrom(request.query.timeZone);
+    return timeZone ? await getServerStats(db, { timeZone }) : reply.code(400).send({ error: "Unknown time zone" });
+  });
 
   app.get("/api/admin/users", () => listUsers(db));
 

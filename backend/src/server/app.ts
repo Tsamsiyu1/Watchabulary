@@ -45,7 +45,7 @@ import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
-import { getLearningStats, learningDayIn } from "../stats/stats.js";
+import { getLearningStats, timeZoneFrom } from "../stats/stats.js";
 import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
@@ -444,12 +444,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   /** Serie, Wiederholungen pro Tag und Vorschau. `timeZone` wie "Europe/Berlin", sonst gilt die des Servers. */
   app.get<{ Querystring: { timeZone?: string } }>("/api/stats", async (request, reply) => {
-    const timeZone = request.query.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    try {
-      learningDayIn(timeZone);
-    } catch {
-      return reply.code(400).send({ error: "Unknown time zone" });
-    }
+    const timeZone = timeZoneFrom(request.query.timeZone);
+    if (!timeZone) return reply.code(400).send({ error: "Unknown time zone" });
     return await getLearningStats(db, request.userId, { mode: await getLearningMode(db, request.userId), timeZone });
   });
 
