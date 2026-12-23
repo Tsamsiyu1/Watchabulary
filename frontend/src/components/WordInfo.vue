@@ -4,6 +4,7 @@ import { ref, watch } from "vue";
 import { api, type LineTranslation, type SentenceWord } from "../api/client";
 import { nativeLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
+import KanjiLinks from "./KanjiLinks.vue";
 import MeaningList from "./MeaningList.vue";
 
 /** Was ein angeklicktes Wort bedeutet. Im Slot stehen Knöpfe dazu. */
@@ -44,6 +45,7 @@ watch(
     <MeaningList v-if="word.meanings.length" :meanings="word.meanings" :fits="translation?.fits ?? null" />
     <p v-else-if="!translation" class="muted">No meaning in the dictionary.</p>
     <p v-if="word.baseMeanings.length" class="muted">Base form: {{ word.baseMeanings.slice(0, 3).join("; ") }}</p>
+    <KanjiLinks :text="word.baseForm" />
     <slot />
   </div>
 </template>

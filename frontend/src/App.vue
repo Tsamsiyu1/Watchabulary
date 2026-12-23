@@ -6,7 +6,9 @@ import { currentUser } from "./auth";
 import BottomNav from "./components/BottomNav.vue";
 import InstallOffer from "./components/InstallOffer.vue";
 import ModeToggle from "./components/ModeToggle.vue";
+import KanjiDialog from "./components/KanjiDialog.vue";
 import { showBadge } from "./install";
+import { closeKanji, kanjiTrail } from "./kanji";
 import { loadReminder } from "./reminder";
 import { closeScene, currentScene } from "./scene";
 import { dueCounts, forgetSettings, languagesChosen, learningMode, saveLearningMode, settingsOf } from "./settings";
@@ -28,6 +30,8 @@ watch(
   },
   { immediate: true },
 );
+
+watch(() => route.fullPath, closeKanji);
 
 const dueTotal = computed(() => (dueCounts.value ? dueCounts.value.new + dueCounts.value.learning + dueCounts.value.review : 0));
 
@@ -69,5 +73,6 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
   <BottomNav v-if="currentUser && languagesChosen && route.name !== 'review'" :due="dueTotal" />
+  <KanjiDialog v-if="kanjiTrail.length" :character="kanjiTrail[kanjiTrail.length - 1]" />
   <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>

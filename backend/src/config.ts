@@ -82,6 +82,11 @@ export const config = {
         resolve(dictionaryDir, "jmnedict-all.json"),
     ),
   },
+  /** Kanji mit Lesungen und Bedeutungen aus KANJIDIC2 */
+  kanjidic: {
+    dataPath: resolve(dictionaryDir, "kanjidic.json"),
+    jsonPath: findDictionaryFile(/^kanjidic2-all-.*\.json$/) ?? resolve(dictionaryDir, "kanjidic2-all.json"),
+  },
   /** Englisch-deutsches Wörterbuch von WikDict */
   wikdictPath: resolve(process.env.WIKDICT_PATH ?? resolve(dataDir, "wikdict/en-de.sqlite3")),
   /** Sprachen der Bedeutungen, die beim Import gespeichert werden (JMdict-Codes). */

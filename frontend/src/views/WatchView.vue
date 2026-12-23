@@ -195,6 +195,8 @@ const keys: Record<string, () => void> = {
 
 function onKey(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // Solange ein Fenster offen ist (Kanji), gelten die Tasten nicht dem Video
+  if (document.querySelector("dialog[open]")) return;
   wake();
   if (event.key === "Escape") {
     if (selected.value) deselect();

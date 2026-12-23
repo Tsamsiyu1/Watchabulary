@@ -3,7 +3,7 @@ import { gunzipSync } from "node:zlib";
 
 import type { DictionaryFile } from "./build-index.js";
 
-/** Lädt JMdict und JMnedict aus den Releases von jmdict-simplified auf GitHub. */
+/** Lädt JMdict, JMnedict und KANJIDIC2 aus den Releases von jmdict-simplified auf GitHub. */
 const LATEST = "https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest";
 const DOWNLOADS = "https://github.com/scriptin/jmdict-simplified/releases/download/";
 const USER_AGENT = "Watchabulary";
@@ -20,6 +20,8 @@ export interface DictionaryRelease {
   version: string;
   jmdict: ReleaseFile;
   jmnedict: ReleaseFile;
+  /** null, wenn das Release keine passende Datei hat. Die Wörterbücher gehen auch ohne. */
+  kanjidic: ReleaseFile | null;
 }
 
 interface RawRelease {
@@ -40,26 +42,32 @@ export async function latestRelease(doFetch: typeof fetch): Promise<DictionaryRe
   if (!response.ok) throw new Error(`GitHub responded with ${response.status}`);
   const release = (await response.json()) as RawRelease;
 
-  const find = (pattern: RegExp): ReleaseFile => {
+  const optional = (pattern: RegExp): ReleaseFile | null => {
     const asset = release.assets.find((a) => pattern.test(a.name));
     const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? "")?.[1];
     if (!asset || !sha256 || asset.size > MAX_SIZE || !asset.browser_download_url.startsWith(DOWNLOADS)) {
-      throw new Error("The latest dictionary release has an unexpected format");
+      return null;
     }
     return { url: asset.browser_download_url, size: asset.size, sha256 };
+  };
+  const find = (pattern: RegExp): ReleaseFile => {
+    const file = optional(pattern);
+    if (!file) throw new Error("The latest dictionary release has an unexpected format");
+    return file;
   };
   return {
     version: release.tag_name,
     jmdict: find(/^jmdict-all-.*\.json\.tgz$/),
     jmnedict: find(/^jmnedict-all-.*\.json\.tgz$/),
+    kanjidic: optional(/^kanjidic2-all-.*\.json\.tgz$/),
   };
 }
 
-export async function downloadDictionary(
+export async function downloadDictionary<File = DictionaryFile>(
   doFetch: typeof fetch,
   file: ReleaseFile,
   onProgress: (percent: number) => void = () => {},
-): Promise<DictionaryFile> {
+): Promise<File> {
   const response = await get(doFetch, file.url, 15 * 60_000);
   if (!response.ok || !response.body) throw new Error(`Download failed (${response.status})`);
 
@@ -75,7 +83,7 @@ export async function downloadDictionary(
   if (received !== file.size || createHash("sha256").update(archive).digest("hex") !== file.sha256) {
     throw new Error("The downloaded dictionary is damaged. Try again.");
   }
-  return JSON.parse(jsonFromTar(gunzipSync(archive)).toString("utf8")) as DictionaryFile;
+  return JSON.parse(jsonFromTar(gunzipSync(archive)).toString("utf8")) as File;
 }
 
 /** Erste JSON-Datei aus einem TAR-Archiv: 512 Byte Kopf, dann der Inhalt, auf 512 Byte aufgefüllt. */

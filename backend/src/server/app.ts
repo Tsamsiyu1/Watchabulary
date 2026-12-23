@@ -66,6 +66,7 @@ import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
+import { getKanji, isKanji } from "../kanji/kanji.js";
 import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
 import { getLearnerWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
@@ -674,6 +675,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (!id) return reply.code(400).send({ error: "Invalid request" });
     const previous = toId(request.query.previous ?? "") ?? undefined;
     return (await findScene(db, id, { previous, userId: request.userId })) ?? reply.code(404).send({ error: "No video for this word" });
+  });
+
+  /** Ein Kanji mit Lesungen, Bedeutungen, Strichfolge und den eigenen Wörtern damit, nur beim Japanischlernen */
+  app.get<{ Params: { character: string } }>("/api/kanji/:character", async (request, reply) => {
+    const { character } = request.params;
+    if (!isKanji(character)) return reply.code(400).send({ error: "This is not a single kanji" });
+    if ((await getLearningLanguage(db, request.userId)) !== "ja") return reply.code(404).send({ error: "Kanji are only available when you learn Japanese" });
+    return await getKanji(db, request.userId, character, {
+      mode: await getLearningMode(db, request.userId),
+      native: await getNativeLanguage(db, request.userId),
+      kanjidic: deps.dictionaryService?.kanjidic ?? null,
+      dictionary: deps.dictionary,
+    });
   });
 
   app.get("/api/progress", async (request) => {

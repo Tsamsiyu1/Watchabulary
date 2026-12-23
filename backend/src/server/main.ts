@@ -19,6 +19,7 @@ const dictionary = createDictionaryService({
   db,
   jmdict: config.jmdict,
   jmnedict: config.jmnedict,
+  kanjidic: config.kanjidic,
   wikdictPath: config.wikdictPath,
   languages: config.meaningLanguages,
   tokenizer,

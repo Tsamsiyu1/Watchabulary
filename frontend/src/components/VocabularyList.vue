@@ -5,6 +5,7 @@ import { api, positionLabel, type JlptVocabularyItem, type ListVocabularyItem, t
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import { learningLanguage, learningMode } from "../settings";
+import { stageLabels } from "../stages";
 import AddToList from "./AddToList.vue";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
@@ -25,14 +26,6 @@ const selected = ref(null) as Ref<Item | null>;
 const query = ref("");
 const stageFilter = ref<"open" | "all" | Stage>(props.filter);
 const error = ref<string | null>(null);
-
-const stageLabels: Record<Stage, string> = {
-  new: "new",
-  planned: "in progress",
-  learning: "currently learning",
-  learned: "learned",
-  ignored: "ignored",
-};
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
