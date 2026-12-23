@@ -7,6 +7,7 @@ import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
+import SentenceLookup from "../components/SentenceLookup.vue";
 import SentenceText from "../components/SentenceText.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
@@ -382,7 +383,10 @@ watch(
       <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
 
       <figure v-if="passage" class="book-passage">
-        <blockquote><SentenceText :example="passage" /></blockquote>
+        <blockquote>
+          <SentenceLookup v-if="revealed" :example="passage" :can-translate="canTranslate" />
+          <SentenceText v-else :example="passage" />
+        </blockquote>
         <figcaption v-if="revealed && translation" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</figcaption>
       </figure>
 
@@ -400,7 +404,10 @@ watch(
           :text="card.text"
           :reading="(revealed || showFurigana) && card.kind === 'lemma' ? card.reading : null"
         />
-        <p v-if="card.examples[0] && !passage" class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
+        <template v-if="card.examples[0] && !passage">
+          <SentenceLookup v-if="revealed" class="flash-sentence" :example="card.examples[0]" :can-translate="canTranslate" />
+          <p v-else class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
+        </template>
         <p v-if="revealed && translation && !passage" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</p>
         <RouterLink
           v-if="revealed && card.examples[0]"
@@ -442,7 +449,7 @@ watch(
 
         <ul v-if="card.examples.length > 1" class="flash-examples">
           <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
-            <SentenceText :example="example" />
+            <SentenceLookup :example="example" :can-translate="canTranslate" />
             <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
               {{ example.source }} · {{ positionLabel(example.unitType, example.startTime) }}
             </RouterLink>

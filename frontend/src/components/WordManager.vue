@@ -6,7 +6,7 @@ import { api, type AdminWord, type Correction, type WordFilter, type WordPage } 
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import type { LearningLanguage } from "../languages";
-import { learningLanguage, nativeLanguage, refreshDueCounts } from "../settings";
+import { adminLanguage, nativeLanguage, refreshDueCounts } from "../settings";
 import LanguageTabs from "./LanguageTabs.vue";
 import WordCorrection from "./WordCorrection.vue";
 
@@ -29,7 +29,7 @@ const posLabels: Record<string, string> = {
   INTJ: "interjection", CONJ: "conjunction", PREP: "preposition", NUM: "number", PREFIX: "prefix", SUFFIX: "suffix",
 };
 
-const language = ref<LearningLanguage>(learningLanguage.value);
+const language = ref<LearningLanguage>(adminLanguage());
 const initialSearch = typeof route.query.search === "string" ? route.query.search : "";
 const filter = ref<WordFilter>(initialSearch ? "all" : "attention");
 const search = ref(initialSearch);
@@ -66,7 +66,7 @@ async function load(offset = 0) {
   const next = await api.listWords(language.value, filter.value, search.value, offset);
   if (request !== latest) return;
   page.value = offset ? { ...next, words: [...words.value, ...next.words] } : next;
-  if (language.value === learningLanguage.value) emit("open", next.counts.attention);
+  if (language.value === adminLanguage()) emit("open", next.counts.attention);
 }
 
 async function run(action: () => Promise<string | void>) {
@@ -114,7 +114,7 @@ async function refreshCounts() {
   const next = await api.listWords(language.value, filter.value, search.value);
   if (page.value) page.value = { ...page.value, counts: next.counts, total: next.total };
   if (words.value.length === 0) page.value = next;
-  if (language.value === learningLanguage.value) emit("open", next.counts.attention);
+  if (language.value === adminLanguage()) emit("open", next.counts.attention);
   await refreshDueCounts();
 }
 

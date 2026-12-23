@@ -30,12 +30,21 @@ export const accessSchema = z.object({
 
 const FULL_ACCESS: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [] };
 
+/**
+ * Lernsprache in Abfragen. NULL, wenn der Nutzer seine eigene Sprache schon gewählt hat, es aber noch nichts zu lernen
+ * gibt: Dann sieht er auch nichts.
+ */
+const learningLanguageOf = (user: "vu" | "lu"): SQL => {
+  const table = sql.raw(user);
+  return sql`CASE WHEN ${table}.native_language IS NULL THEN coalesce(${table}.learning_language, ${DEFAULT_LEARNING_LANGUAGE}) ELSE ${table}.learning_language END`;
+};
+
 /** IDs aller Titel, die der Nutzer sehen darf, als Unterabfrage. Mit `inLanguage` nur die in seiner Lernsprache. */
 const visibleMedia = (userId: number, inLanguage: boolean): SQL => sql`(
   SELECT vm.id FROM media vm
   JOIN users vu ON vu.id = ${userId}
   LEFT JOIN user_titles vt ON vt.user_id = vu.id AND vt.media_id = vm.id
-  WHERE ${inLanguage ? sql`vm.language = coalesce(vu.learning_language, ${DEFAULT_LEARNING_LANGUAGE}) AND` : sql``} (vu.is_admin OR CASE
+  WHERE ${inLanguage ? sql`vm.language = ${learningLanguageOf("vu")} AND` : sql``} (vu.is_admin OR CASE
     WHEN vt.media_id IS NOT NULL THEN vt.allowed
     ELSE (vu.all_libraries OR EXISTS (SELECT 1 FROM user_libraries vl WHERE vl.user_id = vu.id AND vl.type = vm.type))
       AND (vu.max_age IS NULL OR CASE WHEN vm.age_rating IS NULL THEN vu.allow_unrated ELSE vm.age_rating <= vu.max_age END)
@@ -54,7 +63,7 @@ export const isVisible = (userId: number, mediaId: SQLWrapper = mediaUnits.media
 /** Bedingung: Das Wort (Grundform) gehört zur Lernsprache des Nutzers. */
 export const inLearningLanguage = (userId: number, lemmaId: SQLWrapper): SQL => sql`EXISTS (
   SELECT 1 FROM lemmas ll JOIN users lu ON lu.id = ${userId}
-  WHERE ll.id = ${lemmaId} AND ll.language = coalesce(lu.learning_language, ${DEFAULT_LEARNING_LANGUAGE})
+  WHERE ll.id = ${lemmaId} AND ll.language = ${learningLanguageOf("lu")}
 )`;
 
 /** Bedingung: Das Wort kommt in etwas vor, das der Nutzer sehen darf. */
