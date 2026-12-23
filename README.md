@@ -311,7 +311,7 @@ Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehöre
 
 #### Zugriff je Benutzer
 
-Unter „Server settings“ → „Users“ steht zu jedem Konto die letzte Anmeldung, womit es sich anmeldet (Passwort, OIDC, Jellyfin) und was es sehen darf. Der Zugriff lässt sich je Konto einschränken, alles zusammen gilt gleichzeitig:
+Unter „Server settings“ → „Users“ → „Accounts“ hat jedes Konto eine Zeile. Hinter „Edit“ steht die letzte Anmeldung, womit es sich anmeldet (Passwort, OIDC, Jellyfin) und was es sehen darf. Der Zugriff lässt sich je Konto einschränken, alles zusammen gilt gleichzeitig:
 
 - **Bibliotheken**: alle oder nur bestimmte (Anime, Serien, Filme, Bücher). Gemeint sind die Medienarten in Watchabulary, nicht die Bibliotheken in Jellyfin.
 - **Altersfreigabe**: nur Titel bis zu einem Alter. Titel ohne Freigabe sind dann verborgen, außer man erlaubt sie ausdrücklich.
@@ -319,7 +319,7 @@ Unter „Server settings“ → „Users“ steht zu jedem Konto die letzte Anme
 
 Admins sehen immer alles. Die Rechte prüft der Server: Ein verborgener Titel fehlt auch in Beispielsätzen, Szenen, Bildern, Zahlen und neuen Karten (`backend/src/users/access.ts`; neue Abfragen auf Medien brauchen `isVisible`). Schon begonnene Karten bleiben im Trainer, nur ohne Sätze aus dem Titel. Wird er wieder erlaubt, kommen auch seine neuen Wörter zurück.
 
-Womit neue Konten beginnen, steht unter „New users“, egal ob sie durch Registrierung, OIDC, Jellyfin oder einen Admin entstehen. Bestehende Konten ändert das nicht.
+Womit neue Konten beginnen, steht unter „Users“ → „New users“, egal ob sie durch Registrierung, OIDC, Jellyfin oder einen Admin entstehen. Bestehende Konten ändert das nicht.
 
 Altersfreigaben kommen beim Import aus Jellyfin, sonst von TMDB (zuerst die des Landes aus `TMDB_LANGUAGE`, dann Deutschland und USA). Unter „Age ratings“ lädt ein Admin sie für schon importierte Titel und ändert sie von Hand. Für Bücher gibt es keine Quelle.
 
