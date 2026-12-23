@@ -236,4 +236,17 @@ describe("Gemeldete Wörter", () => {
     await correct(id, { baseForm: "ちっ" });
     expect((await list("attention")).words.flatMap((w) => w.reports)).toEqual([]);
   });
+
+  it("speichern Angriffe in Eingabefeldern nur als Text", async () => {
+    await add(1, "犬、あちっ");
+    const attack = `'); DROP TABLE lemmas; -- " <img src=x onerror=alert(1)>`;
+    const { id } = await report(attack);
+    expect((await find("ちう"))!.reports).toMatchObject([{ note: attack }]);
+    expect((await preview(id, { baseForm: attack })).json().existing).toEqual([]);
+    const { target } = (await correct(id, { baseForm: attack, reading: attack, meanings: [attack] })).json();
+    expect(target).toMatchObject({ baseForm: attack, reading: attack, meanings: [attack] });
+    expect((await list()).words.map((w) => w.baseForm).sort()).toEqual([attack, "あ", "犬"].sort());
+    expect((await correct(id, { baseForm: "a", pos: "NOUN' OR 1=1" })).statusCode).toBe(400);
+    expect((await call("GET", `/api/admin/words/${encodeURIComponent("1 OR 1=1")}/correction?before=0&after=0&baseForm=a`)).statusCode).toBe(400);
+  });
 });
