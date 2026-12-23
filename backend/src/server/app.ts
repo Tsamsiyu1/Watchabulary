@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { Db } from "../db/index.js";
 import { BOOK, BOOK_UNIT, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { createAutoImport } from "../import/auto-import.js";
 import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -67,11 +68,11 @@ import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
 import { getKanji, isKanji } from "../kanji/kanji.js";
 import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
-import { getSentenceWords } from "../vocabulary/sentence-words.js";
+import { getLearnerWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getPositions } from "../vocabulary/positions.js";
 import { getUpNext } from "../vocabulary/up-next.js";
-import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
+import { getLines, getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 const typedSchema = z.object({
   text: z.string().max(200),
@@ -173,12 +174,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     dictionaryService: deps.dictionaryService,
     retryAfterMs: deps.wordRetryMs,
   });
-  const importWith: ImportWith = async (language, action) => {
+  const importWith: ImportWith = async (language, action, onNewWords = (after) => words.processNew(language, after)) => {
     const tools = await toolsFor(language);
     const lastWord = await words.lastWord();
     const result = await action(tools);
     // Ohne Wörterbuch fehlt fast jede Bedeutung, das wäre für DeepL viel zu viel
-    if (tools.dictionary) await words.processNew(language, lastWord);
+    if (tools.dictionary) await onNewWords(lastWord);
     else deps.dictionaryService?.complete(language);
     return result;
   };
@@ -255,6 +256,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get("/api/grammar-labels", async () => grammarLabels);
 
   // --- Einstellungen ---------------------------------------------------
+
+  /** Ganze Folgen schauen: von Haus aus nur Admins */
+  const watchForEveryone = () => deps.settings?.values.watchForEveryone ?? false;
 
   /** Vom Admin freigegebene Lernsprachen */
   const activeLanguages = () => deps.settings?.values.activeLanguages ?? learningLanguages;
@@ -458,12 +462,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return await translator.meanings(id, start, await getNativeLanguage(db, request.userId), request.userId);
   });
 
-  /** Wörter einer Untertitelzeile mit Bedeutungen, zum Anklicken im Satz der Lernkarte */
+  /** Wörter einer Untertitelzeile mit Bedeutungen und Lernstand, zum Anklicken auf der Lernkarte und im Player */
   app.get<{ Params: { id: string } }>("/api/subtitles/:id/words", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
-    return await getSentenceWords(db, id, await getNativeLanguage(db, request.userId));
+    return await getLearnerWords(db, id, {
+      userId: request.userId,
+      mode: await getLearningMode(db, request.userId),
+      native: await getNativeLanguage(db, request.userId),
+    });
   });
 
   /** Satzmuster einer Untertitelzeile (〜てしまう) mit Erklärung, für die Rückseite der Lernkarte */
@@ -692,7 +700,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const unit = id && (await getMediaUnit(db, id, request.userId));
     if (!unit) return reply.code(404).send({ error: "Episode not found" });
     const progress = (await getProgress(db, request.userId, await getLearningMode(db, request.userId), "unit", unit.id)).get(unit.id);
-    return { ...unit, progress: progress ?? emptyProgress(), studying: studyingUnit(await listStudies(db, request.userId), unit) };
+    return {
+      ...unit,
+      progress: progress ?? emptyProgress(),
+      studying: studyingUnit(await listStudies(db, request.userId), unit),
+      /** Dieser Nutzer kann die ganze Folge hier schauen */
+      watchable: Boolean(unit.jellyfinItemId && deps.jellyfinSession && (request.isAdmin || watchForEveryone())),
+    };
+  });
+
+  /** Alle Untertitelzeilen einer Folge mit Lesungen, für den Player. Die Wörter dazu liefert /api/subtitles/:id/words. */
+  app.get<{ Params: { id: string } }>("/api/media-units/:id/lines", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
+    return await withFurigana(request.userId, await getLines(db, id));
   });
 
   app.delete<{ Params: { id: string } }>("/api/media-units/:id", { onRequest: requireAdmin }, async (request, reply) => {
@@ -874,10 +895,47 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     get sceneSettings() {
       return deps.settings?.values ?? DEFAULT_SCENE_SETTINGS;
     },
+    get watchForEveryone() {
+      return watchForEveryone();
+    },
   });
 
-  app.addHook("onReady", () => words.resume());
-  app.addHook("onClose", () => words.close());
+  const autoImport = createAutoImport({
+    db,
+    importWith,
+    words,
+    get mode() {
+      return deps.settings?.values.autoImport ?? "off";
+    },
+    get selected() {
+      return deps.settings?.values.autoImportSeries ?? null;
+    },
+    get activeLanguages() {
+      return activeLanguages();
+    },
+    get jellyfin() {
+      return deps.jellyfin ?? null;
+    },
+    get jellyfinSession() {
+      return deps.jellyfinSession ?? null;
+    },
+    get subtitleProviders() {
+      return deps.subtitleProviders ?? [];
+    },
+    get deepl() {
+      return deps.deepl ?? null;
+    },
+    onError: (error) => app.log.warn({ err: error }, "Automatic import failed"),
+  });
+
+  app.addHook("onReady", async () => {
+    await words.resume();
+    autoImport.start();
+  });
+  // Zusammen: Der Import wartet vielleicht gerade auf die Wörter
+  app.addHook("onClose", async () => {
+    await Promise.all([autoImport.close(), words.close()]);
+  });
 
   // --- Administration -------------------------------------------------
 
@@ -886,6 +944,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     auth,
     translator,
     words,
+    autoImport,
     get deepl() {
       return deps.deepl ?? null;
     },

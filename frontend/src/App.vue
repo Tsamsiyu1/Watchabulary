@@ -68,7 +68,7 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
   </header>
   <main class="container">
     <!-- Nicht beim Lernen, dort gehört der Platz der Karte -->
-    <InstallOffer v-if="route.name && route.name !== 'review' && languagesChosen" />
+    <InstallOffer v-if="route.name && !['review', 'watch'].includes(String(route.name)) && languagesChosen" />
     <RouterView />
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->

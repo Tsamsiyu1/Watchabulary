@@ -16,7 +16,7 @@ const props = defineProps<{
 }>();
 
 const jellyfin = reactive({ url: props.settings.jellyfinUrl ?? "", apiKey: "" });
-const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut });
+const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut, watchForEveryone: props.settings.watchForEveryone });
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
@@ -175,9 +175,9 @@ const removeOidc = () =>
     </section>
 
     <section v-if="settings.jellyfinUrl" class="card">
-      <h2>Scenes</h2>
-      <p class="muted">How videos from Jellyfin play, for everyone. Changes apply to the next scene.</p>
-      <form class="stack" @submit.prevent="store({ ...scenes }, 'Scene settings saved.')">
+      <h2>Videos</h2>
+      <p class="muted">How scenes and whole episodes from Jellyfin play, for everyone. Changes apply to the next video.</p>
+      <form class="stack" @submit.prevent="store({ ...scenes }, 'Video settings saved.')">
         <label>
           Video quality
           <select v-model="scenes.videoQuality">
@@ -197,6 +197,11 @@ const removeOidc = () =>
           <input v-model.number="scenes.sceneLeadOut" type="number" min="0" max="10" step="0.5" required />
         </label>
         <p class="muted hint">A scene never starts before the beginning of the video or runs past its end.</p>
+        <label class="check">
+          <input v-model="scenes.watchForEveryone" type="checkbox" />
+          Everyone may watch whole episodes and movies
+        </label>
+        <p class="muted hint">Otherwise only admins can, and everyone else sees just the scenes. People only ever see titles shared with them.</p>
         <button type="submit" :disabled="busy">Save</button>
       </form>
     </section>
