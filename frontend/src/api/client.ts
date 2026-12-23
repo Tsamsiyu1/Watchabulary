@@ -115,6 +115,26 @@ export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime
   hasScene: boolean;
 }
 
+/** Ein Kanji mit den eigenen Wörtern, in denen es vorkommt */
+export interface KanjiDetails {
+  character: string;
+  meanings: string[];
+  /** Ein Punkt trennt die Okurigana ab: た.べる */
+  on: string[];
+  kun: string[];
+  strokeCount: number | null;
+  /** 1 bis 6 Grundschule, 8 übrige Jōyō-Kanji, 9 und 10 Kanji für Namen */
+  grade: number | null;
+  frequency: number | null;
+  /** Das Kanji allein als Wort */
+  word: { reading: string | null; meanings: string[] } | null;
+  /** Striche in Schreibreihenfolge als SVG-Pfade, 109 × 109 */
+  strokes: string[] | null;
+  words: JlptVocabularyItem[];
+  /** false, solange Lesungen und Bedeutungen noch nicht geladen sind */
+  installed: boolean;
+}
+
 /** Folge, aus der ein Wort einer Vokabelliste stammt */
 export interface WordSource {
   title: string;
@@ -901,6 +921,7 @@ export const api = {
   getUnitPositions: (id: number) => request<WordPositions>(`/api/media-units/${id}/positions`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
   jlptVocabulary: (level: number) => request<{ mode: LearningMode; items: JlptVocabularyItem[] }>(`/api/jlpt/${level}/vocabulary`),
+  kanji: (character: string) => request<KanjiDetails>(`/api/kanji/${encodeURIComponent(character)}`),
   lists: () => request<VocabularyListSummary[]>("/api/lists"),
   getList: (id: number) => request<VocabularyListSummary & { mode: LearningMode; items: ListVocabularyItem[] }>(`/api/lists/${id}`),
   createList: (details: Partial<ListDetails> & { name: string }) => request<{ id: number }>("/api/lists", json("POST", details)),

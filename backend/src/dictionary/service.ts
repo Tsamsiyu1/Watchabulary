@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { LANGUAGE_NAMES, learningLanguages, type LearningLanguage } from "../languages.js";
+import { openKanjidic, saveKanjidic, type Kanjidic, type KanjidicFile } from "../kanji/kanjidic.js";
 import { WikdictDictionary } from "../lib/english/dictionary.js";
 import { ChainedDictionary, JmdictDictionary, JmnedictDictionary, type Dictionary } from "../lib/japanese/dictionary.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
@@ -11,7 +13,7 @@ import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { syncStudies } from "../study/studies.js";
 import { fillMeanings } from "./fill-meanings.js";
 import { refreshWords } from "./refresh-words.js";
-import { downloadDictionary, latestRelease } from "./release.js";
+import { downloadDictionary, latestRelease, type DictionaryRelease } from "./release.js";
 import { downloadWikdict } from "./wikdict.js";
 
 interface DictionaryPaths {
@@ -36,6 +38,8 @@ export interface DictionaryService {
   readonly current: Dictionary | null;
   /** Dasselbe für Englisch */
   readonly english: Dictionary | null;
+  /** Lesungen und Bedeutungen der Kanji, null solange sie nicht geladen sind */
+  readonly kanjidic: Kanjidic | null;
   /** Wird gerade geladen oder aufbereitet? */
   readonly busy: boolean;
   status(): Promise<DictionaryStatus>;
@@ -55,13 +59,17 @@ export interface DictionaryService {
 }
 
 /**
- * Wörterbücher des Servers: JMdict und JMnedict für Japanisch, WikDict für Englisch. Installation und Nachtragen laufen im Hintergrund,
+ * Wörterbücher des Servers: JMdict, JMnedict und KANJIDIC2 für Japanisch, WikDict für Englisch. Installation und Nachtragen laufen im Hintergrund,
  * die App bleibt dabei benutzbar.
  */
 export function createDictionaryService(options: {
   db: Db;
   jmdict: DictionaryPaths;
   jmnedict: DictionaryPaths;
+  /** Aufbereitete Datei von KANJIDIC2 und die von Hand abgelegte, ohne Angabe gibt es keine Kanji-Daten */
+  kanjidic?: { dataPath: string; jsonPath: string };
+  /** Kleinste Zahl an Kanji in der Datei (für Tests) */
+  kanjidicMinEntries?: number;
   /** SQLite-Datei von WikDict, null = Englisch ohne Wörterbuch */
   wikdictPath?: string | null;
   /** Kleinste Zahl an Einträgen in der Datei von WikDict (für Tests) */
@@ -76,6 +84,7 @@ export function createDictionaryService(options: {
 
   let current: Dictionary | null = null;
   let english: WikdictDictionary | null = null;
+  let kanjidic: Kanjidic | null = null;
   let opened: { close(): Promise<void> }[] = [];
   let running: DictionaryStatus["running"] = null;
   let error: string | null = null;
@@ -179,6 +188,30 @@ export function createDictionaryService(options: {
     await fill("en");
   }
 
+  async function useKanjidic(file: KanjidicFile) {
+    await saveKanjidic(options.kanjidic!.dataPath, file, options.kanjidicMinEntries);
+    kanjidic = await openKanjidic(options.kanjidic!.dataPath);
+  }
+
+  async function installKanjidic(release: DictionaryRelease) {
+    if (!options.kanjidic) return;
+    if (!release.kanjidic) throw new Error("The latest dictionary release has no kanji data");
+    await useKanjidic(await downloadDictionary<KanjidicFile>(doFetch, release.kanjidic, step("Downloading KANJIDIC2")));
+  }
+
+  /** Beim Start: öffnet die Kanji-Daten. Wer sein Wörterbuch vor der Kanji-Ansicht installiert hat, bekommt sie jetzt nachgeladen. */
+  async function prepareKanjidic() {
+    if (!options.kanjidic || kanjidic) return;
+    try {
+      const { jsonPath } = options.kanjidic;
+      if (existsSync(jsonPath)) await useKanjidic(JSON.parse(await readFile(jsonPath, "utf8")) as KanjidicFile);
+      else if (current) await installKanjidic(await latestRelease(doFetch));
+    } catch (e) {
+      // Etwa ohne Internet. Alles andere geht trotzdem, der nächste Start versucht es wieder.
+      console.warn("Could not load the kanji data:", e instanceof Error ? e.message : e);
+    }
+  }
+
   async function installJapanese() {
     const release = await latestRelease(doFetch);
     try {
@@ -197,6 +230,8 @@ export function createDictionaryService(options: {
       await openJapanese();
     }
     await fill("ja");
+    // Zuletzt, damit ein Fehler hier die Wörter nicht aufhält
+    await installKanjidic(release);
   }
 
   return {
@@ -205,6 +240,9 @@ export function createDictionaryService(options: {
     },
     get english() {
       return english;
+    },
+    get kanjidic() {
+      return kanjidic;
     },
     get busy() {
       return running !== null;
@@ -235,6 +273,12 @@ export function createDictionaryService(options: {
       ].filter(({ dbPath, jsonPath }) => !existsSync(dbPath) && existsSync(jsonPath));
       if (pending.length === 0) await openJapanese();
       openEnglish();
+      if (options.kanjidic) {
+        kanjidic = await openKanjidic(options.kanjidic.dataPath).catch((e: unknown) => {
+          console.warn("Could not read the kanji data:", e);
+          return null;
+        });
+      }
       if (pending.length === 0 && !current && !english) {
         console.warn("No dictionary installed. Words have no meanings until an admin downloads it under Server settings > Dictionary.");
         return;
@@ -245,6 +289,7 @@ export function createDictionaryService(options: {
         }
         if (pending.length > 0) await openJapanese();
         for (const language of learningLanguages) await fill(language);
+        await prepareKanjidic();
       });
     },
 

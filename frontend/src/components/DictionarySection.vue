@@ -13,7 +13,7 @@ let left = false;
 
 const number = (value: number) => value.toLocaleString("en-US");
 const dictionaries: { language: LearningLanguage; source: string; size: string }[] = [
-  { language: "ja", source: "JMdict (words) and JMnedict (names), English and German", size: "about 40 MB" },
+  { language: "ja", source: "JMdict (words) and JMnedict (names), English and German, and KANJIDIC2 (kanji), English", size: "about 40 MB" },
   { language: "en", source: "WikDict, German", size: "about 23 MB" },
 ];
 const rows = computed(() =>
@@ -82,12 +82,14 @@ onBeforeUnmount(() => {
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p class="muted hint">
-      JMdict and JMnedict belong to the
+      JMdict, JMnedict and KANJIDIC2 belong to the
       <a href="https://www.edrdg.org/" target="_blank" rel="noopener noreferrer">Electronic Dictionary Research and Development Group</a>
       and are used under its licence. The download comes from
       <a href="https://github.com/scriptin/jmdict-simplified" target="_blank" rel="noopener noreferrer">jmdict-simplified</a> on GitHub.
       <a href="https://www.wikdict.com/" target="_blank" rel="noopener noreferrer">WikDict</a> is made from Wiktionary and is under the licence
       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.
+      The stroke order of the kanji comes with the app, from <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener noreferrer">KanjiVG</a> by Ulrich Apel,
+      <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>.
     </p>
   </section>
 </template>

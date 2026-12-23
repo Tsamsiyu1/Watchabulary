@@ -19,6 +19,7 @@ import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import JlptBadge from "./JlptBadge.vue";
 import FuriganaText from "./FuriganaText.vue";
+import KanjiLinks from "./KanjiLinks.vue";
 
 /** Stellen des Wortes in einer Folge oder, ohne `unit`, in allen Medien */
 const props = defineProps<{ unit: (MediaUnit & { mediaTitle: string }) | null; item: VocabularyItem | JlptVocabularyItem }>();
@@ -113,6 +114,8 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
     <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" :lang="learningLanguage">
       Forms in {{ unit ? (isChapter(unit.type) ? "this chapter" : "this episode") : "your media" }}: {{ item.forms.join("、") }}
     </p>
+
+    <KanjiLinks :text="item.baseForm" />
 
     <div class="actions">
       <button

@@ -4,6 +4,7 @@ import { ref, watch } from "vue";
 import { api, type LineTranslation, type ReviewExample, type SentenceWord } from "../api/client";
 import { nativeLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
+import KanjiLinks from "./KanjiLinks.vue";
 import MeaningList from "./MeaningList.vue";
 import SentenceText from "./SentenceText.vue";
 
@@ -61,6 +62,7 @@ async function select(word: SentenceWord) {
       <MeaningList v-if="selected.meanings.length" :meanings="selected.meanings" :fits="translation?.fits ?? null" />
       <p v-else-if="!translation" class="muted">No meaning in the dictionary.</p>
       <p v-if="selected.baseMeanings.length" class="muted">Base form: {{ selected.baseMeanings.slice(0, 3).join("; ") }}</p>
+      <KanjiLinks :text="selected.baseForm" />
     </div>
     <p v-if="error" class="muted hint">Could not load the words of this sentence: {{ error }}</p>
   </div>

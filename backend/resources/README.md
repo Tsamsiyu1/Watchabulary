@@ -27,3 +27,14 @@ und auf die Wortarten der Textanalyse umgeschrieben:
   Retrieved from http://www.cefr-j.org/download.html on 1/20/2020. Mit Quellenangabe frei nutzbar.
 - C1 und C2: Octanove Vocabulary Profile C1/C2 1.0 von Octanove Labs,
   Lizenz [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Die Datei steht unter derselben Lizenz.
+
+## kanjivg.json.gz
+
+Striche von 6627 Kanji in Schreibreihenfolge: je Kanji eine Liste von SVG-Pfaden in einem Quadrat von 109 × 109.
+
+Quelle: [KanjiVG](https://kanjivg.tagaini.net), Copyright (C) 2009/2010/2011 Ulrich Apel, Stand 28.11.2026 (Commit `9b39713`).
+Lizenz: [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Diese Datei ist eine Bearbeitung
+(nur die Pfade der Standardform, ohne Nummern, Radikale und Varianten) und steht unter derselben Lizenz.
+
+Neu bauen aus einem Klon von [KanjiVG/kanjivg](https://github.com/KanjiVG/kanjivg):
+`npm run build:kanjivg -w backend -- /pfad/zu/kanjivg`

@@ -22,6 +22,7 @@ backend/
     lib/books/           EPUB- und MOBI-Parser, Kapitel, Sätze
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/english/         Tokenizer (winkNLP), Grundformen, WikDict
+    kanji/               Kanji-Ansicht: KANJIDIC2, Strichfolge, eigene Wörter
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     lists/               Eigene Vokabellisten, Export und Import als Datei
     users/               Nutzereinstellungen (Lernmodus), Benutzerverwaltung, Zugriff auf Medien
@@ -144,6 +145,16 @@ Jede Vokabel bekommt, wenn bekannt, ihre JLPT-Stufe (N5 bis N1) als Abzeichen: i
 
 Die Listen stammen von Jonathan Waller (tanos.co.uk) in der Aufbereitung von [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) mit JMdict-IDs, Lizenz CC BY-SA 4.0 (siehe `backend/resources/README.md`). Zugeordnet wird über die JMdict-ID, sonst über Schreibung und Lesung. Die offiziellen JLPT-Listen gibt es seit 2010 nicht mehr, die Stufen sind also eine gute Näherung.
 
+### Kanji
+
+Auf der Rückseite der Lernkarte, beim Nachschlagen eines Worts im Satz und in der Seitenleiste jeder Wortliste stehen die Kanji des Worts als Knöpfe. Ein Klick öffnet das Kanji über der Seite, die Lernkarte bleibt offen. Das gibt es nur beim Japanischlernen.
+
+- Zu sehen sind Bedeutungen, On- und Kun-Lesungen, Strichzahl, Schulstufe und die Strichfolge: einmal geschrieben und darunter Strich für Strich.
+- Darunter stehen alle eigenen Wörter mit diesem Kanji, aus den sichtbaren Medien, den eigenen Listen und dem Trainer, schon gelernte zuerst. Von dort geht es zu den übrigen Kanji eines Worts weiter.
+- Bedeutungen und Lesungen kommen aus [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) (EDRDG, CC BY-SA 4.0). Es hat keine deutschen Bedeutungen, sie erscheinen deshalb auf Englisch. „As a word“ zeigt, was das Kanji allein als Wort heißt, laut JMdict und wenn möglich auf Deutsch.
+- KANJIDIC2 lädt der Server zusammen mit JMdict, auch beim Aktualisieren unter „Server settings“ → „Dictionary“. Ist das Wörterbuch schon da, holt er es beim nächsten Start nach. Ohne Internet: `kanjidic2-all-*.json` nach `data/jmdict/` legen.
+- Die Strichfolge stammt von [KanjiVG](https://kanjivg.tagaini.net) (Ulrich Apel, CC BY-SA 3.0) und liegt der App bei (`backend/resources/README.md`).
+
 ### Eigene Vokabellisten
 
 Unter „Lists“ legt jeder Nutzer eigene Listen an, zum Beispiel für einen Anime. Wörter kommen hinein, indem man sie eintippt oder in einer Folge bzw. JLPT-Stufe „+ Add to list“ drückt. „+ Add all to list“ nimmt alle gerade angezeigten Wörter auf. Getippte Formen werden zur Grundform (食べました → 食べる), Ausdrücke aus mehreren Wörtern bleiben ganz (影分身の術). Zu solchen Ausdrücken findet die App keine Beispielsätze, denn Untertitel sind in einzelne Wörter zerlegt.
@@ -189,7 +200,7 @@ npm run db:migrate -w backend
 
 ### Wörterbücher (JMdict und WikDict)
 
-Bedeutungen und Lesungen kommen aus JMdict und JMnedict (Namen), aufbereitet von [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). Der Server lädt sie von selbst (rund 40 MB von GitHub), sobald jemand Japanisch als Lernsprache wählt. Klappt das nicht, etwa ohne Internet, holt ein Admin es unter „Server settings“ → „Dictionary“ nach. Danach bekommen auch schon importierte Wörter ihre Bedeutung.
+Bedeutungen und Lesungen kommen aus JMdict, JMnedict (Namen) und KANJIDIC2 (Kanji), aufbereitet von [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). Der Server lädt sie von selbst (rund 40 MB von GitHub), sobald jemand Japanisch als Lernsprache wählt. Klappt das nicht, etwa ohne Internet, holt ein Admin es unter „Server settings“ → „Dictionary“ nach. Danach bekommen auch schon importierte Wörter ihre Bedeutung.
 
 Für Englisch kommen die deutschen Bedeutungen aus [WikDict](https://www.wikdict.com/) (aus Wiktionary, CC BY-SA 4.0). Die Datei (rund 23 MB von `download.wikdict.com`) lädt der Server, sobald jemand Englisch wählt. Von Hand gehört sie als `en-de.sqlite3` nach `data/wikdict/`.
 
@@ -490,6 +501,7 @@ rest:
 | `GET` | `/api/stats?timeZone=` | Serie an Lerntagen, Wiederholungen pro Tag und Vorschau, `timeZone` z. B. `Europe/Berlin` |
 | `GET` | `/api/jlpt` | JLPT-Übersicht pro Stufe (Liste, in Medien, gelernt, abgefragt, ausgewählt) |
 | `GET` | `/api/jlpt/:level/vocabulary` | Wörter einer Stufe (`1` bis `5`), die in den Medien vorkommen |
+| `GET` | `/api/kanji/:character` | Ein Kanji mit Bedeutungen, Lesungen, Strichen (SVG-Pfade) und den eigenen Wörtern damit |
 | `GET` | `/api/words/:id/places` | Sätze mit einem Wort (Grundform) aus allen Medien, höchstens 50 |
 | `GET` | `/api/words/:id/scene?previous=` | Zufällige Videostelle mit dem Wort, möglichst nicht wieder `previous` |
 | `GET` | `/api/features` | Welche Dienste eingerichtet sind (`tmdb`, `jellyfin`) |

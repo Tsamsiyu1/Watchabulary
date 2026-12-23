@@ -532,6 +532,226 @@ button.link {
   color: var(--muted);
 }
 
+/* Kanji-Ansicht */
+.kanji-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.kanji-links button {
+  min-width: 2.2rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 1.15rem;
+  line-height: 1.4;
+}
+
+.flash-back > .kanji-links,
+.panel > .kanji-links {
+  display: flex;
+  margin: 0.75rem 0;
+}
+
+.kanji-head {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.kanji-facts {
+  flex: 1;
+  min-width: 0;
+}
+
+.kanji-facts p {
+  margin: 0 0 0.75rem;
+}
+
+.kanji-facts .kanji-meanings {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.kanji-facts dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.75rem;
+  margin: 0 0 0.75rem;
+}
+
+.kanji-facts dt {
+  color: var(--muted);
+}
+
+.kanji-facts dd {
+  margin: 0;
+}
+
+.kanji-large {
+  margin: 0;
+  font-size: 8rem;
+  line-height: 1.1;
+}
+
+.stroke-order {
+  flex: none;
+  width: 220px;
+}
+
+.stroke-main {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+}
+
+.stroke-order svg {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.stroke-order path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stroke-order .stroke-guide {
+  stroke: var(--line);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 3;
+}
+
+.stroke-order .stroke-ghost {
+  stroke: var(--line);
+}
+
+/* Die Lücke ist länger als der Strich, sonst bliebe an seinem Anfang ein Punkt stehen */
+.stroke-order .stroke-drawn {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.2;
+  animation: write-stroke 0.5s ease-in-out forwards;
+}
+
+@keyframes write-stroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stroke-order .stroke-drawn {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+}
+
+.stroke-steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stroke-steps svg {
+  border-radius: 4px;
+}
+
+.stroke-steps path {
+  stroke: var(--muted);
+  stroke-width: 6;
+}
+
+.stroke-steps path.current {
+  stroke: var(--accent-text);
+}
+
+.stroke-steps circle {
+  fill: var(--accent-text);
+}
+
+.kanji-words {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.kanji-words li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, auto) 1fr auto auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.kanji-words .word {
+  font-size: 1.25rem;
+}
+
+.kanji-words .kanji-word-meaning {
+  overflow-wrap: anywhere;
+}
+
+/* Ohne weitere Kanji bleibt die dritte Spalte leer */
+.kanji-words .badge {
+  grid-column: 4;
+}
+
+.kanji-sources {
+  margin-bottom: 0;
+}
+
+.kanji-sources a {
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  /* Bedeutung und Lesungen zuerst, die Schritte brauchen viel Platz */
+  .kanji-head {
+    flex-direction: column-reverse;
+    gap: 1rem;
+  }
+
+  .stroke-order {
+    width: 100%;
+  }
+
+  .stroke-main svg {
+    width: 200px;
+  }
+
+  .stroke-steps {
+    grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+  }
+
+  .kanji-words li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .kanji-words .kanji-word-meaning {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .kanji-words .kanji-links {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .kanji-words .badge {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
 /* Vorbereitung auf eine Folge */
 .preparation {
   display: grid;
