@@ -62,6 +62,11 @@ Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und bis zu zwei weitere Beispielsätze mit Fundstelle.
 - Nach dem Aufdecken lässt sich jedes Wort im Satz anklicken, auch in den weiteren Beispielsätzen. Darunter erscheinen Grundform, Lesung, Grammatik und Bedeutungen in der eigenen Sprache (fehlen sie dort im Wörterbuch, die englischen). Mit DeepL steht auch da, was das Wort in diesem Satz heißt und welche Bedeutung aus dem Wörterbuch dazu passt. Eigennamen, die das Wörterbuch nicht kennt, und vom Admin entfernte Wörter bleiben außen vor.
+- „Fill the gap“ über der Karte macht daraus einen Lückentext: Man hört die Szene, das Wort fehlt im Satz und wird getippt (`backend/src/review/typed-answer.ts`).
+  - Japanisch geht in Kanji, Kana oder Romaji, in allen üblichen Umschriften (shi/si, tsu/tu, ō/ou/oo). Lange Vokale und doppelte Konsonanten müssen stimmen, „tokyo“ reicht für とうきょう also nicht. Andere Schreibungen desselben Worts zählen (分かる für わかる), gleich klingende Wörter in falschen Kanji nicht.
+  - Bei Sätzen ohne Ton, etwa aus Büchern, steht die Bedeutung als Hinweis dabei. Mit Ton zeigt sie „Show meaning“. Enter im leeren Feld spielt die Szene noch einmal.
+  - Danach deckt sich die Karte auf und sagt, ob es stimmt oder nur die Form eine andere war. Bewertet wird weiterhin selbst, die passende Bewertung ist umrandet und liegt auf Leertaste und Enter.
+  - Der Schalter gilt pro Gerät. Zusammen mit „Listening“ bleibt bis zur Antwort das Bild weg, der Satz mit Lücke steht trotzdem da.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
 - Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Steht sonst nichts an, warten Karten in den Lernschritten, bis sie wieder fällig sind, und erscheinen dann von selbst. Mit „Repeat … now“ lassen sich die der nächsten 20 Minuten vorziehen, jede einmal.
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest } from "../api/client";
+import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest, type TypedResult } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
@@ -11,6 +11,7 @@ import MeaningList from "../components/MeaningList.vue";
 import SentenceLookup from "../components/SentenceLookup.vue";
 import SentenceMeanings from "../components/SentenceMeanings.vue";
 import SentenceText from "../components/SentenceText.vue";
+import TypedAnswer from "../components/TypedAnswer.vue";
 import TranslatedSentence from "../components/TranslatedSentence.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
@@ -44,6 +45,11 @@ const revealed = ref(false);
 const sceneFailed = ref(false);
 /** Hörmodus: Satz mit Lücke als Hilfe eingeblendet */
 const gapShown = ref(false);
+/** Lückentext: Ergebnis und was getippt wurde */
+const typed = ref<(TypedResult & { text: string }) | null>(null);
+const typedAnswer = ref<InstanceType<typeof TypedAnswer> | null>(null);
+/** Lückentext: aufgedeckt, ohne etwas zu tippen */
+const gaveUp = ref(false);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -85,6 +91,8 @@ async function loadNext() {
     if (isPhone.value) window.scrollTo(0, 0);
     sceneFailed.value = false;
     gapShown.value = false;
+    typed.value = null;
+    gaveUp.value = false;
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
     if (!next.card) await refreshDueCounts();
   } catch (e) {
@@ -181,12 +189,22 @@ watch([card, canTranslate], loadTranslation);
 
 function play(example: ReviewExample) {
   const scene = sceneOf(example);
-  if (scene) playScene(scene);
+  // Im Lückentext stünde das Wort sonst unter dem Video
+  if (scene) playScene(typing.value ? { ...scene, text: undefined } : scene);
 }
 
 /** Szene läuft in der Karte. Sind Video und Ton aus, bleibt der Knopf für den großen Player. */
 const inline = computed(() => canPlay.value && (playback.value.video || playback.value.audioOnly || playback.value.listening));
 const cardScene = computed(() => sceneOf(card.value?.examples[0]));
+/** Lückentext vor der Antwort: Statt des Worts steht eine Lücke da */
+const typing = computed(() => playback.value.typing && !revealed.value);
+/** Die Szene ist auf der Karte zu hören */
+const audible = computed(() => inline.value && cardScene.value !== null && !sceneFailed.value);
+/** Bewertung, die Leertaste und Enter geben. Mit der falschen Form weiß man beim Lernen nach Grundformen das Wort trotzdem. */
+const suggested = computed<Rating>(() => {
+  if (gaveUp.value || typed.value?.result === "wrong") return "again";
+  return typed.value?.result === "form" && card.value?.kind === "form" ? "again" : "good";
+});
 /** Hörmodus vor der Antwort: nur der Ton, kein Text. Karten ohne Szene bleiben normale Karten. */
 const concealed = computed(
   () => canPlay.value && playback.value.listening && cardScene.value !== null && !sceneFailed.value && !revealed.value,
@@ -236,9 +254,20 @@ async function otherScene() {
 // Auf dem Handy passt die Karte nicht immer ganz ins Bild: zur Bedeutung scrollen, bei der nächsten Karte wieder nach oben
 function reveal() {
   const heard = concealed.value;
+  gaveUp.value = typing.value && !typed.value;
   revealed.value = true;
   if (heard && playback.value.autoplay && playback.value.video) clip.value?.playRevealed();
   if (isPhone.value) nextTick(() => document.querySelector(".flash-meanings")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+}
+
+function onTyped(result: TypedResult, text: string) {
+  typed.value = { ...result, text };
+  reveal();
+}
+
+function replay() {
+  if (audible.value) clip.value?.play();
+  else if (canPlay.value && card.value?.examples[0]) play(card.value.examples[0]);
 }
 
 function onKey(event: KeyboardEvent) {
@@ -247,6 +276,11 @@ function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "switch" && [" ", "Enter"].includes(event.key)) return;
   // Solange ein Fenster offen ist, gelten die Tasten nicht der Karte
   if (!card.value || currentScene.value || document.querySelector("dialog[open]")) return;
+  // Lückentext: Wer lostippt, tippt in die Lücke, auch nach einem Klick auf „Replay“. Kürzel gelten erst nach der Antwort.
+  if (typing.value) {
+    if (event.key.length === 1 && !(event.key === " " && event.target instanceof HTMLButtonElement)) typedAnswer.value?.focus();
+    return;
+  }
   // S: Szene zum ersten Beispiel abspielen
   if ((event.key === "s" || event.key === "S") && canPlay.value && card.value.examples[0]?.jellyfinItemId) {
     if (inline.value) clip.value?.play();
@@ -263,6 +297,11 @@ function onKey(event: KeyboardEvent) {
     reveal();
     return;
   }
+  // Enter noch vom Tippen gedrückt: nicht gleich bewerten
+  if (event.repeat && (event.key === " " || event.key === "Enter")) {
+    event.preventDefault();
+    return;
+  }
   // H: im Hörmodus den Satz mit Lücke zeigen
   if (concealed.value && (event.key === "h" || event.key === "H")) {
     gapShown.value = true;
@@ -271,7 +310,7 @@ function onKey(event: KeyboardEvent) {
   if (revealed.value) {
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      answer("good");
+      answer(suggested.value);
       return;
     }
     const button = buttons.find((b) => b.key === event.key);
@@ -378,28 +417,42 @@ watch(
       </template>
     </div>
 
-    <article v-else class="card flashcard" :class="`state-${card.state}`">
+    <article v-else class="card flashcard" :class="[`state-${card.state}`, { typing }]">
       <span class="state-badges">
         <JlptBadge :level="card.jlpt" />
         <span class="badge state-badge">{{ stateLabels[card.state] }}</span>
       </span>
 
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
 
       <figure v-if="passage" class="book-passage">
         <blockquote>
           <SentenceLookup v-if="revealed" :example="passage" :can-translate="canTranslate" />
-          <SentenceText v-else :example="passage" />
+          <SentenceText v-else :example="passage" :gap="typing" />
         </blockquote>
         <figcaption v-if="revealed && translation" class="flash-translation"><TranslatedSentence :translation="translation" /></figcaption>
       </figure>
 
-      <div v-if="concealed" class="flash-front">
+      <div v-if="typing" class="flash-front">
+        <p v-if="card.examples[0] && !passage" class="flash-sentence typed-sentence"><SentenceText :example="card.examples[0]" gap /></p>
+        <TypedAnswer ref="typedAnswer" :key="card.progressId" :card="card" :audible="audible" @checked="onTyped" @replay="replay" />
+        <button v-if="canPlay && !inline && cardScene" type="button" class="play scene-button" @click="play(card.examples[0])">▶ Watch scene</button>
+        <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">⇄ Other scene</button>
+      </div>
+      <div v-else-if="concealed" class="flash-front">
         <p class="flash-listen">Which word do you hear?</p>
         <p v-if="gapShown && card.examples[0]" class="flash-sentence"><SentenceText :example="card.examples[0]" gap /></p>
         <button v-else type="button" class="play" @click="gapShown = true">Show sentence with a gap <kbd>H</kbd></button>
       </div>
       <div v-else class="flash-front">
+        <p v-if="typed" :class="['typed-result', `typed-${typed.result}`]" role="status">
+          <template v-if="typed.result === 'correct'">✓ Correct: <strong :lang="learningLanguage">{{ typed.text }}</strong></template>
+          <template v-else>
+            {{ typed.result === "form" ? "Right word, but a different form." : "✗ Not quite." }}
+            You typed <strong :lang="learningLanguage">{{ typed.text }}</strong>, the sentence has
+            <strong><FuriganaText :text="typed.answer" :reading="typed.reading" /></strong>
+          </template>
+        </p>
         <!-- Eine Form liest sich wie im Satz, die Grundform hat ihre eigene Lesung -->
         <SentenceText v-if="showFurigana && card.kind === 'form' && card.examples[0]" class="flash-word" :example="card.examples[0]" word-only />
         <FuriganaText
@@ -466,15 +519,15 @@ watch(
       </div>
 
       <div class="flash-actions">
-        <button v-if="!revealed" type="button" class="primary show-answer" @click="reveal">
-          Show answer <kbd>Space</kbd>
+        <button v-if="!revealed" type="button" :class="['show-answer', { primary: !typing }]" @click="reveal">
+          {{ typing ? "I don't know" : "Show answer" }} <kbd>Space</kbd>
         </button>
         <template v-else>
           <button
             v-for="button in buttons"
             :key="button.rating"
             type="button"
-            :class="['rate', `rate-${button.rating}`]"
+            :class="['rate', `rate-${button.rating}`, { suggested: playback.typing && button.rating === suggested }]"
             :disabled="busy"
             @click="answer(button.rating)"
           >
