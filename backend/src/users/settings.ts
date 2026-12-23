@@ -51,6 +51,14 @@ export async function setExamTasks(db: Db, userId: number, value: readonly ExamT
 export const isExamTasks = (value: unknown): value is ExamTaskType[] =>
   Array.isArray(value) && value.length > 0 && value.every((type) => examTaskTypes.includes(type));
 
+export async function getNewWordRounds(db: Db, userId: number): Promise<boolean> {
+  return (await db.select({ value: users.newWordRounds }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+}
+
+export async function setNewWordRounds(db: Db, userId: number, value: boolean) {
+  await db.update(users).set({ newWordRounds: value }).where(eq(users.id, userId)).run();
+}
+
 export async function getTheme(db: Db, userId: number): Promise<{ theme: Theme; themeColors: ThemeColors | null }> {
   const row = await db.select({ theme: users.theme, themeColors: users.themeColors }).from(users).where(eq(users.id, userId)).get();
   return row ?? { theme: "system", themeColors: null };

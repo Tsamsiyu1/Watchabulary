@@ -31,6 +31,8 @@ export const largePlayer = ref(false);
 export const progressPositions = ref(true);
 /** Aufgabenarten in der Prüfung */
 export const examTasks = ref<ExamTaskType[]>(["gap", "choice"]);
+/** Neue Wörter in Runden mit wechselnden Aufgaben lernen */
+export const newWordRounds = ref(false);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 
@@ -80,6 +82,7 @@ export async function loadSettings() {
   largePlayer.value = settings.largePlayer;
   progressPositions.value = settings.progressPositions;
   examTasks.value = settings.examTasks;
+  newWordRounds.value = settings.newWordRounds;
   useTheme(settings.theme, settings.themeColors);
   await refreshDueCounts();
 }
@@ -115,10 +118,11 @@ export async function saveExamTasks(value: ExamTaskType[]) {
   examTasks.value = (await api.saveSettings({ examTasks: value })).examTasks;
 }
 
-export async function saveTrainerSettings(values: { newCardsPerDay: number; newCardOrder: NewCardOrder; largePlayer: boolean }) {
+export async function saveTrainerSettings(values: { newCardsPerDay: number; newCardOrder: NewCardOrder; newWordRounds: boolean; largePlayer: boolean }) {
   const settings = await api.saveSettings(values);
   newCardsPerDay.value = settings.newCardsPerDay;
   newCardOrder.value = settings.newCardOrder;
+  newWordRounds.value = settings.newWordRounds;
   largePlayer.value = settings.largePlayer;
   await refreshDueCounts();
 }

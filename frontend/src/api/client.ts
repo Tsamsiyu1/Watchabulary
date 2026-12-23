@@ -379,6 +379,9 @@ export interface ThemeColors {
   accent: string;
 }
 
+/** Neues Wort mit Bedeutungen zur Auswahl, leer, wenn es keine falschen gibt */
+export type NewWord = Pick<ExamTask, "card" | "options" | "answer">;
+
 export interface Settings {
   /** null, solange noch nichts gewählt ist */
   nativeLanguage: NativeLanguage | null;
@@ -400,6 +403,8 @@ export interface Settings {
   progressPositions: boolean;
   /** Aufgabenarten in der Prüfung, mindestens eine */
   examTasks: ExamTaskType[];
+  /** Neue Wörter in Runden mit wechselnden Aufgaben statt als einzelne Karten */
+  newWordRounds: boolean;
 }
 
 /** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */
@@ -998,6 +1003,8 @@ export const api = {
     request<void>(`/api/review/${progressId}/report`, json("POST", { reason, note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   checkTyped: (progressId: number, text: string, example?: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
     request<TypedResult>(`/api/review/${progressId}/typed`, json("POST", { text, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
+  /** Die nächsten neuen Wörter für eine Runde (round.ts) */
+  newWords: (scope?: StudyScope) => request<NewWord[]>(`/api/review/new-words?${reviewQuery(scope)}`),
   exam: (scope?: StudyScope) => request<ExamTask[]>(`/api/exam?${reviewQuery(scope)}`),
   finishExamWord: (progressId: number, passed: boolean) => request<void>(`/api/exam/${progressId}`, json("POST", { passed })),
   answerReview: (progressId: number, rating: Rating) =>

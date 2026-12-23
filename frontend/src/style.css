@@ -2109,11 +2109,25 @@ a.button.disabled {
   accent-color: var(--accent);
 }
 
+/* Runde mit neuen Wörtern */
+.round-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.round-known,
+.round-next {
+  grid-column: span 2;
+  padding: 0.65rem;
+}
+
 .exam-question {
   margin: 0 0 1rem;
 }
 
-.exam .flash-base {
+.task-card .flash-base {
   justify-content: center;
 }
 
@@ -4630,6 +4644,11 @@ label.button:focus-within {
 
   .review > * {
     margin-inline: 1rem;
+  }
+
+  /* Ragte sonst um den Rand hinaus, dann ließe sich die Seite zur Seite schieben */
+  .review > .exam-progress {
+    width: calc(100% - 2rem);
   }
 
   .review-head {

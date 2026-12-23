@@ -761,6 +761,15 @@ const texts = {
   OpenSubtitles: "OpenSubtitles",
   Jimaku: "Jimaku",
 
+  // components/TaskCard.vue
+  "What does this word mean?": "Was bedeutet dieses Wort?",
+  "Which word is missing?": "Welches Wort fehlt?",
+  "Which word is it?": "Welches Wort ist es?",
+  "✓ Correct": "✓ Richtig",
+  "Your answer: {given}": "Deine Antwort: {given}",
+  "Count as correct": "Als richtig zählen",
+  Next: "Weiter",
+
   // components/TypedAnswer.vue
   "Kanji, kana or romaji": "Kanji, Kana oder Romaji",
   "Type the missing word": "Tipp das fehlende Wort ein",
@@ -919,6 +928,10 @@ const texts = {
   "First appearance, as in the series or book": "Wie sie in der Serie oder im Buch vorkommen",
   "Easy words first, by {levelTest} level": "Leichte Wörter zuerst, nach {levelTest}-Stufe",
   "Most common words first": "Häufigste Wörter zuerst",
+  "How you learn new words": "Neue Wörter lernen",
+  "One card at a time, as in Anki": "Einzelne Karten wie in Anki",
+  "In rounds of 5 words": "In Runden zu 5 Wörtern",
+  "You see each new word, then pick its meaning and finally type it, mixed with the others. After that it is reviewed as usual.": "Du siehst jedes neue Wort, wählst dann seine Bedeutung und tippst es zuletzt, gemischt mit den anderen. Danach kommt es wie gewohnt beim Wiederholen.",
   "Video on the card": "Video auf der Karte",
   Small: "Klein",
   "Large, across the whole card": "Groß, über die ganze Karte",
@@ -938,13 +951,6 @@ const texts = {
 
   // views/ExamView.vue
   "{position} of {total}": "{position} von {total}",
-  "What does this word mean?": "Was bedeutet dieses Wort?",
-  "Which word is missing?": "Welches Wort fehlt?",
-  "Which word is it?": "Welches Wort ist es?",
-  "✓ Correct": "✓ Richtig",
-  "Your answer: {given}": "Deine Antwort: {given}",
-  "Count as correct": "Als richtig zählen",
-  Next: "Weiter",
   "Show result": "Ergebnis zeigen",
   "Exam finished": "Prüfung beendet",
   "Everything correct!": "Alles richtig!",
@@ -1032,6 +1038,8 @@ const texts = {
   "Sign in with your account from {bold}. A Watchabulary account is created automatically the first time.": "Melde dich mit deinem Konto von {bold} an. Beim ersten Mal wird automatisch ein Watchabulary-Konto angelegt.",
 
   // views/ReviewView.vue
+  "{done} of {total} words done": "{done} von {total} Wörtern geschafft",
+  "I know this word": "Kenne ich schon",
   "{n} min": "{n} Min.",
   "{n} h": "{n} Std.",
   "{n} d": "{n} T.",

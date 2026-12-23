@@ -42,14 +42,14 @@ import { createPushSender, type PushSender } from "../reminders/push.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
   getAvailableLanguages, getChosenLanguages, getExamTasks, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
-  getNewCardsPerDay,
+  getNewCardsPerDay, getNewWordRounds,
   getProgressPositions,
   getTheme,
   isExamTasks,
   isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
   setExamTasks, setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
-  setNewCardsPerDay,
+  setNewCardsPerDay, setNewWordRounds,
   setProgressPositions,
   setTheme,
 } from "../users/settings.js";
@@ -58,6 +58,7 @@ import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
 import { finishExamWord, getExam } from "../review/exam.js";
+import { getNewWordRound } from "../review/new-word-round.js";
 import { checkTypedAnswer } from "../review/typed-answer.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
 import { getLearningStats, timeZoneFrom } from "../stats/stats.js";
@@ -277,13 +278,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       ...(await getTheme(db, userId)),
       progressPositions: await getProgressPositions(db, userId),
       examTasks: await getExamTasks(db, userId),
+      newWordRounds: await getNewWordRounds(db, userId),
     };
   };
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean; examTasks?: ExamTaskType[] } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions, examTasks } = request.body ?? {};
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean; examTasks?: ExamTaskType[]; newWordRounds?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions, examTasks, newWordRounds } = request.body ?? {};
     const current = await getChosenLanguages(db, request.userId);
     const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native ?? DEFAULT_NATIVE_LANGUAGE));
     // null: Es gibt noch nichts zu lernen, die Sprache wird später gewählt
@@ -315,6 +317,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (examTasks !== undefined && !isExamTasks(examTasks)) {
       return reply.code(400).send({ error: `examTasks needs at least one of ${examTaskTypes.join(", ")}` });
     }
+    if (newWordRounds !== undefined && typeof newWordRounds !== "boolean") {
+      return reply.code(400).send({ error: "newWordRounds must be true or false" });
+    }
     if (theme !== undefined && !themes.includes(theme)) {
       return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
     }
@@ -337,6 +342,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
     if (progressPositions !== undefined) await setProgressPositions(db, request.userId, progressPositions);
     if (examTasks !== undefined) await setExamTasks(db, request.userId, examTasks);
+    if (newWordRounds !== undefined) await setNewWordRounds(db, request.userId, newWordRounds);
     if (theme !== undefined || themeColors !== undefined) {
       await setTheme(db, request.userId, {
         theme,
@@ -390,6 +396,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       card: card && { ...card, examples: await withFurigana(request.userId, card.examples) },
       counts: await getReviewCounts(db, request.userId, scope),
     };
+  });
+
+  /** Neue Wörter für eine Runde mit wechselnden Aufgaben, leer, wenn heute keine mehr drankommen */
+  app.get<ReviewQuery>("/api/review/new-words", async (request) => {
+    const words = await getNewWordRound(db, request.userId, await reviewScope(request));
+    return await Promise.all(words.map(async (word) => ({ ...word, card: { ...word.card, examples: await withFurigana(request.userId, word.card.examples) } })));
   });
 
   /** Vorlernen: heute noch ein paar neue Karten über das Tageslimit hinaus */

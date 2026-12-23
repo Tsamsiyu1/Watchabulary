@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `new_word_rounds` integer DEFAULT false NOT NULL;

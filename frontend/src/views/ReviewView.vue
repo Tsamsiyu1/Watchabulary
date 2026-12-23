@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 
 import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest, type TypedResult } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
@@ -14,6 +14,7 @@ import SentenceGrammar from "../components/SentenceGrammar.vue";
 import SentenceLookup from "../components/SentenceLookup.vue";
 import SentenceMeanings from "../components/SentenceMeanings.vue";
 import SentenceText from "../components/SentenceText.vue";
+import TaskCard from "../components/TaskCard.vue";
 import TypedAnswer from "../components/TypedAnswer.vue";
 import TranslatedSentence from "../components/TranslatedSentence.vue";
 import { authConfig } from "../auth";
@@ -21,8 +22,9 @@ import { showFurigana } from "../furigana";
 import { levelName, levelTest } from "../languages";
 import { isPhone } from "../layout";
 import { playback } from "../playback";
+import { planRound, repeatStep, roundRating, taskOf, type RoundStep } from "../round";
 import { currentScene, playScene, sceneOf } from "../scene";
-import { largePlayer, learningLanguage, learningMode, nativeLanguage, refreshDueCounts } from "../settings";
+import { largePlayer, learningLanguage, learningMode, nativeLanguage, newWordRounds, refreshDueCounts } from "../settings";
 import { canPlay, videoMode, videosAllowed } from "../videos";
 import TextWith from "../components/TextWith.vue";
 import { formatDate, formatNumber, grammarText, sourceText, t, type MessageKey } from "../i18n";
@@ -78,6 +80,19 @@ const stateLabels: Record<ReviewCard["state"], MessageKey> = {
   relearning: "Relearning",
 };
 
+/** Runde mit neuen Wörtern: die übrigen Schritte, der erste ist gerade dran. Leer außerhalb einer Runde. */
+const steps = shallowRef<RoundStep[]>([]);
+/** Zählt jeden gezeigten Schritt, damit auch dieselbe Aufgabe beim zweiten Versuch leer ist */
+const shown = ref(0);
+/** Wie viele Wörter und Schritte die Runde hat */
+const roundSize = ref({ words: 0, steps: 0 });
+/** Wörter der Runde, bei denen etwas falsch war */
+const roundMistakes = new Set<number>();
+/** Aufgabe der Runde, null beim Kennenlernen und außerhalb */
+const task = computed(() => (steps.value.length ? taskOf(steps.value[0]) : null));
+const introducing = computed(() => steps.value.length > 0 && !task.value);
+const wordsDone = computed(() => roundSize.value.words - new Set(steps.value.map(({ word }) => word)).size);
+
 /** Gesetzt, wenn gleich wiederkommende Lernkarten vorgezogen werden: jede, die bis dahin dran war, einmal */
 const ahead = ref<string | null>(null);
 
@@ -86,18 +101,57 @@ function reviewSoon() {
   loadNext();
 }
 
+/** In einer Runde ist die Karte gleich aufgedeckt */
+function showCard(value: ReviewCard | null) {
+  card.value = value;
+  shown.value++;
+  revealed.value = steps.value.length > 0;
+  if (isPhone.value) window.scrollTo(0, 0);
+  sceneFailed.value = false;
+  gapShown.value = false;
+  typed.value = null;
+  gaveUp.value = false;
+}
+
+/** Nächster Schritt der Runde. Ist es der letzte zu einem Wort, wird es bewertet und gehört dann zum Lernplan. */
+async function nextStep(passed: boolean, known = false) {
+  const [step, ...following] = steps.value;
+  if (!step || busy.value) return;
+  const { word } = step;
+  const { progressId } = word.card;
+  if (!passed) roundMistakes.add(progressId);
+  const rest = known ? following.filter((other) => other.word !== word) : passed ? following : repeatStep(step, following);
+  busy.value = true;
+  error.value = null;
+  try {
+    if (!rest.some((other) => other.word === word)) {
+      await api.answerReview(progressId, known ? "easy" : roundRating(roundMistakes.has(progressId)));
+      reviewedThisSession.value++;
+      // Inzwischen eine andere Auswahl geöffnet
+      if (steps.value[0] !== step) return;
+      if (!rest.length) return await loadNext();
+      counts.value = await api.reviewCounts(scope.value).catch(() => counts.value);
+      if (steps.value[0] !== step) return;
+    }
+    steps.value = rest;
+    showCard(rest[0].word.card);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function loadNext() {
   error.value = null;
   try {
     const next = await api.nextReview(scope.value, ahead.value);
-    card.value = next.card;
+    const words = newWordRounds.value && next.card?.state === "new" ? await api.newWords(scope.value) : [];
     counts.value = next.counts;
-    revealed.value = false;
-    if (isPhone.value) window.scrollTo(0, 0);
-    sceneFailed.value = false;
-    gapShown.value = false;
-    typed.value = null;
-    gaveUp.value = false;
+    roundMistakes.clear();
+    steps.value = planRound(words);
+    roundSize.value = { words: words.length, steps: steps.value.length };
+    showCard(steps.value[0]?.word.card ?? next.card);
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
     if (!next.card) await refreshDueCounts();
   } catch (e) {
@@ -182,7 +236,7 @@ async function loadTranslation() {
   translationError.value = null;
   const current = card.value;
   const example = current?.examples[0];
-  if (!example || !canTranslate.value) return;
+  if (!example || !canTranslate.value || task.value) return;
   try {
     const result = await api.translateLine(example);
     if (card.value === current) translation.value = result;
@@ -220,6 +274,10 @@ watch([card, inline], async () => {
   nextScene.value = null;
   const current = card.value;
   if (!current || !inline.value) return;
+  if (steps.value.length) {
+    nextScene.value = sceneOf(steps.value.slice(1).find(({ kind }) => kind === "intro")?.word.card.examples[0]);
+    return;
+  }
   const upcoming = await api.upcomingReview(current.progressId, scope.value, ahead.value).catch(() => null);
   if (card.value === current) nextScene.value = sceneOf(upcoming?.example ?? undefined);
 });
@@ -281,6 +339,8 @@ function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "switch" && [" ", "Enter"].includes(event.key)) return;
   // Solange ein Fenster offen ist, gelten die Tasten nicht der Karte
   if (!card.value || currentScene.value || document.querySelector("dialog[open]")) return;
+  // Die Aufgaben einer Runde haben eigene Tasten
+  if (task.value) return;
   // Lückentext: Wer lostippt, tippt in die Lücke, auch nach einem Klick auf „Replay“. Kürzel gelten erst nach der Antwort.
   if (typing.value) {
     if (event.key.length === 1 && !(event.key === " " && event.target instanceof HTMLButtonElement)) typedAnswer.value?.focus();
@@ -310,6 +370,13 @@ function onKey(event: KeyboardEvent) {
   // H: im Hörmodus den Satz mit Lücke zeigen
   if (concealed.value && (event.key === "h" || event.key === "H")) {
     gapShown.value = true;
+    return;
+  }
+  if (introducing.value) {
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      void nextStep(true);
+    }
     return;
   }
   if (revealed.value) {
@@ -388,6 +455,14 @@ watch(
       </div>
     </div>
 
+    <template v-if="steps.length && !loading">
+      <div class="round-head">
+        <strong>{{ t("New words") }}</strong>
+        <span class="muted">{{ t("{done} of {total} words done", { done: wordsDone, total: roundSize.words }) }}</span>
+      </div>
+      <progress class="exam-progress" :value="roundSize.steps - steps.length" :max="roundSize.steps" :aria-label="t('New words')" />
+    </template>
+
     <PlaybackSwitches :scenes="canPlay" />
     <p v-if="authConfig.jellyfin?.connected && !videosAllowed" class="muted videos-off">
       {{ videoMode === "never" ? t("Videos are off on this device.") : t("Videos are off on mobile data.") }}
@@ -424,6 +499,8 @@ watch(
         </div>
       </template>
     </div>
+
+    <TaskCard v-else-if="task" :key="shown" :task="task" :busy="busy" @done="(passed) => nextStep(passed)" />
 
     <article v-else class="card flashcard" :class="[`state-${card.state}`, { typing }]">
       <span class="state-badges">
@@ -532,7 +609,11 @@ watch(
       </div>
 
       <div class="flash-actions">
-        <button v-if="!revealed" type="button" :class="['show-answer', { primary: !typing }]" @click="reveal">
+        <template v-if="introducing">
+          <button type="button" class="round-known" :disabled="busy" @click="nextStep(true, true)">{{ t("I know this word") }}</button>
+          <button type="button" class="round-next primary" :disabled="busy" @click="nextStep(true)">{{ t("Next") }} <kbd>{{ t("Space") }}</kbd></button>
+        </template>
+        <button v-else-if="!revealed" type="button" :class="['show-answer', { primary: !typing }]" @click="reveal">
           {{ typing ? t("I don't know") : t("Show answer") }} <kbd>{{ t("Space") }}</kbd>
         </button>
         <template v-else>

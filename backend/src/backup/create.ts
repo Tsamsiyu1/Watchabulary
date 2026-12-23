@@ -88,6 +88,7 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
         themeColors: user.themeColors ?? undefined,
         progressPositions: user.progressPositions,
         examTasks: user.examTasks ?? undefined,
+        newWordRounds: user.newWordRounds,
       },
       studies: studied.map(({ unitSeason, ...study }) => ({ ...study, season: study.kind === "episode" ? unitSeason : study.season })),
       words: rows

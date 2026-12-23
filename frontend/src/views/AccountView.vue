@@ -10,7 +10,7 @@ import AnkiExport from "../components/AnkiExport.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
 import { languageName, levelTest } from "../languages";
-import { hasLearningLanguage, largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
+import { hasLearningLanguage, largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, newWordRounds, saveLearningMode, saveTrainerSettings } from "../settings";
 import { useSignOut } from "../sign-out";
 
 import {
@@ -61,6 +61,8 @@ const newPerDay = ref(newCardsPerDay.value);
 watch(newCardsPerDay, (value) => (newPerDay.value = value));
 const order = ref(newCardOrder.value);
 watch(newCardOrder, (value) => (order.value = value));
+const rounds = ref(newWordRounds.value);
+watch(newWordRounds, (value) => (rounds.value = value));
 const large = ref(largePlayer.value);
 watch(largePlayer, (value) => (large.value = value));
 
@@ -68,7 +70,7 @@ async function saveTrainer() {
   message.value = null;
   error.value = null;
   try {
-    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), newCardOrder: order.value, largePlayer: large.value });
+    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), newCardOrder: order.value, newWordRounds: rounds.value, largePlayer: large.value });
     message.value = t("Setting saved.");
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -148,6 +150,14 @@ async function linkOidc() {
             <option value="easy">{{ t("Easy words first, by {levelTest} level", { levelTest: levelTest(learningLanguage) }) }}</option>
             <option value="common">{{ t("Most common words first") }}</option>
           </select>
+        </label>
+        <label>
+          {{ t("How you learn new words") }}
+          <select v-model="rounds">
+            <option :value="false">{{ t("One card at a time, as in Anki") }}</option>
+            <option :value="true">{{ t("In rounds of 5 words") }}</option>
+          </select>
+          <small v-if="rounds" class="muted">{{ t("You see each new word, then pick its meaning and finally type it, mixed with the others. After that it is reviewed as usual.") }}</small>
         </label>
         <label>
           {{ t("Video on the card") }}
