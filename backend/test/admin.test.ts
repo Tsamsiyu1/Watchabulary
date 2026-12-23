@@ -122,6 +122,7 @@ describe("Rechte", () => {
     ["POST", "/api/admin/jellyfin/login"],
     ["DELETE", "/api/admin/jellyfin/login"],
     ["GET", "/api/admin/version"],
+    ["GET", "/api/admin/stats"],
     ["GET", "/api/admin/users"],
     ["POST", "/api/admin/users"],
     ["PATCH", "/api/admin/users/1"],

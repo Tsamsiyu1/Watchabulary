@@ -9,14 +9,16 @@ import { connectionTabs, type ConnectionTab } from "../connections";
 import ConnectionSettings from "../components/ConnectionSettings.vue";
 import DictionarySection from "../components/DictionarySection.vue";
 import ImportSection from "../components/ImportSection.vue";
+import ServerStatistics from "../components/ServerStatistics.vue";
 import SubtitleManager from "../components/SubtitleManager.vue";
 import UserManager from "../components/UserManager.vue";
 import WordManager from "../components/WordManager.vue";
 import { userTabs, type UserTab } from "../users";
 
-type Section = "import" | "subtitles" | "words" | "dictionary" | "users" | "ratings" | "connections";
+type Section = "statistics" | "import" | "subtitles" | "words" | "dictionary" | "users" | "ratings" | "connections";
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab; userTab?: UserTab }>(), { tab: "media", userTab: "accounts" });
 const sections: { id: Section; label: string }[] = [
+  { id: "statistics", label: "Statistics" },
   { id: "import", label: "Import" },
   { id: "subtitles", label: "Subtitles & books" },
   { id: "words", label: "Words" },
@@ -156,7 +158,8 @@ onMounted(() =>
       <p v-if="message" class="success" role="status">{{ message }}</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-      <ImportSection v-if="section === 'import'" />
+      <ServerStatistics v-if="section === 'statistics'" />
+      <ImportSection v-else-if="section === 'import'" />
       <SubtitleManager v-else-if="section === 'subtitles'" />
       <WordManager v-else-if="section === 'words'" @open="openWords = $event" />
       <DictionarySection v-else-if="section === 'dictionary'" />

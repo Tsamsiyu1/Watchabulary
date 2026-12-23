@@ -69,6 +69,17 @@ export function learningDayIn(timeZone: string): (at: Date) => string {
   };
 }
 
+/** Zeitzone aus einer Anfrage, ohne Angabe die des Servers. Null bei unbekannter Zeitzone. */
+export function timeZoneFrom(requested: string | undefined): string | null {
+  const timeZone = requested || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    learningDayIn(timeZone);
+    return timeZone;
+  } catch {
+    return null;
+  }
+}
+
 export function addDays(date: string, days: number): string {
   const at = new Date(`${date}T00:00:00Z`);
   at.setUTCDate(at.getUTCDate() + days);
@@ -89,6 +100,50 @@ export function streaks(days: string[], today: string): LearningStats["streak"] 
   return { current: alive ? run : 0, longest, today: previous === today };
 }
 
+const slotStart = (slot: number) => new Date(slot * SLOT_SECONDS * 1000);
+
+/** Wiederholungen je Lerntag und Nutzer, älteste zuerst. Ohne `userId` von allen. Ein Tag kann mehrmals vorkommen. */
+export async function reviewsByDay(db: Db, dayOf: (at: Date) => string, userId?: number): Promise<(ReviewDay & { userId: number })[]> {
+  const slot = sql<number>`${reviewLogs.reviewedAt} / ${sql.raw(String(SLOT_SECONDS))}`;
+  const rows = await db
+    .select({
+      slot,
+      userId: reviewLogs.userId,
+      reviews: sql<number>`count(*)`,
+      newWords: sql<number>`count(*) FILTER (WHERE ${reviewLogs.state} = 0)`,
+      remembered: sql<number>`count(*) FILTER (WHERE ${reviewLogs.rating} > 1)`,
+    })
+    .from(reviewLogs)
+    .where(userId === undefined ? undefined : eq(reviewLogs.userId, userId))
+    .groupBy(slot, reviewLogs.userId)
+    .orderBy(slot)
+    .all();
+  return rows.map(({ slot, ...counts }) => ({ date: dayOf(slotStart(slot)), ...counts }));
+}
+
+const emptyDay = (date: string): ReviewDay => ({ date, reviews: 0, newWords: 0, remembered: 0 });
+
+export function sumByDay(rows: ReviewDay[]): Map<string, ReviewDay> {
+  const byDay = new Map<string, ReviewDay>();
+  for (const row of rows) {
+    const day = byDay.get(row.date) ?? emptyDay(row.date);
+    day.reviews += row.reviews;
+    day.newWords += row.newWords;
+    day.remembered += row.remembered;
+    byDay.set(row.date, day);
+  }
+  return byDay;
+}
+
+export const totalReviews = (byDay: Map<string, ReviewDay>) => [...byDay.values()].reduce((sum, day) => sum + day.reviews, 0);
+
+/** Die letzten HISTORY_DAYS Tage, lückenlos */
+export const historyUntil = (today: string, byDay: Map<string, ReviewDay>): ReviewDay[] =>
+  Array.from({ length: HISTORY_DAYS }, (_, i) => {
+    const date = addDays(today, i - HISTORY_DAYS + 1);
+    return byDay.get(date) ?? emptyDay(date);
+  });
+
 /**
  * Statistik eines Nutzers. Serie und Verlauf zählen alle Wiederholungen, auch die aus dem anderen Lernmodus.
  * Die Vorschau gilt wie der Trainer nur für den eingestellten.
@@ -99,32 +154,8 @@ export async function getLearningStats(
   { mode, timeZone, now = new Date() }: { mode: LearningMode; timeZone: string; now?: Date },
 ): Promise<LearningStats> {
   const dayOf = learningDayIn(timeZone);
-  const slotDay = (slot: number) => dayOf(new Date(slot * SLOT_SECONDS * 1000));
   const today = dayOf(now);
-
-  const reviewSlot = sql<number>`${reviewLogs.reviewedAt} / ${sql.raw(String(SLOT_SECONDS))}`;
-  const reviewed = await db
-    .select({
-      slot: reviewSlot,
-      reviews: sql<number>`count(*)`,
-      newWords: sql<number>`count(*) FILTER (WHERE ${reviewLogs.state} = 0)`,
-      remembered: sql<number>`count(*) FILTER (WHERE ${reviewLogs.rating} > 1)`,
-    })
-    .from(reviewLogs)
-    .where(eq(reviewLogs.userId, userId))
-    .groupBy(reviewSlot)
-    .orderBy(reviewSlot)
-    .all();
-
-  const byDay = new Map<string, ReviewDay>();
-  for (const { slot, ...counts } of reviewed) {
-    const date = slotDay(slot);
-    const day = byDay.get(date) ?? { date, reviews: 0, newWords: 0, remembered: 0 };
-    day.reviews += counts.reviews;
-    day.newWords += counts.newWords;
-    day.remembered += counts.remembered;
-    byDay.set(date, day);
-  }
+  const byDay = sumByDay(await reviewsByDay(db, dayOf, userId));
 
   const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const dueSlot = sql<number>`${learningProgress.nextReviewAt} / ${sql.raw(String(SLOT_SECONDS))}`;
@@ -148,7 +179,7 @@ export async function getLearningStats(
   const forecast = Array.from({ length: FORECAST_DAYS }, (_, i): ForecastDay => ({ date: addDays(today, i), learned: 0, learning: 0 }));
   const forecastDays = new Map(forecast.map((day) => [day.date, day]));
   for (const row of due) {
-    const date = slotDay(row.slot);
+    const date = dayOf(slotStart(row.slot));
     const day = date < today ? forecast[0] : forecastDays.get(date);
     if (day) day[row.stage === "learned" ? "learned" : "learning"] += row.count;
   }
@@ -156,11 +187,8 @@ export async function getLearningStats(
   return {
     streak: streaks([...byDay.keys()], today),
     daysLearned: byDay.size,
-    totalReviews: reviewed.reduce((sum, row) => sum + row.reviews, 0),
-    history: Array.from({ length: HISTORY_DAYS }, (_, i) => {
-      const date = addDays(today, i - HISTORY_DAYS + 1);
-      return byDay.get(date) ?? { date, reviews: 0, newWords: 0, remembered: 0 };
-    }),
+    totalReviews: totalReviews(byDay),
+    history: historyUntil(today, byDay),
     forecast,
   };
 }
