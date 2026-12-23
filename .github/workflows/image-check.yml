@@ -1,0 +1,27 @@
+# Baut das Docker-Image bei jedem Pull Request zur Probe, ohne es zu veröffentlichen.
+# So fallen Fehler im Image-Build vor dem Merge auf. Veröffentlicht wird erst auf main, siehe image.yml.
+name: Docker image check
+
+on:
+  pull_request:
+
+concurrency:
+  group: image-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          push: false
+          build-args: APP_COMMIT=${{ github.sha }}
+          # Nutzt den Zwischenspeicher von main, schreibt aber selbst nichts hinein
+          cache-from: type=gha
