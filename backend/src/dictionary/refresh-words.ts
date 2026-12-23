@@ -27,7 +27,7 @@ export async function refreshWords(
   if (typeof done === "number" && done >= WORD_DATA_VERSION) return 0;
 
   // 1. Untertitel neu analysieren und den gespeicherten Vorkommen zuordnen
-  const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string }[]>();
+  const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string; baseForm: string }[]>();
   for (const row of await db
     .select({
       subtitleId: occurrences.subtitleId,
@@ -35,9 +35,11 @@ export async function refreshWords(
       lemmaId: wordForms.lemmaId,
       start: occurrences.positionStart,
       surface: wordForms.surface,
+      baseForm: lemmas.baseForm,
     })
     .from(occurrences)
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
     .all()) {
     const list = stored.get(row.subtitleId) ?? [];
     list.push(row);
@@ -61,9 +63,10 @@ export async function refreshWords(
       await pause();
     }
     const units = new Map<number, LearningUnit>(tokenizer.tokenize(line.text).units.map((unit) => [unit.start, unit]));
-    for (const { formId, lemmaId, start, surface } of stored.get(line.id) ?? []) {
+    for (const { formId, lemmaId, start, surface, baseForm } of stored.get(line.id) ?? []) {
       const unit = units.get(start);
-      if (!unit || unit.surface !== surface) continue;
+      // Von Hand berichtigte Wörter bleiben, wie sie sind
+      if (!unit || unit.surface !== surface || unit.baseForm !== baseForm) continue;
       if (!grammar.has(formId)) grammar.set(formId, unit.grammar);
       if (!unit.dictionaryForm) continue;
       const counts = spellings.get(lemmaId) ?? new Map<string, number>();
