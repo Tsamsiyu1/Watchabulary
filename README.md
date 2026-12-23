@@ -231,7 +231,7 @@ In der Datenbank ist ein Buch ein Werk (`media.type` = `book`), ein Kapitel eine
 Mit [BookOrbit](https://github.com/bookorbit/bookorbit) lassen sich Bücher direkt aus der eigenen Sammlung übernehmen:
 
 1. In BookOrbit in den eigenen Einstellungen unter „API keys“ einen Schlüssel anlegen. Als Zugriff reicht „Read only“, aber unter „Extra permissions“ muss „Download books“ angehakt sein, auch bei Admins. Das BookOrbit-Konto braucht dafür selbst die Rechte „Create API keys“ und „Download books“.
-2. In Watchabulary unter „Server settings“ → „Connections“ → „Books“ Adresse und Schlüssel eintragen. Der Watchabulary-Server muss BookOrbit selbst erreichen, auch aus dem Container heraus.
+2. In Watchabulary unter „Server settings“ → „Connections“ → „Media“ Adresse und Schlüssel eintragen. Der Watchabulary-Server muss BookOrbit selbst erreichen, auch aus dem Container heraus.
 3. Unter „Server settings“ → „Import“ erscheint „Import from BookOrbit“ mit Suche. Hat ein Buch mehrere Dateien, nimmt Watchabulary zuerst EPUB, dann AZW3, dann MOBI.
 
 Schlüssel laufen in BookOrbit ab (Standard: nach 90 Tagen). Danach dort einen neuen anlegen und in Watchabulary eintragen.

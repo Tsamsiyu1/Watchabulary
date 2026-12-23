@@ -241,6 +241,47 @@ const removeOidc = () =>
         </div>
       </form>
     </section>
+
+    <section class="card">
+      <h2>BookOrbit</h2>
+      <p class="muted">
+        Import books directly from your <a href="https://github.com/bookorbit/bookorbit" target="_blank" rel="noopener noreferrer">BookOrbit</a> library.
+        {{ settings.bookorbitConfigured ? "BookOrbit is connected." : "Not connected." }}
+      </p>
+      <p class="muted">
+        Create a key in BookOrbit in your account settings under “API keys”: access “Read only”, and under “Extra
+        permissions” tick “Download books”. When the key expires, enter a new one here.
+      </p>
+      <form class="stack" @submit.prevent="saveBookorbit">
+        <label>
+          Server URL
+          <input v-model="bookorbit.url" type="url" placeholder="https://books.example.org" required :disabled="isLocked('bookorbitUrl')" />
+        </label>
+        <label>
+          API key
+          <input
+            v-model="bookorbit.apiKey"
+            type="password"
+            autocomplete="off"
+            :required="!settings.bookorbitConfigured && !isLocked('bookorbitApiKey')"
+            :placeholder="settings.bookorbitConfigured ? 'Leave empty to keep the current key' : 'bok_…'"
+            :disabled="isLocked('bookorbitApiKey')"
+          />
+        </label>
+        <p v-if="bookorbitLocked" class="muted hint">Disabled fields are set by environment variables (BOOKORBIT_…).</p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy || (isLocked('bookorbitUrl') && isLocked('bookorbitApiKey'))">Save</button>
+          <button
+            v-if="settings.bookorbitConfigured && !bookorbitLocked"
+            type="button"
+            :disabled="busy"
+            @click="store({ bookorbitUrl: null, bookorbitApiKey: null }, 'BookOrbit removed.')"
+          >
+            Remove
+          </button>
+        </div>
+      </form>
+    </section>
   </template>
 
   <template v-else-if="tab === 'subtitles'">
@@ -319,49 +360,6 @@ const removeOidc = () =>
             type="button"
             :disabled="busy"
             @click="removeOpenSubtitles"
-          >
-            Remove
-          </button>
-        </div>
-      </form>
-    </section>
-  </template>
-
-  <template v-else-if="tab === 'books'">
-    <section class="card">
-      <h2>BookOrbit</h2>
-      <p class="muted">
-        Import books directly from your <a href="https://github.com/bookorbit/bookorbit" target="_blank" rel="noopener noreferrer">BookOrbit</a> library.
-        {{ settings.bookorbitConfigured ? "BookOrbit is connected." : "Not connected." }}
-      </p>
-      <p class="muted">
-        Create a key in BookOrbit in your account settings under “API keys”: access “Read only”, and under “Extra
-        permissions” tick “Download books”. When the key expires, enter a new one here.
-      </p>
-      <form class="stack" @submit.prevent="saveBookorbit">
-        <label>
-          Server URL
-          <input v-model="bookorbit.url" type="url" placeholder="https://books.example.org" required :disabled="isLocked('bookorbitUrl')" />
-        </label>
-        <label>
-          API key
-          <input
-            v-model="bookorbit.apiKey"
-            type="password"
-            autocomplete="off"
-            :required="!settings.bookorbitConfigured && !isLocked('bookorbitApiKey')"
-            :placeholder="settings.bookorbitConfigured ? 'Leave empty to keep the current key' : 'bok_…'"
-            :disabled="isLocked('bookorbitApiKey')"
-          />
-        </label>
-        <p v-if="bookorbitLocked" class="muted hint">Disabled fields are set by environment variables (BOOKORBIT_…).</p>
-        <div class="user-actions">
-          <button type="submit" :disabled="busy || (isLocked('bookorbitUrl') && isLocked('bookorbitApiKey'))">Save</button>
-          <button
-            v-if="settings.bookorbitConfigured && !bookorbitLocked"
-            type="button"
-            :disabled="busy"
-            @click="store({ bookorbitUrl: null, bookorbitApiKey: null }, 'BookOrbit removed.')"
           >
             Remove
           </button>

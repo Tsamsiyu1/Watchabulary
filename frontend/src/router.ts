@@ -47,7 +47,7 @@ export const router = createRouter({
       meta: { admin: true },
     },
     {
-      path: "/settings/connections/:tab(media|subtitles|books|translation|sign-in)?",
+      path: "/settings/connections/:tab(media|subtitles|translation|sign-in)?",
       name: "connections",
       component: ServerSettingsView,
       props: ({ params }) => ({ section: "connections", tab: params.tab || "media" }),
