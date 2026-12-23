@@ -356,7 +356,7 @@ Docker creates missing folders, and the container sets the permissions at startu
 
 For an existing Postgres server, `compose.yaml` with `DATABASE_URL` in `.env` is enough.
 
-Without `--build`, Docker uses the prebuilt image `ghcr.io/tsamsiyu1/watchabulary` (for x86-64), which GitHub builds on every push to `main` (`.github/workflows/image.yml`). To update: `docker compose pull`, then `docker compose up -d`. The running version is shown at the bottom left under "Server settings", including the commit in the prebuilt image. The number comes from `package.json`.
+Without `--build`, Docker uses the prebuilt image `ghcr.io/tsamsiyu1/watchabulary` (for x86-64), which GitHub builds on every push to `main` (`.github/workflows/image.yml`). Every pull request also builds the image as a test, without publishing it (`.github/workflows/image-check.yml`). To update: `docker compose pull`, then `docker compose up -d`. The running version is shown at the bottom left under "Server settings", including the commit in the prebuilt image. The number comes from `package.json`.
 
 In Portainer: new stack from the Git repository, compose path `compose.yaml`, additional path `compose.postgres.yaml`, `POSTGRES_PASSWORD` as an environment variable. `DATA_PATH`, `POSTGRES_PATH`, `WATCHABULARY_PORT`, `DATABASE_URL`, `BASE_URL`, `SECURE_COOKIES`, `TRUSTED_ORIGINS` and `PASSWORD_LOGIN` also work there; the admin sets everything else in the app.
 
