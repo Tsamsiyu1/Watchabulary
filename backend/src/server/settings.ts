@@ -16,6 +16,8 @@ import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-provid
 import { createDeeplClient, DeeplError, type DeeplClient } from "../translation/deepl.js";
 
 export interface ServerSettingsValues extends SceneSettings {
+  /** Dürfen auch Nutzer ohne Admin-Rechte ganze Folgen und Filme schauen, die für sie freigegeben sind? */
+  watchForEveryone: boolean;
   /** Dürfen sich neue Nutzer selbst registrieren? */
   allowRegistration: boolean;
   /** Sprachen, die man auf diesem Server lernen kann, mindestens eine */
@@ -77,6 +79,7 @@ const KEYS = [
   "videoQuality",
   "sceneLeadIn",
   "sceneLeadOut",
+  "watchForEveryone",
 ] as const;
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
@@ -101,6 +104,7 @@ const DEFAULTS: ServerSettingsValues = {
   oidcAllowSignUp: true,
   publicUrl: null,
   ...DEFAULT_SCENE_SETTINGS,
+  watchForEveryone: false,
 };
 
 /**
@@ -168,6 +172,7 @@ const patchSchema = z.strictObject({
   videoQuality: z.enum(videoQualities, "Unknown video quality").optional(),
   sceneLeadIn: marginSchema.optional(),
   sceneLeadOut: marginSchema.optional(),
+  watchForEveryone: z.boolean().optional(),
 });
 
 /** Eingabefehler, die der Admin sehen soll. */

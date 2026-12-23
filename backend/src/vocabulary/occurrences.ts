@@ -75,3 +75,13 @@ export async function getSubtitleContext(db: Db, subtitleId: number, beforeMs = 
     .orderBy(asc(subtitles.startTime))
     .all();
 }
+
+/** Alle Untertitelzeilen einer Folge in der Reihenfolge, in der sie zu sehen sind. */
+export async function getLines(db: Db, mediaUnitId: number) {
+  return await db
+    .select({ id: subtitles.id, startTime: subtitles.startTime, endTime: subtitles.endTime, text: subtitles.text })
+    .from(subtitles)
+    .where(eq(subtitles.mediaUnitId, mediaUnitId))
+    .orderBy(asc(subtitles.startTime), asc(subtitles.number))
+    .all();
+}

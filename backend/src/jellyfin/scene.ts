@@ -40,6 +40,10 @@ export function qualityQuery(quality: VideoQuality): Record<string, string> {
   };
 }
 
+/** Die niedrigere der beiden Stufen: Ein Gerät darf weniger verlangen als der Admin erlaubt, aber nicht mehr */
+export const lowerQuality = (a: VideoQuality, b: VideoQuality): VideoQuality =>
+  videoQualities[Math.min(videoQualities.indexOf(a), videoQualities.indexOf(b))];
+
 /** So lange nach dem letzten Abruf gilt eine Szene noch, danach muss sie neu angefordert werden. */
 const MAX_AGE_MS = 60 * 60 * 1000;
 /** So viele Szenen pro Nutzer gleichzeitig (Karte, großer Player, mehrere Tabs) */
@@ -107,12 +111,14 @@ export function cutScene(
 
 export interface ScenePlayback extends SceneClip {
   itemId: string;
+  /** Nur bei einer ganzen Folge oder einem Film: wird bei jedem Stück geprüft, damit ein Entzug sofort gilt */
+  mediaUnitId?: number;
 }
 
 export const newPlaybackId = () => randomUUID().replaceAll("-", "");
 
 /**
- * Freigegebene Szenen im Speicher. Der Browser kennt nur die ID und die Nummer eines Stücks, er kann also
+ * Freigegebene Szenen und Folgen im Speicher. Der Browser kennt nur die ID und die Nummer eines Stücks, er kann also
  * weder andere Stellen noch andere Videos anfordern.
  */
 export function createScenePlaybacks(now: () => number = Date.now) {
