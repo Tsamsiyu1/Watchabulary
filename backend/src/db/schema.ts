@@ -416,6 +416,60 @@ export const occurrences = sqliteTable(
   ],
 );
 
+/**
+ * Korrekturen von Hand für falsch erkannte Wörter, damit spätere Importe sie übernehmen (siehe vocabulary/corrections.ts).
+ * Steht `fromLemmaId` so im Text, dass mit `before` Zeichen davor und `after` Zeichen danach `surface` herauskommt,
+ * ist es in Wahrheit `toLemmaId`. Negative Zahlen nehmen Zeichen weg. Ein leeres `surface` gilt für jede Form.
+ */
+export const wordCorrections = sqliteTable(
+  "word_corrections",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    fromLemmaId: integer("from_lemma_id")
+      .notNull()
+      .references(() => lemmas.id, { onDelete: "cascade" }),
+    toLemmaId: integer("to_lemma_id")
+      .notNull()
+      .references(() => lemmas.id, { onDelete: "cascade" }),
+    before: integer("before").notNull(),
+    after: integer("after").notNull(),
+    surface: text("surface").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("word_corrections_unique_idx").on(table.fromLemmaId, table.before, table.after, table.surface),
+    index("word_corrections_to_lemma_idx").on(table.toLemmaId),
+  ],
+);
+
+/** Was an einem gemeldeten Wort nicht stimmt */
+export const reportReasons = ["word", "meaning", "reading", "other"] as const;
+export type ReportReason = (typeof reportReasons)[number];
+
+/** Von Nutzern auf der Lernkarte als falsch gemeldete Wörter. Erledigte werden gelöscht. */
+export const wordReports = sqliteTable(
+  "word_reports",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lemmaId: integer("lemma_id")
+      .notNull()
+      .references(() => lemmas.id, { onDelete: "cascade" }),
+    /** Satz auf der Karte und wo das Wort darin steht */
+    subtitleId: integer("subtitle_id").references(() => subtitles.id, { onDelete: "set null" }),
+    positionStart: integer("position_start"),
+    reason: text("reason", { enum: reportReasons }).notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("word_reports_user_lemma_idx").on(table.userId, table.lemmaId),
+    index("word_reports_lemma_idx").on(table.lemmaId),
+  ],
+);
+
 export const kanji = sqliteTable("kanji", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   character: text("character").notNull().unique(),

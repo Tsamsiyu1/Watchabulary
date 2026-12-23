@@ -2,9 +2,10 @@ import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions, type onRequestAsyncHookHandler } from "fastify";
 import { existsSync } from "node:fs";
+import { z } from "zod";
 
 import type { Db } from "../db/index.js";
-import { BOOK, BOOK_UNIT, learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { BOOK, BOOK_UNIT, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -58,11 +59,20 @@ import { getEpisodeVocabulary } from "../vocabulary/episode-vocabulary.js";
 import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
 import { createWordProcessor } from "../vocabulary/process-words.js";
+import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
+
+const reportSchema = z.object({
+  reason: z.enum(reportReasons),
+  note: z.string().max(MAX_NOTE).default(""),
+  /** Der Satz auf der Karte und wo das Wort darin steht */
+  subtitleId: z.number().int().positive().optional(),
+  positionStart: z.number().int().min(0).optional(),
+});
 
 export interface AppDependencies {
   db: Db;
@@ -369,6 +379,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     return { example: await getUpcomingExample(db, request.userId, id, await reviewScope(request)) };
+  });
+
+  /** Meldet dem Admin, dass mit dem Wort der Karte etwas nicht stimmt. */
+  app.post<{ Params: { id: string } }>("/api/review/:id/report", async (request, reply) => {
+    const id = toId(request.params.id);
+    const input = reportSchema.safeParse(request.body);
+    if (!id || !input.success) return reply.code(400).send({ error: "Invalid request" });
+    return (await reportWord(db, request.userId, id, input.data)) ? reply.code(204).send() : reply.code(404).send({ error: "Card not found" });
   });
 
   /** Eine andere Videostelle zum Wort der Karte, reihum nach `previous` (Untertitelzeile). */

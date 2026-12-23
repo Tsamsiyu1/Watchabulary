@@ -211,6 +211,17 @@ Pfade und Datenbank lassen sich über Umgebungsvariablen anpassen:
 | `WIKDICT_PATH` | `$DATA_DIR/wikdict/en-de.sqlite3` |
 | `MEANING_LANGUAGES` | `eng,ger` |
 
+### Falsch erkannte Wörter
+
+Die Textanalyse trennt manchmal falsch: Aus あちっ wird あ und das Verb ちう. Unter „Server settings“ → „Words“ → „Edit“ berichtigt ein Admin das in jedem Wort, nicht nur unter „Needs attention“:
+
+- „+“ und „−“ nehmen Buchstaben davor oder danach dazu oder weg (im Englischen ganze Wörter). Das Wort lässt sich auch frei eintippen. Lesung, Wortart und Bedeutung kommen, wenn möglich, aus dem Wörterbuch.
+- Darunter stehen alle Stellen, an denen das Wort vorkommt. Vorausgewählt sind die mit denselben Buchstaben. Was abgewählt wird, bleibt beim bisherigen Wort. So lässt sich auch ein Eintrag aufteilen, hinter dem zwei Wörter stecken.
+- Gibt es das richtige Wort schon, kommen die Stellen dort dazu. Der Lernstand geht mit über, sobald das falsche Wort nirgends mehr vorkommt. Wer beide gelernt hat, behält den neueren Stand und alle Bewertungen.
+- „Also correct this in later imports“ merkt sich die Korrektur (`word_corrections`) für neue Folgen und ausgetauschte Untertitel.
+
+Auf der Rückseite einer Lernkarte kann jeder Nutzer mit „Report“ ein Wort melden und wählen, was nicht stimmt (Wort, Übersetzung, Lesung oder etwas anderes), auf Wunsch mit Notiz. Es steht dann ganz oben unter „Needs attention“, bis ein Admin es ändert, entfernt oder die Meldung mit „Dismiss report“ schließt.
+
 ### SQLite oder Postgres
 
 Ohne weitere Angaben liegt alles in einer SQLite-Datei. Mit `DATABASE_URL=postgres://nutzer:passwort@host:5432/watchabulary` nimmt Watchabulary Postgres, die Tabellen legt es beim Start selbst an. Das Passwort kann auch in `PGPASSWORD` stehen, dann stören Sonderzeichen nicht. Wörterbuch und Anmeldegeheimnis bleiben in `DATA_DIR`.
@@ -329,7 +340,7 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, BookOrbit, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `BOOKORBIT_URL`, `BOOKORBIT_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ berichtigen sie Wörter samt Lesung und Bedeutung, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, BookOrbit, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `BOOKORBIT_URL`, `BOOKORBIT_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
@@ -520,6 +531,10 @@ rest:
 | `GET`/`PUT` | `/api/admin/settings` | Server-Einstellungen (nur Admins) |
 | `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
+| `GET` | `/api/admin/words/:id/correction?occurrenceId=&before=&after=&baseForm=` | Vorschau einer Korrektur: betroffene Stellen, vorhandene Wörter, Vorschlag aus dem Wörterbuch (nur Admins) |
+| `POST` | `/api/admin/words/:id/correction` | Stellen dem richtigen Wort zuordnen: `{ occurrenceId, before, after, baseForm, pos, reading, meanings, skip, only, remember }` (nur Admins) |
+| `DELETE` | `/api/admin/words/:id/reports` | Meldungen zu einem Wort schließen (nur Admins) |
+| `POST` | `/api/review/:id/report` | Wort der Karte melden: `{ reason, note, subtitleId, positionStart }`, `reason`: `word`, `meaning`, `reading` oder `other` |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
 | `GET` | `/api/admin/words/processing?language=` | Stand der Verarbeitung aller Wörter und geschätzter Verbrauch bei DeepL (nur Admins) |

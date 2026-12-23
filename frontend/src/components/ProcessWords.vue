@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
     <button v-else type="button" :disabled="busy" @click="ask">Process all words again</button>
     <template v-if="status && !status.running && !asking">
       <p v-if="status.result" class="muted" role="status">
-        {{ words(status.result.found) }} got a meaning, {{ number(status.result.left) }} still {{ status.result.left === 1 ? "needs" : "need" }} attention.
+        {{ words(status.result.found) }} got a meaning, {{ number(status.result.left) }} still {{ status.result.left === 1 ? "has" : "have" }} none.
       </p>
       <p v-if="status.error" class="error" role="alert">Stopped: {{ status.error }}. What was found so far is saved.</p>
     </template>

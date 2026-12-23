@@ -28,7 +28,7 @@ export async function refreshWords(
   if (!options.force && typeof done === "number" && done >= WORD_DATA_VERSION) return 0;
 
   // 1. Untertitel neu analysieren und den gespeicherten Vorkommen zuordnen
-  const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string }[]>();
+  const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string; baseForm: string }[]>();
   for (const row of await db
     .select({
       subtitleId: occurrences.subtitleId,
@@ -36,9 +36,11 @@ export async function refreshWords(
       lemmaId: wordForms.lemmaId,
       start: occurrences.positionStart,
       surface: wordForms.surface,
+      baseForm: lemmas.baseForm,
     })
     .from(occurrences)
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
     .all()) {
     const list = stored.get(row.subtitleId) ?? [];
     list.push(row);
@@ -62,9 +64,10 @@ export async function refreshWords(
       await pause();
     }
     const units = new Map<number, LearningUnit>(tokenizer.tokenize(line.text).units.map((unit) => [unit.start, unit]));
-    for (const { formId, lemmaId, start, surface } of stored.get(line.id) ?? []) {
+    for (const { formId, lemmaId, start, surface, baseForm } of stored.get(line.id) ?? []) {
       const unit = units.get(start);
-      if (!unit || unit.surface !== surface) continue;
+      // Von Hand berichtigte Wörter bleiben, wie sie sind
+      if (!unit || unit.surface !== surface || unit.baseForm !== baseForm) continue;
       if (!grammar.has(formId)) grammar.set(formId, unit.grammar);
       if (!unit.dictionaryForm) continue;
       const counts = spellings.get(lemmaId) ?? new Map<string, number>();
@@ -82,12 +85,14 @@ export async function refreshWords(
   }
   const texts = (entry: DictionaryEntry | null | undefined) => JSON.stringify(entry?.meanings.map((m) => m.text) ?? []);
   const replaced = new Map<number, DictionaryEntry>();
-  const spellingOf = (id: number) => [...(spellings.get(id) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // Ohne passende Fundstelle, etwa bei von Hand berichtigten Wörtern, bleibt die bisherige Schreibung
+  const spellingOf = (word: { id: number; dictionaryForm: string | null }) =>
+    [...(spellings.get(word.id) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? word.dictionaryForm;
   for (const [index, word] of words.entries()) {
     if (index % 100 === 0) onProgress(50 + Math.floor((index / words.length) * 50));
     const current = meanings.get(word.id);
     if (current && !word.jmdictId) continue;
-    const next = await dictionary.lookup(word.baseForm, word.pos, { dictionaryForm: spellingOf(word.id), reading: word.reading });
+    const next = await dictionary.lookup(word.baseForm, word.pos, { dictionaryForm: spellingOf(word), reading: word.reading });
     if (!next?.meanings.length || next.jmdictId === word.jmdictId) continue;
     if (current) {
       const before = await dictionary.entry?.(word.jmdictId!, word.baseForm, word.pos);
@@ -100,7 +105,7 @@ export async function refreshWords(
   await db.transaction(async (tx) => {
     for (const [id, tags] of grammar) await tx.update(wordForms).set({ grammar: tags }).where(eq(wordForms.id, id)).run();
     for (const word of words) {
-      const dictionaryForm = spellingOf(word.id);
+      const dictionaryForm = spellingOf(word);
       const entry = replaced.get(word.id);
       // 待てる hatte bisher die Lesung von 待つ
       // Beim ersten Mal nötig, danach kann die Lesung von Hand geändert sein

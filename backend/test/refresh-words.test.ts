@@ -84,4 +84,14 @@ describe("Wörter nacharbeiten", () => {
     expect(await refreshWords(db, tokenizer, current)).toBe(0);
     expect(await meanings()).toEqual(["to be there"]);
   });
+
+  it("läuft mit force noch einmal, lässt von Hand Berichtigtes aber stehen", async () => {
+    await refreshWords(db, tokenizer, old);
+    expect(await refreshWords(db, tokenizer, current)).toBe(0);
+    // Ein Admin hat 猫 zu ネコ berichtigt, samt Lesung und Schreibung
+    await db.update(lemmas).set({ baseForm: "ネコ", reading: "von Hand", dictionaryForm: "ネコ" }).where(eq(lemmas.baseForm, "猫")).run();
+    expect(await refreshWords(db, tokenizer, current, () => {}, { force: true })).toBe(1);
+    expect(await meanings()).toEqual(["to be"]);
+    expect(await db.select().from(lemmas).where(eq(lemmas.baseForm, "ネコ")).get()).toMatchObject({ reading: "von Hand", dictionaryForm: "ネコ" });
+  });
 });

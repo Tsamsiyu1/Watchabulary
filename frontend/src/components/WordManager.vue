@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { api, type AdminWord, type TranslatedExample, type WordFilter, type WordPage } from "../api/client";
+import { api, type AdminWord, type Correction, type ReportReason, type TranslatedExample, type WordFilter, type WordPage } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import type { LearningLanguage } from "../languages";
@@ -10,8 +10,9 @@ import { adminLanguage, refreshDueCounts } from "../settings";
 import TranslatedSentence from "./TranslatedSentence.vue";
 import LanguageTabs from "./LanguageTabs.vue";
 import ProcessWords from "./ProcessWords.vue";
+import WordCorrection from "./WordCorrection.vue";
 
-/** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
+/** Wörter in den Server-Einstellungen: falsch erkannte berichtigen, Lesung und Bedeutung ändern, entfernen, zurückholen. */
 const emit = defineEmits<{ open: [count: number] }>();
 const route = useRoute();
 
@@ -21,13 +22,20 @@ const filters: { id: WordFilter; label: string }[] = [
   { id: "removed", label: "Removed" },
 ];
 const hints: Record<WordFilter, string> = {
-  attention: "These words have no meaning, so nobody can learn them. Add a meaning, or remove what is not a word.",
+  attention: "These words have no meaning, so nobody can learn them, or someone reported a mistake. Correct the word, add a meaning, or remove what is not a word.",
   all: "Changes apply to everyone.",
   removed: "Removed words are hidden everywhere, also in later imports. Restoring one brings back its learning progress.",
 };
 const posLabels: Record<string, string> = {
   NOUN: "noun", VERB: "verb", ADJ: "adjective", ADV: "adverb", PRON: "pronoun", DET: "determiner",
   INTJ: "interjection", CONJ: "conjunction", PREP: "preposition", NUM: "number", PREFIX: "prefix", SUFFIX: "suffix",
+};
+
+const reasonLabels: Record<ReportReason, string> = {
+  word: "Wrong word",
+  meaning: "Wrong translation",
+  reading: "Wrong reading",
+  other: "Something else",
 };
 
 const language = ref<LearningLanguage>(adminLanguage());
@@ -42,6 +50,11 @@ const error = ref<string | null>(null);
 
 const editing = ref<number | null>(null);
 const form = reactive({ reading: "", meanings: "", lookup: "" });
+/** Das Wort selbst wird geändert, nicht nur Lesung und Bedeutung */
+const correction = ref<Correction | null>(null);
+const correctionReady = ref(true);
+/** Zuletzt von selbst eingetragen. Was der Admin geändert hat, bleibt stehen. */
+const filled = reactive({ reading: "", meanings: "" });
 const lookupError = ref<string | null>(null);
 /** Ist DeepL eingerichtet? */
 const canTranslate = ref(false);
@@ -132,8 +145,32 @@ function edit(word: AdminWord) {
     return;
   }
   editing.value = word.id;
+  correction.value = null;
+  correctionReady.value = true;
   Object.assign(form, { reading: word.reading ?? "", meanings: word.meanings.join("\n"), lookup: word.baseForm });
+  Object.assign(filled, { reading: form.reading, meanings: form.meanings });
 }
+
+function suggest(entry: { reading: string | null; meanings: string[] }) {
+  const next = { reading: entry.reading ?? "", meanings: entry.meanings.join("\n") };
+  for (const key of ["reading", "meanings"] as const) {
+    if (form[key] === filled[key]) form[key] = next[key];
+    filled[key] = next[key];
+  }
+}
+
+/** Nachgeschlagen wird das richtige Wort */
+function correct(next: Correction | null, ready: boolean, word: AdminWord) {
+  const before = correction.value?.baseForm ?? word.baseForm;
+  if (form.lookup === before) form.lookup = next?.baseForm ?? word.baseForm;
+  correction.value = next;
+  correctionReady.value = ready;
+}
+
+const lines = (text: string) => [...new Set(text.split("\n").map((m) => m.trim()).filter(Boolean))];
+const addMeanings = (meanings: string[]) => {
+  form.meanings = [...new Set([...lines(form.meanings), ...meanings])].join("\n");
+};
 
 async function lookup(word: AdminWord) {
   lookupError.value = null;
@@ -142,7 +179,7 @@ async function lookup(word: AdminWord) {
     const entry = await api.lookupWord(language.value, form.lookup, word.pos);
     form.meanings = entry.meanings.join("\n");
     // Die Lesung gehört nur dann zum Wort, wenn es dieselbe Schreibweise ist
-    if (entry.reading && form.lookup.trim() === word.baseForm) form.reading = entry.reading;
+    if (entry.reading && form.lookup.trim() === (correction.value?.baseForm ?? word.baseForm)) form.reading = entry.reading;
   } catch (e) {
     lookupError.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -174,21 +211,43 @@ const showScene = (word: AdminWord) =>
     if (scene) playScene(scene);
   });
 
+/** Trägt geänderte Wörter in die Liste ein oder nimmt sie heraus, wenn sie nicht mehr hineingehören. */
+function update(changed: AdminWord) {
+  if (!words.value.some((w) => w.id === changed.id)) return;
+  if (filter.value === "attention" && changed.meanings.length && !changed.reports.length) drop([changed.id]);
+  else if (page.value) page.value = { ...page.value, words: words.value.map((w) => (w.id === changed.id ? changed : w)) };
+}
+
+const dismiss = (word: AdminWord) =>
+  run(async () => {
+    await api.dismissReports(word.id);
+    update({ ...word, reports: [] });
+    await refreshCounts();
+  });
+
+const places = (n: number) => `${number(n)} ${n === 1 ? "place" : "places"}`;
 const save = (word: AdminWord) =>
   run(async () => {
-    const meanings = [...new Set(form.meanings.split("\n").map((m) => m.trim()).filter(Boolean))];
+    const meanings = lines(form.meanings);
     const reading = form.reading.trim() || null;
+    if (correction.value) {
+      const { moved, word: left, target } = await api.correctWord(word.id, { ...correction.value, reading, meanings });
+      editing.value = null;
+      if (left) update(left);
+      else drop([word.id]);
+      if (target.id !== left?.id) update(target);
+      await refreshCounts();
+      const rest = left && left.id !== target.id ? ` ${word.baseForm} still has ${places(left.occurrenceCount)}.` : "";
+      return `${places(moved)} changed to ${target.baseForm}.${rest}`;
+    }
     await api.updateWord(word.id, { reading, meanings });
     editing.value = null;
-    if (filter.value === "attention" && meanings.length) drop([word.id]);
-    else if (page.value) {
-      page.value = { ...page.value, words: words.value.map((w) => (w.id === word.id ? { ...w, reading, meanings } : w)) };
-    }
+    update({ ...word, reading, meanings, reports: [] });
     await refreshCounts();
     return `${word.baseForm} saved.`;
   });
 
-const parts = ({ text, positionStart, positionEnd }: NonNullable<AdminWord["example"]>) => [
+const parts = ({ text, positionStart, positionEnd }: Pick<TranslatedExample, "text" | "positionStart" | "positionEnd">) => [
   text.slice(0, positionStart),
   text.slice(positionStart, positionEnd),
   text.slice(positionEnd),
@@ -242,7 +301,7 @@ onMounted(async () => {
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="page && !words.length" class="muted">
-      {{ search.trim() ? "No words found." : filter === "attention" ? "Nothing to do, every word has a meaning." : "No words here." }}
+      {{ search.trim() ? "No words found." : filter === "attention" ? "Nothing to do, every word has a meaning and nobody reported a mistake." : "No words here." }}
     </p>
 
     <ul class="user-list">
@@ -264,6 +323,12 @@ onMounted(async () => {
               </p>
               <p><TranslatedSentence :translation="example" /></p>
             </template>
+            <div v-for="report in word.reports" :key="report.id" class="word-report">
+              <strong>{{ reasonLabels[report.reason] }}</strong> (reported by {{ report.user }})<template v-if="report.note">: {{ report.note }}</template>
+              <p v-if="report.example && report.example.occurrenceId !== word.example?.occurrenceId" class="muted" :lang="language">
+                {{ parts(report.example)[0] }}<mark>{{ parts(report.example)[1] }}</mark>{{ parts(report.example)[2] }}
+              </p>
+            </div>
           </div>
           <div class="user-actions">
             <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
@@ -272,6 +337,7 @@ onMounted(async () => {
             <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate the word in its sentences with DeepL" @click="translate(word)">
               {{ translating === word.id ? "Translating …" : "Translate" }}
             </button>
+            <button v-if="word.reports.length" type="button" :disabled="busy" title="Nothing to change, close the report" @click="dismiss(word)">Dismiss report</button>
             <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">
               {{ editing === word.id ? "Cancel" : "Edit" }}
             </button>
@@ -281,6 +347,14 @@ onMounted(async () => {
           </div>
         </div>
         <form v-if="editing === word.id" class="stack" @submit.prevent="save(word)">
+          <WordCorrection
+            :word="word"
+            :language="language"
+            :pos-labels="posLabels"
+            @change="(next, ready) => correct(next, ready, word)"
+            @suggest="(entry) => suggest(entry ?? word)"
+            @add="addMeanings"
+          />
           <label v-if="language === 'ja'">
             Reading
             <input v-model="form.reading" :lang="language" maxlength="100" />
@@ -297,7 +371,7 @@ onMounted(async () => {
             </span>
           </label>
           <p v-if="lookupError" class="error" role="alert">{{ lookupError }}</p>
-          <button type="submit" class="primary" :disabled="busy">Save</button>
+          <button type="submit" class="primary" :disabled="busy || !correctionReady">Save</button>
         </form>
       </li>
     </ul>

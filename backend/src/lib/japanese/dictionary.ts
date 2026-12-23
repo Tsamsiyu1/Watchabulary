@@ -23,6 +23,8 @@ export interface DictionaryEntry {
   jmdictId: string | null;
   reading: string | null;
   meanings: DictionaryMeaning[];
+  /** Wortart des Eintrags, falls das Wörterbuch sie kennt */
+  pos?: string;
 }
 
 /** Was die Textanalyse über das Wort weiß. Entscheidet bei gleich geschriebenen oder gleich klingenden Wörtern. */
@@ -74,6 +76,16 @@ export function matchesWordClass(jmdictPos: string, wordClass: string): boolean 
       return jmdictPos === "suf" || jmdictPos === "n-suf" || jmdictPos === "ctr";
     default:
       return false;
+  }
+}
+
+const WORD_CLASSES = ["INTJ", "PRON", "NUM", "NOUN", "VERB", "DET", "ADJ", "ADV", "CONJ", "SUFFIX", "PREFIX"];
+
+/** Wortart der ersten Bedeutung, für die es eine passende gibt */
+function wordClassOf(word: Word): string | undefined {
+  for (const pos of word.sense.flatMap((sense) => sense.partOfSpeech as string[])) {
+    const found = WORD_CLASSES.find((wordClass) => matchesWordClass(pos, wordClass));
+    if (found) return found;
   }
 }
 
@@ -140,7 +152,7 @@ export function pickEntry(
     }
   }
 
-  return { jmdictId: word.id, reading, meanings };
+  return { jmdictId: word.id, reading, meanings, pos: wordClassOf(word) };
 }
 
 type LevelDb = Awaited<ReturnType<typeof setup>>["db"];

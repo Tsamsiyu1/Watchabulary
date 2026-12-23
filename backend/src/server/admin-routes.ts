@@ -1,8 +1,10 @@
+import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 
 import type { Auth } from "../auth/auth.js";
 import type { Db } from "../db/index.js";
+import { lemmas } from "../db/schema.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
@@ -14,6 +16,8 @@ import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
 import type { WordProcessor } from "../vocabulary/process-words.js";
+import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
+import { dismissReports } from "../vocabulary/reports.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
@@ -32,6 +36,12 @@ const wordListSchema = z.object({
 const wordSchema = z.object({
   reading: z.string().max(100).nullable(),
   meanings: z.array(z.string().max(500)).max(100),
+});
+const correctionSchema = z.object({
+  occurrenceId: z.coerce.number().int().positive().optional(),
+  before: z.coerce.number().int().min(-100).max(100),
+  after: z.coerce.number().int().min(-100).max(100),
+  baseForm: z.string().trim().min(1).max(100),
 });
 const removeWordsSchema = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), removed: z.boolean() });
 const newUserSchema = z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().default(false) });
@@ -60,6 +70,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       return await action();
     } catch (error) {
       if (error instanceof UserAdminError) return reply.code(error.status).send({ error: error.message });
+      if (error instanceof CorrectionError) return reply.code(409).send({ error: error.message });
       if (error instanceof SettingsError) return reply.code(400).send({ error: error.message });
       if (error instanceof DeeplError || isRatingSourceError(error)) return reply.code(502).send({ error: error.message });
       if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request" });
@@ -138,6 +149,47 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       // Mit einer Bedeutung wird das Wort lernbar
       if (found) await syncStudies(db, { lemmaIds: [id] });
       return found ? reply.code(204).send() : reply.code(404).send({ error: "Word not found" });
+    }),
+  );
+
+  const toolsForWord = async (id: number) => {
+    const word = await db.select({ language: lemmas.language }).from(lemmas).where(eq(lemmas.id, id)).get();
+    return word && (await toolsFor(word.language));
+  };
+
+  /** Falsch erkanntes Wort: Vorschau, welche Stellen eine Änderung betrifft und ob es das richtige Wort schon gibt */
+  app.get<{ Params: { id: string } }>("/api/admin/words/:id/correction", (request, reply) =>
+    run(reply, async () => {
+      const id = idSchema.parse(request.params.id);
+      const tools = await toolsForWord(id);
+      if (!tools) return reply.code(404).send({ error: "Word not found" });
+      return await previewCorrection(db, tools, id, correctionSchema.parse(request.query), await getNativeLanguage(db, request.userId));
+    }),
+  );
+
+  /** Ordnet die Stellen dem richtigen Wort zu. Antwortet mit beiden Wörtern, wie sie danach in der Liste stehen. */
+  app.post<{ Params: { id: string } }>("/api/admin/words/:id/correction", (request, reply) =>
+    run(reply, async () => {
+      const id = idSchema.parse(request.params.id);
+      const input = correctionSchema
+        .extend({ ...wordSchema.shape, pos: z.enum(correctablePos), skip: z.array(z.number().int()).max(1000), only: z.array(z.number().int()).max(1000).optional(), remember: z.boolean() })
+        .parse(request.body);
+      const native = await getNativeLanguage(db, request.userId);
+      const tools = await toolsForWord(id);
+      const result = tools && (await correctWord(db, tools, id, input, native));
+      if (!result) return reply.code(404).send({ error: "Word not found" });
+      await syncStudies(db, { lemmaIds: result.touched });
+      const { language } = tools.tokenizer;
+      const find = async (wordId: number) => (await listWords(db, { language, native, filter: "all", id: wordId })).words[0] ?? null;
+      return { moved: result.moved, word: await find(id), target: await find(result.targetId) };
+    }),
+  );
+
+  /** Meldungen zu einem Wort abhaken, ohne es zu ändern */
+  app.delete<{ Params: { id: string } }>("/api/admin/words/:id/reports", (request, reply) =>
+    run(reply, async () => {
+      await dismissReports(db, [idSchema.parse(request.params.id)]);
+      return reply.code(204).send();
     }),
   );
 
