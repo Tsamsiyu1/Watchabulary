@@ -62,7 +62,7 @@ onMounted(async () => {
     <ImportForm :known-titles="titles" @imported="onImported" />
     <BookOrbitImport v-if="bookorbit" @imported="onBookImported" />
     <p v-else-if="bookorbit === false" class="card muted jf-hint">
-      Set up <RouterLink :to="{ name: 'connections', params: { tab: 'books' } }">BookOrbit</RouterLink> to import books directly
+      Set up <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">BookOrbit</RouterLink> to import books directly
       from your library.
     </p>
     <BookForm @imported="onBookImported" />

@@ -752,8 +752,7 @@ mark {
   border-bottom: 1px solid var(--line);
 }
 
-.tabs button,
-.server-settings .tabs a {
+.tabs button {
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -762,8 +761,7 @@ mark {
   color: var(--muted);
 }
 
-.tabs button.active,
-.server-settings .tabs a.active {
+.tabs button.active {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
@@ -868,10 +866,40 @@ mark {
   background: var(--line);
 }
 
-.server-settings aside nav a.router-link-active {
+.server-settings aside nav > a.router-link-active,
+.server-settings .subnav a.active {
   background: var(--accent-soft);
   color: var(--accent-text);
   font-weight: 600;
+}
+
+/* Aufgeklappt trägt der gewählte Unterpunkt die Hervorhebung */
+.server-settings aside nav > a.open:not(:hover) {
+  background: none;
+}
+
+.nav-caret {
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin: 0 0 0.15em 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.open > .nav-caret {
+  margin-bottom: 0.25em;
+  transform: rotate(45deg);
+}
+
+.server-settings .subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-left: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--line);
 }
 
 .server-settings .account {
@@ -888,9 +916,14 @@ mark {
     position: static;
   }
 
-  .server-settings aside nav {
+  .server-settings aside nav,
+  .server-settings .subnav {
     flex-direction: row;
     flex-wrap: wrap;
+  }
+
+  .server-settings .subnav {
+    flex-basis: 100%;
   }
 }
 
