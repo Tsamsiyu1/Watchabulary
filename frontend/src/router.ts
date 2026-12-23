@@ -44,6 +44,7 @@ export const router = createRouter({
     { path: "/lists/:id(\\d+)", name: "list", component: ListView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/review", name: "review", component: ReviewView, props: studyProps },
     { path: "/exam", name: "exam", component: ExamView, props: studyProps },
+    { path: "/brush-up", name: "brush-up", component: ExamView, props: (route) => ({ ...studyProps(route), brushUp: true }) },
     { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {

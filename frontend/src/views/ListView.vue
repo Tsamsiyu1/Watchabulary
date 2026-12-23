@@ -120,7 +120,10 @@ watch(
             <button type="button" class="link" @click="confirming = false">{{ t("Cancel") }}</button>
           </template>
         </div>
-        <RouterLink :to="{ name: 'review', query: { list: id } }" class="button primary" :class="{ disabled: !learnable }">{{ t("Learn this list") }}</RouterLink>
+        <div class="deck-actions">
+          <RouterLink v-if="list.learned + list.learning" :to="{ name: 'brush-up', query: { list: id } }" class="button">{{ t("Brush up") }}</RouterLink>
+          <RouterLink :to="{ name: 'review', query: { list: id } }" class="button primary" :class="{ disabled: !learnable }">{{ t("Learn this list") }}</RouterLink>
+        </div>
       </div>
       <p v-if="confirming" class="muted">{{ t("Your learning progress stays. Only words whose meaning is written in this list can no longer be reviewed.") }}</p>
 

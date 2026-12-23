@@ -31,8 +31,8 @@ async function toggle(id: ExamTaskType, event: Event) {
 
 <template>
   <section class="card">
-    <h2>{{ t("Exam") }}</h2>
-    <p class="muted">{{ t("Which tasks you want in an exam. At least one stays selected.") }}</p>
+    <h2>{{ t("Exam and brushing up") }}</h2>
+    <p class="muted">{{ t("Which tasks you want in an exam and when brushing up. At least one stays selected.") }}</p>
     <div class="stack exam-tasks">
       <label v-for="type in types" :key="type.id" class="check">
         <input type="checkbox" :checked="examTasks.includes(type.id)" :disabled="busy || (examTasks.length === 1 && examTasks.includes(type.id))" @change="toggle(type.id, $event)" />

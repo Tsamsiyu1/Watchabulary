@@ -84,6 +84,7 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
         <span class="muted">{{ t("Learn the {name} words from all your series, movies and books", { name }) }}</span>
       </div>
       <div class="deck-actions">
+        <RouterLink v-if="stats.learned + stats.learning" :to="{ name: 'brush-up', query: { jlpt: level } }" class="button">{{ t("Brush up") }}</RouterLink>
         <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">{{ t("Learn {name} words", { name }) }}</RouterLink>
       </div>
     </div>

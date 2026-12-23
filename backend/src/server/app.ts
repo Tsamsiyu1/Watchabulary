@@ -57,7 +57,7 @@ import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
-import { finishExamWord, getExam } from "../review/exam.js";
+import { finishBrushUpWord, finishExamWord, getBrushUp, getExam, type ExamTask } from "../review/exam.js";
 import { getNewWordRound } from "../review/new-word-round.js";
 import { checkTypedAnswer } from "../review/typed-answer.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
@@ -516,19 +516,23 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
-  /** Prüfung über fertig geübte Wörter, leer, wenn es zu wenige sind */
-  app.get<ReviewQuery>("/api/exam", async (request) => {
-    const tasks = await getExam(db, request.userId, await reviewScope(request));
-    return await Promise.all(tasks.map(async (task) => ({ ...task, card: { ...task.card, examples: await withFurigana(request.userId, task.card.examples) } })));
-  });
+  const tasksWithFurigana = (userId: number, tasks: ExamTask[]) =>
+    Promise.all(tasks.map(async (task) => ({ ...task, card: { ...task.card, examples: await withFurigana(userId, task.card.examples) } })));
 
-  /** Ergebnis eines Worts in der Prüfung */
-  app.post<{ Params: { progressId: string }; Body: { passed?: boolean } }>("/api/exam/:progressId", async (request, reply) => {
-    const progressId = toId(request.params.progressId);
-    const passed = request.body?.passed;
-    if (!progressId || typeof passed !== "boolean") return reply.code(400).send({ error: "Invalid request" });
-    return (await finishExamWord(db, request.userId, progressId, passed)) ? reply.code(204).send() : reply.code(404).send({ error: "Card not found" });
-  });
+  // Prüfung über fertig geübte Wörter (leer, wenn es zu wenige sind) und Auffrischen, dazu das Ergebnis je Wort
+  for (const { path, load, finish } of [
+    { path: "/api/exam", load: getExam, finish: finishExamWord },
+    { path: "/api/brush-up", load: getBrushUp, finish: finishBrushUpWord },
+  ]) {
+    app.get<ReviewQuery>(path, async (request) => await tasksWithFurigana(request.userId, await load(db, request.userId, await reviewScope(request))));
+
+    app.post<{ Params: { progressId: string }; Body: { passed?: boolean } }>(`${path}/:progressId`, async (request, reply) => {
+      const progressId = toId(request.params.progressId);
+      const passed = request.body?.passed;
+      if (!progressId || typeof passed !== "boolean") return reply.code(400).send({ error: "Invalid request" });
+      return (await finish(db, request.userId, progressId, passed)) ? reply.code(204).send() : reply.code(404).send({ error: "Card not found" });
+    });
+  }
 
   /** Eine Folge lernen (PUT) oder nicht mehr lernen (DELETE) */
   app.route<{ Params: { id: string } }>({

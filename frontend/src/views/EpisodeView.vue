@@ -103,6 +103,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           :book="chapter"
           @changed="load"
         />
+        <RouterLink v-if="reviewCounts?.brushUp" :to="{ name: 'brush-up', query: { episode: id } }" class="button">{{ t("Brush up") }}</RouterLink>
         <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
           {{ t(reviewLabels[kind]) }}
         </RouterLink>

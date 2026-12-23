@@ -485,6 +485,9 @@ watch(
         {{ t("Press “+ Study” on a series, movie or book to learn its words, or mark single words with “Learn” in an episode or chapter.") }}
       </p>
       <ExamOffer v-if="counts?.exam" :words="counts.exam" :query="$route.query" />
+      <div v-if="counts?.brushUp" class="review-extra">
+        <RouterLink :to="{ name: 'brush-up', query: $route.query }" class="button">{{ t("Brush up learned words") }}</RouterLink>
+      </div>
       <div v-if="counts?.learningSoon" class="review-extra">
         <button type="button" :disabled="busy" @click="reviewSoon">
           {{ t("Repeat {n} card now|Repeat {n} cards now", { n: counts.learningSoon }) }}
