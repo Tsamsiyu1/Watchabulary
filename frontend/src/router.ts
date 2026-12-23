@@ -2,10 +2,12 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { onUnauthorized } from "./api/client";
 import { authConfig, currentUser, loadSession } from "./auth";
+import { languagesChosen, settingsOf } from "./settings";
 import AccountView from "./views/AccountView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
 import HomeView from "./views/HomeView.vue";
 import JlptView from "./views/JlptView.vue";
+import LanguagesView from "./views/LanguagesView.vue";
 import ListsView from "./views/ListsView.vue";
 import ListView from "./views/ListView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -21,7 +23,7 @@ export const router = createRouter({
     { path: "/", name: "home", component: HomeView },
     { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },
-    { path: "/jlpt/:level([1-5])", name: "jlpt", component: JlptView, props: (route) => ({ level: Number(route.params.level) }) },
+    { path: "/jlpt/:level([1-6])", name: "jlpt", component: JlptView, props: (route) => ({ level: Number(route.params.level) }) },
     { path: "/lists", name: "lists", component: ListsView },
     { path: "/lists/:id(\\d+)", name: "list", component: ListView, props: (route) => ({ id: Number(route.params.id) }) },
     {
@@ -32,7 +34,7 @@ export const router = createRouter({
         episode: query.episode ? Number(query.episode) : null,
         series: query.series ? Number(query.series) : null,
         season: query.season === undefined ? undefined : query.season === "none" ? null : Number(query.season),
-        jlpt: query.jlpt === "all" ? "all" : /^[1-5]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
+        jlpt: query.jlpt === "all" ? "all" : /^[1-6]$/.test(String(query.jlpt)) ? Number(query.jlpt) : null,
         list: query.list ? Number(query.list) : null,
         prepare: query.prepare === "true",
       }),
@@ -62,6 +64,7 @@ export const router = createRouter({
       meta: { admin: true },
     },
     { path: "/settings/:rest(.*)?", redirect: "/settings/import" },
+    { path: "/languages", name: "languages", component: LanguagesView },
     { path: "/setup", name: "setup", component: SetupView, meta: { public: true } },
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
   ],
@@ -73,6 +76,14 @@ router.beforeEach(async (to) => {
   if (!user && authConfig.value.setupRequired) return to.name === "setup" ? undefined : { name: "setup" };
   if (to.name === "setup") return { name: "home" };
   if (!user && !to.meta.public) return { name: "login", query: { redirect: to.fullPath } };
+  if (user) {
+    // Scheitert das Laden, soll die Seite selbst den Fehler zeigen
+    await settingsOf(user.id).catch(() => {});
+    if (!languagesChosen.value && to.name !== "languages") {
+      return { name: "languages", query: { redirect: to.name === "login" ? String(to.query.redirect ?? "/") : to.fullPath } };
+    }
+    if (languagesChosen.value && to.name === "languages") return { name: "account" };
+  }
   if (to.meta.admin && !user?.isAdmin) return { name: "home" };
   if (user && to.name === "login") return { name: "home" };
 });

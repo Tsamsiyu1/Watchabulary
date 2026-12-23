@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Db } from "../db/index.js";
-import { DEFAULT_LEARNING_LANGUAGE, LANGUAGE_NAMES, learningLanguages } from "../languages.js";
+import { DEFAULT_LEARNING_LANGUAGE, LANGUAGE_NAMES, learningLanguages, type LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
 import { getLanguages } from "../users/settings.js";
 import { createList, getListWords, getOwnList, ListError, MAX_WORDS_PER_LIST, prepareWords, type AddResult } from "./lists.js";
@@ -13,8 +13,10 @@ import { createList, getListWords, getOwnList, ListError, MAX_WORDS_PER_LIST, pr
 const FORMAT = "watchabulary-list";
 /** 2: mit Sprache. Japanische Listen behalten 1, damit auch ältere Versionen der App sie lesen. */
 const VERSION = 2;
-const ATTRIBUTION =
-  "Dictionary meanings and readings: JMdict/EDICT and JMnedict, © EDRDG, CC BY-SA 4.0, https://www.edrdg.org/edrdg/licence.html";
+const ATTRIBUTIONS: Record<LearningLanguage, string> = {
+  ja: "Dictionary meanings and readings: JMdict/EDICT and JMnedict, © EDRDG, CC BY-SA 4.0, https://www.edrdg.org/edrdg/licence.html",
+  en: "Dictionary meanings: WikDict (from Wiktionary), CC BY-SA 4.0, https://www.wikdict.com/page/about",
+};
 
 const text = (max: number) => z.string().trim().max(max);
 const number = z.number().int().min(0).max(100_000).nullable().default(null);
@@ -62,7 +64,7 @@ export async function exportList(db: Db, userId: number, id: number): Promise<Li
     name,
     description,
     author,
-    attribution: ATTRIBUTION,
+    attribution: ATTRIBUTIONS[language],
     words: words.map(({ baseForm, pos, reading, meanings, note, source }) => ({ word: baseForm, pos, reading, meanings, note, source })),
   };
 }

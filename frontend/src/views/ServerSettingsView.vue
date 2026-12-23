@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 
 import { api, type Access, type AdminTitle, type ServerSettings } from "../api/client";
 import { loadConfig } from "../auth";
+import { learningLanguage } from "../settings";
 import AccessEditor from "../components/AccessEditor.vue";
 import AgeRatings from "../components/AgeRatings.vue";
 import { connectionTabs, type ConnectionTab } from "../connections";
@@ -101,7 +102,7 @@ watch(
 );
 
 const loadOpenWords = async () => {
-  const page = await api.listWords("attention").catch(() => null);
+  const page = await api.listWords(learningLanguage.value, "attention").catch(() => null);
   if (page) openWords.value = page.counts.attention;
 };
 

@@ -9,10 +9,11 @@ import SceneClip from "../components/SceneClip.vue";
 import SentenceText from "../components/SentenceText.vue";
 import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
+import { levelName, levelTest } from "../languages";
 import { isPhone } from "../layout";
 import { playback } from "../playback";
 import { currentScene, playScene, sceneOf } from "../scene";
-import { largePlayer, learningMode, refreshDueCounts } from "../settings";
+import { largePlayer, learningLanguage, learningMode, nativeLanguage, refreshDueCounts } from "../settings";
 import { canPlay, videoMode, videosAllowed } from "../videos";
 
 const props = defineProps<{
@@ -20,7 +21,7 @@ const props = defineProps<{
   series: number | null;
   /** Staffel der Serie, null = Folgen ohne Staffel, undefined = alle */
   season?: number | null;
-  /** Nur Wörter dieser JLPT-Stufe, aus allen Serien */
+  /** Nur Wörter dieser Stufe (JLPT oder CEFR), aus allen Serien */
   jlpt?: number | "all" | null;
   /** Nur Wörter dieser Vokabelliste */
   list?: number | null;
@@ -29,7 +30,7 @@ const props = defineProps<{
 }>();
 
 const scope = computed(() => ({ mediaUnitId: props.episode, mediaId: props.series, season: props.season, jlpt: props.jlpt, prepare: props.prepare, list: props.list }));
-const jlptName = computed(() => (props.jlpt === "all" ? "JLPT" : `N${props.jlpt}`));
+const jlptName = computed(() => (typeof props.jlpt === "number" ? levelName(learningLanguage.value, props.jlpt) : levelTest(learningLanguage.value)));
 
 const card = ref<ReviewCard | null>(null);
 const counts = ref<ReviewCounts | null>(null);
@@ -381,7 +382,7 @@ watch(
 
       <figure v-if="passage" class="book-passage">
         <blockquote><SentenceText :example="passage" /></blockquote>
-        <figcaption v-if="revealed && translation" class="flash-translation" lang="en">{{ translation.sentence }}</figcaption>
+        <figcaption v-if="revealed && translation" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</figcaption>
       </figure>
 
       <div v-if="concealed" class="flash-front">
@@ -399,7 +400,7 @@ watch(
           :reading="(revealed || showFurigana) && card.kind === 'lemma' ? card.reading : null"
         />
         <p v-if="card.examples[0] && !passage" class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
-        <p v-if="revealed && translation && !passage" class="flash-translation" lang="en">{{ translation.sentence }}</p>
+        <p v-if="revealed && translation && !passage" class="flash-translation" :lang="nativeLanguage">{{ translation.sentence }}</p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
@@ -423,7 +424,7 @@ watch(
           <span v-if="card.baseMeanings.length">{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
         <p v-if="card.grammar" class="grammar">{{ card.grammar }}</p>
-        <p v-if="translation" class="flash-in-sentence" lang="en">
+        <p v-if="translation" class="flash-in-sentence" :lang="nativeLanguage">
           <span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong>
         </p>
         <p v-else-if="translationError" class="muted hint">No translation of the sentence: {{ translationError }}</p>

@@ -5,7 +5,9 @@ import { useRoute } from "vue-router";
 import { api, type AdminWord, type WordFilter, type WordPage } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
-import { refreshDueCounts } from "../settings";
+import type { LearningLanguage } from "../languages";
+import { learningLanguage, nativeLanguage, refreshDueCounts } from "../settings";
+import LanguageTabs from "./LanguageTabs.vue";
 
 /** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
 const emit = defineEmits<{ open: [count: number] }>();
@@ -23,9 +25,10 @@ const hints: Record<WordFilter, string> = {
 };
 const posLabels: Record<string, string> = {
   NOUN: "noun", VERB: "verb", ADJ: "adjective", ADV: "adverb", PRON: "pronoun", DET: "determiner",
-  INTJ: "interjection", CONJ: "conjunction", PREFIX: "prefix", SUFFIX: "suffix",
+  INTJ: "interjection", CONJ: "conjunction", PREP: "preposition", NUM: "number", PREFIX: "prefix", SUFFIX: "suffix",
 };
 
+const language = ref<LearningLanguage>(learningLanguage.value);
 const initialSearch = typeof route.query.search === "string" ? route.query.search : "";
 const filter = ref<WordFilter>(initialSearch ? "all" : "attention");
 const search = ref(initialSearch);
@@ -54,10 +57,10 @@ const count = (n: number) => `${number(n)} ${n === 1 ? "word" : "words"}`;
 let latest = 0;
 async function load(offset = 0) {
   const request = ++latest;
-  const next = await api.listWords(filter.value, search.value, offset);
+  const next = await api.listWords(language.value, filter.value, search.value, offset);
   if (request !== latest) return;
   page.value = offset ? { ...next, words: [...words.value, ...next.words] } : next;
-  emit("open", next.counts.attention);
+  if (language.value === learningLanguage.value) emit("open", next.counts.attention);
 }
 
 async function run(action: () => Promise<string | void>) {
@@ -80,7 +83,7 @@ function reset() {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-watch(filter, reset);
+watch([language, filter], reset);
 watch(search, () => {
   clearTimeout(timer);
   timer = setTimeout(reset, 250);
@@ -102,10 +105,10 @@ function drop(ids: number[]) {
 }
 
 async function refreshCounts() {
-  const next = await api.listWords(filter.value, search.value);
+  const next = await api.listWords(language.value, filter.value, search.value);
   if (page.value) page.value = { ...page.value, counts: next.counts, total: next.total };
   if (words.value.length === 0) page.value = next;
-  emit("open", next.counts.attention);
+  if (language.value === learningLanguage.value) emit("open", next.counts.attention);
   await refreshDueCounts();
 }
 
@@ -134,7 +137,7 @@ async function lookup(word: AdminWord) {
   lookupError.value = null;
   busy.value = true;
   try {
-    const entry = await api.lookupWord(form.lookup, word.pos);
+    const entry = await api.lookupWord(language.value, form.lookup, word.pos);
     form.meanings = entry.meanings.join("\n");
     // Die Lesung gehört nur dann zum Wort, wenn es dieselbe Schreibweise ist
     if (entry.reading && form.lookup.trim() === word.baseForm) form.reading = entry.reading;
@@ -198,6 +201,7 @@ onMounted(async () => {
 <template>
   <section class="card word-manager">
     <h2>Words</h2>
+    <LanguageTabs v-model="language" label="Language of the words" />
     <div class="subtitle-sources" role="group" aria-label="Which words">
       <button
         v-for="entry in filters"
@@ -219,7 +223,7 @@ onMounted(async () => {
     </p>
 
     <div class="word-bar">
-      <input v-model="search" type="search" placeholder="Search (word, reading, meaning)" aria-label="Search words" />
+      <input v-model="search" type="search" :placeholder="language === 'ja' ? 'Search (word, reading, meaning)' : 'Search (word, meaning)'" aria-label="Search words" />
       <label class="check"><input type="checkbox" :checked="allSelected" :disabled="!words.length" @change="toggleAll" /> Select all shown</label>
       <button
         type="button"
@@ -242,14 +246,14 @@ onMounted(async () => {
         <div class="word-row">
           <input type="checkbox" :checked="selected.has(word.id)" :aria-label="`Select ${word.baseForm}`" @change="toggle(word.id)" />
           <div>
-            <strong lang="ja">{{ word.baseForm }}</strong>
-            <span v-if="word.reading" lang="ja">（{{ word.reading }}）</span>
+            <strong :lang="language">{{ word.baseForm }}</strong>
+            <span v-if="word.reading" :lang="language">（{{ word.reading }}）</span>
             <span class="muted"> {{ posLabels[word.pos] ?? word.pos.toLowerCase() }} · {{ word.occurrenceCount }}×</span>
             <p>{{ word.meanings.join(", ") || "No meaning" }}</p>
-            <p v-if="word.example" class="muted" lang="ja">
+            <p v-if="word.example" class="muted" :lang="language">
               {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
             </p>
-            <p v-if="sentences.has(word.id)" lang="en">{{ sentences.get(word.id) }}</p>
+            <p v-if="sentences.has(word.id)" :lang="nativeLanguage">{{ sentences.get(word.id) }}</p>
           </div>
           <div class="user-actions">
             <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
@@ -267,9 +271,9 @@ onMounted(async () => {
           </div>
         </div>
         <form v-if="editing === word.id" class="stack" @submit.prevent="save(word)">
-          <label>
+          <label v-if="language === 'ja'">
             Reading
-            <input v-model="form.reading" lang="ja" maxlength="100" />
+            <input v-model="form.reading" :lang="language" maxlength="100" />
           </label>
           <label>
             Meanings (one per line)
@@ -278,7 +282,7 @@ onMounted(async () => {
           <label>
             Take the meanings from this dictionary entry
             <span class="lookup">
-              <input v-model="form.lookup" lang="ja" maxlength="100" @keydown.enter.prevent="lookup(word)" />
+              <input v-model="form.lookup" :lang="language" maxlength="100" @keydown.enter.prevent="lookup(word)" />
               <button type="button" :disabled="busy || !form.lookup.trim()" @click="lookup(word)">Look up</button>
             </span>
           </label>

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import { api, type ServerStats } from "../api/client";
+import { learningLanguages, levelName, levelTest } from "../languages";
 import DayChart, { type ChartDay } from "./DayChart.vue";
 
 /** Zahlen über alle Nutzer. Die eigenen stehen unter „Statistics“ in der Kopfzeile (StatsView). */
@@ -31,19 +32,28 @@ const library = computed(() =>
   }),
 );
 
-const jlpt = computed(() =>
-  (stats.value?.jlpt ?? []).map((row) => ({
-    ...row,
-    covered: percent(row.inMedia, row.listTotal),
-    learnedWidth: percent(row.learned, row.listTotal),
-    // Schmal genug, dass beide Teile zusammen nie über den Balken hinausgehen
-    seenWidth: percent(row.inMedia, row.listTotal) - percent(row.learned, row.listTotal),
-  })),
+/** Je Lernsprache, wie viele Wörter der Stufen in den Medien vorkommen. Ohne ein einziges Wort bleibt die Sprache weg. */
+const coverage = computed(() =>
+  learningLanguages
+    .map((language) => {
+      const rows = (language === "en" ? stats.value?.cefr : stats.value?.jlpt) ?? [];
+      const sum = (key: "inMedia" | "listTotal") => rows.reduce((total, row) => total + row[key], 0);
+      return {
+        test: levelTest(language),
+        inMedia: sum("inMedia"),
+        listTotal: sum("listTotal"),
+        rows: rows.map((row) => ({
+          ...row,
+          name: levelName(language, row.level),
+          covered: percent(row.inMedia, row.listTotal),
+          learnedWidth: percent(row.learned, row.listTotal),
+          // Schmal genug, dass beide Teile zusammen nie über den Balken hinausgehen
+          seenWidth: percent(row.inMedia, row.listTotal) - percent(row.learned, row.listTotal),
+        })),
+      };
+    })
+    .filter((entry) => entry.inMedia > 0),
 );
-const jlptTotal = computed(() => {
-  const sum = (key: "inMedia" | "listTotal") => jlpt.value.reduce((total, row) => total + row[key], 0);
-  return { inMedia: sum("inMedia"), listTotal: sum("listTotal") };
-});
 
 const history = computed(() => stats.value?.learning.history.slice(-range.value) ?? []);
 const reviews = computed(() => history.value.reduce((sum, day) => sum + day.reviews, 0));
@@ -109,14 +119,14 @@ onMounted(async () => {
         </template>
       </section>
 
-      <section class="card jlpt-overview server-jlpt">
-        <h2>JLPT coverage</h2>
+      <section v-for="entry in coverage" :key="entry.test" class="card jlpt-overview server-jlpt">
+        <h2>{{ entry.test }} coverage</h2>
         <p class="muted hint">
-          {{ count(jlptTotal.inMedia) }} of {{ count(jlptTotal.listTotal) }} words on the JLPT lists appear in your media ({{ percent(jlptTotal.inMedia, jlptTotal.listTotal) }}%).
+          {{ count(entry.inMedia) }} of {{ count(entry.listTotal) }} words on the {{ entry.test }} lists appear in your media ({{ percent(entry.inMedia, entry.listTotal) }}%).
         </p>
         <ul>
-          <li v-for="row in jlpt" :key="row.level">
-            <span :class="['jlpt-badge', `jlpt-n${row.level}`]">N{{ row.level }}</span>
+          <li v-for="row in entry.rows" :key="row.level">
+            <span :class="['jlpt-badge', `jlpt-n${row.level}`]">{{ row.name }}</span>
             <div class="jlpt-bar" :title="`${count(row.learned)} learned by at least one user · ${count(row.inMedia)} appear in your media · ${count(row.listTotal)} on the list`">
               <div class="segment learned" :style="{ width: `${row.learnedWidth}%` }" />
               <div class="segment seen" :style="{ width: `${row.seenWidth}%` }" />

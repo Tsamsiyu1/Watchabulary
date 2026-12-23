@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { api, type ListVocabularyItem } from "../api/client";
+import { learningLanguage } from "../settings";
 
 /** Lesung, Bedeutung und Notiz eines Wortes, nur für diese Liste. */
 const props = defineProps<{ listId: number; item: ListVocabularyItem }>();
@@ -64,7 +65,7 @@ const remove = () => run(() => api.removeListWord(props.listId, props.item.listW
   <form class="list-word stack" @submit.prevent="save()">
     <h3>In this list</h3>
     <p v-if="source" class="muted">From {{ source }}</p>
-    <label>Reading<input v-model="reading" lang="ja" maxlength="100" /></label>
+    <label v-if="learningLanguage === 'ja'">Reading<input v-model="reading" :lang="learningLanguage" maxlength="100" /></label>
     <label>
       Meanings, one per line
       <textarea v-model="meanings" rows="3" />

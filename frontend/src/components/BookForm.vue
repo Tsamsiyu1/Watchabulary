@@ -3,7 +3,10 @@ import { ref } from "vue";
 
 import { api, ApiError, type BookImportResult } from "../api/client";
 
+import { languageNames, type LearningLanguage } from "../languages";
+
 /** Buch als Datei importieren. Titel, Autor, Kapitel und Titelbild liest der Server aus der Datei. */
+const props = defineProps<{ language: LearningLanguage }>();
 const emit = defineEmits<{ imported: [BookImportResult] }>();
 
 const file = ref<File | null>(null);
@@ -28,6 +31,7 @@ async function submit(replace = false) {
   error.value = null;
   conflict.value = false;
   const form = new FormData();
+  form.append("language", props.language);
   if (title.value.trim()) form.append("title", title.value.trim());
   if (replace) form.append("replace", "true");
   form.append("file", file.value);
@@ -47,7 +51,7 @@ async function submit(replace = false) {
 <template>
   <form class="card import-form" @submit.prevent="submit()">
     <h2>Import a book</h2>
-    <p class="muted">EPUB or MOBI (also AZW and AZW3), without copy protection. If you can choose, take EPUB.</p>
+    <p class="muted">{{ languageNames[language] }} books as EPUB or MOBI (also AZW and AZW3), without copy protection. If you can choose, take EPUB.</p>
 
     <label class="file-drop">
       <input type="file" accept=".epub,.kepub,.mobi,.azw,.azw3,application/epub+zip,application/x-mobipocket-ebook" @change="onFile" />

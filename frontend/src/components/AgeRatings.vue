@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 
 import { agesWith, libraryName } from "../access";
 import { api, countLabel, type AdminTitle } from "../api/client";
+import { languageNames } from "../languages";
 
 /** Altersfreigaben der Titel. Sie kommen aus Jellyfin oder von TMDB und lassen sich von Hand ändern. */
 const titles = ref<AdminTitle[]>([]);
@@ -11,6 +12,8 @@ const busy = ref(false);
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
 
+/** Die Sprache steht nur dabei, wenn es mehrere gibt */
+const mixed = computed(() => new Set(titles.value.map((title) => title.language)).size > 1);
 const unrated = computed(() => titles.value.filter((title) => title.ageRating === null).length);
 const sources = { manual: "Set by hand", jellyfin: "From Jellyfin", tmdb: "From TMDB" };
 
@@ -72,7 +75,7 @@ onMounted(async () => {
         <li v-for="title in titles" :key="title.id">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ [libraryName(title.type), title.ageRatingSource && sources[title.ageRatingSource]].filter(Boolean).join(" · ") }}</small>
+            <small class="muted">{{ [mixed && languageNames[title.language], libraryName(title.type), title.ageRatingSource && sources[title.ageRatingSource]].filter(Boolean).join(" · ") }}</small>
           </span>
           <select
             :value="title.ageRatingSource === 'manual' ? String(title.ageRating) : 'auto'"

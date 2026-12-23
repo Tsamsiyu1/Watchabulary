@@ -13,6 +13,7 @@ import {
   type ReviewExample,
   type VocabularyItem,
 } from "../api/client";
+import { learningLanguage } from "../settings";
 import { currentUser } from "../auth";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
@@ -92,11 +93,11 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
   <aside class="card panel">
     <button type="button" class="close" aria-label="Close" @click="$emit('close')">×</button>
 
-    <h2 lang="ja" class="panel-word">
+    <h2 :lang="learningLanguage" class="panel-word">
       <FuriganaText :text="item.baseForm" :reading="item.reading" />
       <JlptBadge :level="item.jlpt" />
     </h2>
-    <p v-if="item.kind === 'form' && item.text !== item.baseForm" class="panel-form" lang="ja">
+    <p v-if="item.kind === 'form' && item.text !== item.baseForm" class="panel-form" :lang="learningLanguage">
       Form: <strong>{{ item.text }}</strong>
     </p>
     <p v-if="item.grammar" class="grammar">{{ item.grammar }}</p>
@@ -105,11 +106,11 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
       <li v-for="meaning in item.meanings" :key="meaning">{{ meaning }}</li>
     </ul>
     <p v-if="item.baseMeanings.length" class="muted">
-      <span lang="ja">{{ item.baseForm }}</span>: {{ item.baseMeanings.slice(0, 5).join(", ") }}
+      <span :lang="learningLanguage">{{ item.baseForm }}</span>: {{ item.baseMeanings.slice(0, 5).join(", ") }}
     </p>
     <p v-if="!item.meanings.length" class="muted">No meaning in the dictionary, so this word cannot be learned.</p>
 
-    <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" lang="ja">
+    <p v-if="item.kind === 'lemma' && item.forms.length > 1" class="muted" :lang="learningLanguage">
       Forms in {{ unit ? (isChapter(unit.type) ? "this chapter" : "this episode") : "your media" }}: {{ item.forms.join("、") }}
     </p>
 
@@ -148,7 +149,7 @@ const activeStatus = computed<ProgressStatus>(() => (props.item.stage === "learn
           </button>
           <button v-if="canPlay && o.jellyfinItemId && (!unit || unit.studying)" type="button" class="play" title="Watch scene" @click="play(o)">▶</button>
         </div>
-        <div lang="ja">
+        <div :lang="learningLanguage">
           <p v-if="!unit" class="muted occurrence-source">{{ o.source }}</p>
           <template v-if="context[o.subtitleId]">
             <p

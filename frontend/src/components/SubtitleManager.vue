@@ -3,10 +3,17 @@ import { computed, onMounted, ref } from "vue";
 
 import { api, countLabel, isBook, unitLabel, type ImportResult, type Media, type MediaUnit } from "../api/client";
 import { authConfig } from "../auth";
+import { languageNames } from "../languages";
+import { learningLanguage } from "../settings";
 import SubtitleSearch from "./SubtitleSearch.vue";
 
 /** Importiertes in den Server-Einstellungen: Untertitel ändern oder löschen, Bücher löschen. */
-const media = ref<Media[]>([]);
+type Entry = Omit<Media, "progress">;
+const media = ref<Entry[]>([]);
+/** Die Sprache steht nur dabei, wenn es mehrere gibt */
+const mixed = computed(() => new Set(media.value.map((entry) => entry.language)).size > 1);
+/** Die Seiten der Titel zeigen nur, was in der eigenen Lernsprache ist */
+const canOpen = (entry: Entry) => entry.language === learningLanguage.value;
 const loading = ref(true);
 const busy = ref(false);
 const message = ref<string | null>(null);
@@ -16,10 +23,10 @@ const changing = ref<number | null>(null);
 
 const canSearch = computed(() => Boolean(authConfig.value.jellyfin?.connected));
 const lines = (count: number) => countLabel(count, "subtitle line");
-const nameOf = (entry: Media, unit: MediaUnit) => (unit.number === null ? entry.title : `${entry.title}, ${unitLabel(unit)}`);
+const nameOf = (entry: Entry, unit: MediaUnit) => (unit.number === null ? entry.title : `${entry.title}, ${unitLabel(unit)}`);
 
 const load = async () => {
-  media.value = await api.listMedia();
+  media.value = await api.adminMedia();
 };
 
 async function run(action: () => Promise<string>) {
@@ -41,13 +48,13 @@ function toggle(unit: MediaUnit) {
   changing.value = changing.value === unit.id ? null : unit.id;
 }
 
-const onReplaced = (entry: Media, unit: MediaUnit, result: ImportResult) =>
+const onReplaced = (entry: Entry, unit: MediaUnit, result: ImportResult) =>
   run(async () => {
     changing.value = null;
     return `Subtitles changed for ${nameOf(entry, unit)} (${lines(result.subtitleCount)}).`;
   });
 
-function onFile(entry: Media, unit: MediaUnit, event: Event) {
+function onFile(entry: Entry, unit: MediaUnit, event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   // Leeren, damit dieselbe Datei nach einem Fehler noch einmal gewählt werden kann
@@ -60,7 +67,7 @@ function onFile(entry: Media, unit: MediaUnit, event: Event) {
   });
 }
 
-function remove(entry: Media, unit: MediaUnit) {
+function remove(entry: Entry, unit: MediaUnit) {
   const name = nameOf(entry, unit);
   if (!window.confirm(`Delete the subtitles of ${name}? It disappears from the library for everyone. Learned words are kept.`)) return;
   run(async () => {
@@ -69,7 +76,7 @@ function remove(entry: Media, unit: MediaUnit) {
   });
 }
 
-function removeBook(entry: Media) {
+function removeBook(entry: Entry) {
   if (!window.confirm(`Delete the book ${entry.title}? It disappears from the library for everyone. Learned words are kept.`)) return;
   run(async () => {
     await api.deleteMedia(entry.id);
@@ -104,6 +111,7 @@ onMounted(async () => {
       <details v-for="entry in works" :key="entry.id" :open="works.length === 1">
         <summary>
           <strong>{{ entry.title }}</strong>
+          <span v-if="mixed" class="badge">{{ languageNames[entry.language] }}</span>
           <span v-if="entry.units.some((u) => u.number !== null)" class="muted">
             {{ entry.units.length }} {{ entry.units.length === 1 ? "episode" : "episodes" }}
           </span>
@@ -113,7 +121,8 @@ onMounted(async () => {
           <li v-for="unit in entry.units" :key="unit.id">
             <div class="user-row">
               <div>
-                <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">{{ unitLabel(unit) }}</RouterLink>
+                <RouterLink v-if="canOpen(entry)" :to="{ name: 'episode', params: { id: unit.id } }">{{ unitLabel(unit) }}</RouterLink>
+                <span v-else>{{ unitLabel(unit) }}</span>
                 <p class="muted">{{ lines(unit.subtitleCount) }}</p>
               </div>
               <div class="user-actions">
@@ -127,6 +136,7 @@ onMounted(async () => {
               <SubtitleSearch
                 v-if="canSearch && unit.jellyfinItemId"
                 :item-id="unit.jellyfinItemId"
+                :language="entry.language"
                 :media-unit-id="unit.id"
                 @imported="onReplaced(entry, unit, $event)"
                 @close="changing = null"
@@ -150,8 +160,9 @@ onMounted(async () => {
       <ul class="user-list">
         <li v-for="entry in books" :key="entry.id" class="user-row">
           <div>
-            <RouterLink :to="{ name: 'series', params: { id: entry.id } }">{{ entry.title }}</RouterLink>
-            <p class="muted">{{ [entry.author, countLabel(entry.units.length, "chapter")].filter(Boolean).join(" · ") }}</p>
+            <RouterLink v-if="canOpen(entry)" :to="{ name: 'series', params: { id: entry.id } }">{{ entry.title }}</RouterLink>
+            <span v-else>{{ entry.title }}</span>
+            <p class="muted">{{ [mixed && languageNames[entry.language], entry.author, countLabel(entry.units.length, "chapter")].filter(Boolean).join(" · ") }}</p>
           </div>
           <div class="user-actions">
             <button type="button" class="danger" :disabled="busy" @click="removeBook(entry)">Delete</button>

@@ -1,3 +1,5 @@
+import type { LearningLanguage, NativeLanguage } from "../languages";
+
 export type LearningMode = "form" | "lemma";
 export type ProgressStatus = "new" | "learning" | "known" | "ignored";
 
@@ -45,7 +47,7 @@ export interface Media {
   title: string;
   /** z. B. "anime", "series", "movie", "book" */
   type: string;
-  language: string;
+  language: LearningLanguage;
   /** Nur bei Büchern */
   author: string | null;
   artwork: { posterUrl: string | null; backdropUrl: string | null };
@@ -72,7 +74,7 @@ export interface VocabularyItem {
   firstSubtitleId: number;
   status: ProgressStatus;
   stage: Stage;
-  /** JLPT-Stufe (5 = N5 … 1 = N1) */
+  /** Stufe nach JLPT (5 = N5 … 1 = N1) oder bei Englisch CEFR (6 = A1 … 1 = C2) */
   jlpt: number | null;
 }
 
@@ -131,7 +133,7 @@ export interface VocabularyListSummary extends ListDetails {
 
 export interface AddToListResult {
   added: number;
-  /** Schon in der Liste oder kein japanisches Wort */
+  /** Schon in der Liste oder kein Wort der Lernsprache */
   skipped: number;
 }
 
@@ -166,12 +168,20 @@ export interface LearningStats {
   forecast: { date: string; learned: number; learning: number }[];
 }
 
+export interface LevelCoverage {
+  level: number;
+  listTotal: number;
+  inMedia: number;
+  learned: number;
+}
+
 /** Zahlen über alle Nutzer für den Adminbereich. Wörter sind Grundformen ohne Partikel und Ähnliches. */
 export interface ServerStats {
   vocabulary: { words: number; forms: number; withoutMeaning: number; learned: number; learning: number };
   library: { lines: number; types: { type: string; titles: number; units: number }[] };
   /** `learned`: von mindestens einem Nutzer */
-  jlpt: { level: number; listTotal: number; inMedia: number; learned: number }[];
+  jlpt: LevelCoverage[];
+  cefr: LevelCoverage[];
   learning: {
     users: number;
     activeLast7Days: number;
@@ -304,6 +314,9 @@ export interface ThemeColors {
 }
 
 export interface Settings {
+  /** null, solange noch nichts gewählt ist */
+  nativeLanguage: NativeLanguage | null;
+  learningLanguage: LearningLanguage | null;
   learningMode: LearningMode;
   newCardsPerDay: number;
   /** Reihenfolge neuer Karten: wie in der Serie, einfache oder häufige zuerst */
@@ -400,6 +413,7 @@ export interface AdminTitle {
   id: number;
   title: string;
   type: string;
+  language: LearningLanguage;
   /** Alter in Jahren, null = unbekannt */
   ageRating: number | null;
   ageRatingSource: "manual" | "jellyfin" | "tmdb" | null;
@@ -471,10 +485,10 @@ export interface Reminder {
 }
 
 export interface DictionaryStatus {
-  installed: boolean;
+  /** Je Lernsprache ein Wörterbuch, `words` sind die importierten Wörter */
+  languages: Record<LearningLanguage, { installed: boolean; words: { total: number; withoutMeaning: number } }>;
   running: { step: string; percent: number } | null;
   error: string | null;
-  words: { total: number; withoutMeaning: number };
 }
 
 export interface JellyfinItem {
@@ -498,15 +512,15 @@ export interface JellyfinSubtitleTrack {
   external: boolean;
   isDefault: boolean;
   textBased: boolean;
-  /** null = Sprache nicht angegeben */
-  japanese: boolean | null;
+  /** In der gesuchten Sprache? null = Sprache nicht angegeben */
+  inLanguage: boolean | null;
 }
 
 export interface JellyfinMediaSource {
   id: string;
   name: string;
   subtitles: JellyfinSubtitleTrack[];
-  japaneseAudioIndex: number | null;
+  audioIndex: number | null;
 }
 
 /** Über Jellyfin im Netz gefundener Untertitel */
@@ -659,18 +673,18 @@ export const api = {
     request<void>(`/api/admin/users/${id}/password`, json("POST", { newPassword })),
   serverStats: () => request<ServerStats>(`/api/admin/stats?${timeZoneQuery()}`),
   serverVersion: () => request<{ version: string; commit: string | null }>("/api/admin/version"),
-  listWords: (filter: WordFilter, search = "", offset = 0) =>
-    request<WordPage>(`/api/admin/words?${new URLSearchParams({ filter, search, offset: String(offset) })}`),
+  listWords: (language: LearningLanguage, filter: WordFilter, search = "", offset = 0) =>
+    request<WordPage>(`/api/admin/words?${new URLSearchParams({ language, filter, search, offset: String(offset) })}`),
   updateWord: (id: number, change: { reading: string | null; meanings: string[] }) =>
     request<void>(`/api/admin/words/${id}`, json("PUT", change)),
   setWordsRemoved: (ids: number[], removed: boolean) =>
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
-  lookupWord: (word: string, pos: string) =>
-    request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ word, pos })}`),
+  lookupWord: (language: LearningLanguage, word: string, pos: string) =>
+    request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ language, word, pos })}`),
   /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */
   translateWord: (id: number) => request<{ meaning: string; sentence: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
-  installDictionary: () => request<DictionaryStatus>("/api/admin/dictionary/install", { method: "POST" }),
+  installDictionary: (language: LearningLanguage) => request<DictionaryStatus>("/api/admin/dictionary/install", json("POST", { language })),
   setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),
   defaultAccess: () => request<Access>("/api/admin/default-access"),
   saveDefaultAccess: (access: Access) => request<Access>("/api/admin/default-access", json("PUT", access)),
@@ -683,11 +697,14 @@ export const api = {
 
   jellyfinLibrary: (search: string) =>
     request<JellyfinItem[]>(`/api/jellyfin/library?search=${encodeURIComponent(search)}`),
-  jellyfinEpisodes: (seriesId: string) => request<JellyfinItem[]>(`/api/jellyfin/series/${seriesId}/episodes`),
-  jellyfinSources: (itemId: string) => request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources`),
-  jellyfinSubtitleSearch: (itemId: string, source: SubtitleSource) =>
-    request<SubtitleSearchResult>(`/api/jellyfin/items/${itemId}/subtitle-search?source=${source}`),
-  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string; mediaUnitId?: number; replace?: boolean }) =>
+  jellyfinEpisodes: (seriesId: string, language: LearningLanguage) =>
+    request<JellyfinItem[]>(`/api/jellyfin/series/${seriesId}/episodes?language=${language}`),
+  /** Ohne Sprache gilt die Lernsprache */
+  jellyfinSources: (itemId: string, language?: LearningLanguage) =>
+    request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources${language ? `?language=${language}` : ""}`),
+  jellyfinSubtitleSearch: (itemId: string, source: SubtitleSource, language: LearningLanguage) =>
+    request<SubtitleSearchResult>(`/api/jellyfin/items/${itemId}/subtitle-search?source=${source}&language=${language}`),
+  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string; mediaUnitId?: number; replace?: boolean; language: LearningLanguage }) =>
     request<ImportResult>("/api/jellyfin/import", json("POST", body)),
 
   reviewCounts: (scope?: StudyScope) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(scope)}`),
@@ -721,6 +738,8 @@ export const api = {
   exportAnki: (words: AnkiWords) =>
     download(`/api/export/anki?${new URLSearchParams({ words, dayStart: learningDayStart().toISOString() })}`),
 
+  /** Alles Importierte in allen Sprachen */
+  adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
@@ -774,9 +793,10 @@ export const api = {
   importSubtitles: (form: FormData) => request<ImportResult>("/api/import", { method: "POST", body: form }),
   importBook: (form: FormData) => request<BookImportResult>("/api/books/import", { method: "POST", body: form }),
   /** Seite mit Büchern aus BookOrbit, die erste ist 0 */
-  bookOrbitBooks: (search: string, page: number) =>
-    request<{ total: number; books: BookOrbitBook[] }>(`/api/bookorbit/books?${new URLSearchParams({ search, page: String(page) })}`),
-  bookOrbitImport: (bookId: number, replace = false) => request<BookImportResult>("/api/bookorbit/import", json("POST", { bookId, replace })),
+  bookOrbitBooks: (language: LearningLanguage, search: string, page: number) =>
+    request<{ total: number; books: BookOrbitBook[] }>(`/api/bookorbit/books?${new URLSearchParams({ language, search, page: String(page) })}`),
+  bookOrbitImport: (language: LearningLanguage, bookId: number, replace = false) =>
+    request<BookImportResult>("/api/bookorbit/import", json("POST", { language, bookId, replace })),
 };
 
 /** 83456 ms → "1:23" bzw. "1:02:03" */

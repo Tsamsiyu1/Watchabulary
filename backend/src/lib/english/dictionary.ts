@@ -29,6 +29,25 @@ const isWordClass = (lexentry: string, pos: string): boolean => {
   return WORD_CLASSES[pos]?.test(name) ?? false;
 };
 
+/** Britische und amerikanische Endungen, in Wiktionary steht oft nur unter einer davon eine Übersetzung */
+const SPELLINGS: [RegExp, string][] = [
+  [/our$/, "or"],
+  [/or$/, "our"],
+  [/([iy])se$/, "$1ze"],
+  [/([iy])ze$/, "$1se"],
+  [/tre$/, "ter"],
+  [/ter$/, "tre"],
+  [/ogue$/, "og"],
+  [/og$/, "ogue"],
+];
+
+/** Schreibweisen, unter denen gesucht wird, die eigene zuerst */
+const spellingsOf = (word: string): Set<string> => {
+  const lower = word.toLowerCase();
+  const other = SPELLINGS.filter(([ending]) => ending.test(lower)).map(([ending, replacement]) => lower.replace(ending, replacement));
+  return new Set([word, lower, word.charAt(0).toUpperCase() + word.slice(1), ...other]);
+};
+
 interface Row {
   lexentry: string | null;
   translations: string | null;
@@ -58,7 +77,7 @@ export class WikdictDictionary implements Dictionary {
   }
 
   async lookup(baseForm: string, pos: string): Promise<DictionaryEntry | null> {
-    for (const word of new Set([baseForm, baseForm.toLowerCase(), baseForm.charAt(0).toUpperCase() + baseForm.slice(1)])) {
+    for (const word of spellingsOf(baseForm)) {
       // Passt die Wortart nirgends, hilft die Übersetzung einer anderen immer noch weiter
       const matching = this.bySense.all(word).filter((row) => isWordClass(row.lexentry ?? "", pos));
       const rows = matching.length > 0 ? matching : this.simple.all(word);

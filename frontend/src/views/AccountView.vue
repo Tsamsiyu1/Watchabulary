@@ -3,9 +3,11 @@ import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import AppearanceSettings from "../components/AppearanceSettings.vue";
+import LanguageForm from "../components/LanguageForm.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
-import { largePlayer, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
+import { languageNames, levelTest } from "../languages";
+import { largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
 import { useSignOut } from "../sign-out";
 
 import {
@@ -102,6 +104,12 @@ async function linkOidc() {
       <button type="button" @click="signOut">Sign out</button>
     </section>
 
+    <section class="card">
+      <h2>Languages</h2>
+      <p class="muted">You only see titles and words in the language you learn. Your progress in the other one is kept.</p>
+      <LanguageForm @saved="message = `You are learning ${languageNames[learningLanguage]} now.`" />
+    </section>
+
     <section v-if="authConfig.passwordLogin" class="card">
       <h2>{{ currentUser.hasPassword ? "Change password" : "Set password" }}</h2>
       <p v-if="!currentUser.hasPassword" class="muted">
@@ -132,7 +140,7 @@ async function linkOidc() {
           Order of new words
           <select v-model="order">
             <option value="appearance">First appearance, as in the series or book</option>
-            <option value="easy">Easy words first, by JLPT level</option>
+            <option value="easy">Easy words first, by {{ levelTest(learningLanguage) }} level</option>
             <option value="common">Most common words first</option>
           </select>
         </label>

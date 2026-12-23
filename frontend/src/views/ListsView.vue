@@ -4,7 +4,8 @@ import { useRouter } from "vue-router";
 
 import { api, type ListDetails, type VocabularyListSummary } from "../api/client";
 import ListForm from "../components/ListForm.vue";
-import { learningMode } from "../settings";
+import { languageNames } from "../languages";
+import { learningLanguage, learningMode } from "../settings";
 
 /** Eigene Vokabellisten: anlegen, öffnen und Dateien anderer importieren. */
 const router = useRouter();
@@ -59,7 +60,7 @@ function importFile(event: Event) {
     const { id, added, skipped } = await api.importList(content);
     lists.value = await api.lists();
     const name = lists.value.find((list) => list.id === id)?.name ?? file.name;
-    imported.value = { id, text: `“${name}” imported with ${words(added)}${skipped ? `, ${skipped} skipped (duplicates or not Japanese)` : ""}.` };
+    imported.value = { id, text: `“${name}” imported with ${words(added)}${skipped ? `, ${skipped} skipped (duplicates or not ${languageNames[learningLanguage.value]})` : ""}.` };
   });
 }
 

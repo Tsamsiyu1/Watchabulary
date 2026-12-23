@@ -1,7 +1,7 @@
 # Watchabulary
 
-Japanisch lernen mit den Untertiteln der Serien und Filme, die man sowieso schaut, und mit den Büchern, die man liest.
-Eine Untertiteldatei oder ein Buch (EPUB, MOBI) wird importiert, in Lerneinheiten zerlegt und mit Bedeutungen aus JMdict angereichert.
+Japanisch oder Englisch lernen mit den Untertiteln der Serien und Filme, die man sowieso schaut, und mit den Büchern, die man liest.
+Eine Untertiteldatei oder ein Buch (EPUB, MOBI) wird importiert, in Lerneinheiten zerlegt und mit Bedeutungen aus einem Wörterbuch angereichert.
 Danach lässt sich genau das Vokabular einer Episode oder eines Kapitels lernen.
 
 ## Aufbau
@@ -21,6 +21,7 @@ backend/
     server/              Fastify-API (und Auslieferung des Frontends)
     lib/books/           EPUB- und MOBI-Parser, Kapitel, Sätze
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
+    lib/english/         Tokenizer (winkNLP), Grundformen, WikDict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     lists/               Eigene Vokabellisten, Export und Import als Datei
     users/               Nutzereinstellungen (Lernmodus), Benutzerverwaltung, Zugriff auf Medien
@@ -28,8 +29,20 @@ backend/
   test/                  Vitest
   drizzle/               SQL-Migrationen für SQLite
   drizzle-postgres/      SQL-Migrationen für Postgres
-data/                    Lokale Daten (nicht im Git): Datenbank, JMdict
+data/                    Lokale Daten (nicht im Git): Datenbank, JMdict, WikDict
 ```
+
+## Sprachen
+
+Nach der ersten Anmeldung wählt jeder Nutzer zuerst seine eigene Sprache (Deutsch oder Englisch) und dann die Sprache, die er lernen will (Japanisch oder Englisch). Ändern lässt sich beides unter „Account“ → „Languages“. Englisch lernen geht vorerst nur mit Deutsch als eigener Sprache.
+
+- Bedeutungen und mit DeepL übersetzte Sätze erscheinen in der eigenen Sprache. Gibt es zu einem japanischen Wort keine deutsche Bedeutung, erscheint die englische. Die Oberfläche selbst ist englisch.
+- Bibliothek, Trainer, Statistik und Listen zeigen nur die Lernsprache. Beim Wechseln bleibt der Lernstand der anderen Sprache erhalten.
+- Beim Import legt ein Admin die Sprache fest. Dieselbe Serie kann es in beiden Sprachen geben, sie sind dann zwei Werke.
+- Englische Wörter haben statt der JLPT-Stufe eine CEFR-Stufe (A1 bis C2). Übersicht, Wortlisten und „Learn“ arbeiten damit genauso. Die Listen sind CEFR-J und Octanove (siehe `backend/resources/README.md`).
+- Wer vor Version 0.9 schon ein Konto hatte, lernt unverändert Japanisch mit englischen Bedeutungen.
+
+Die Sprachen stehen in `backend/src/languages.ts` und `frontend/src/languages.ts`. Eine weitere Lernsprache braucht dort einen Eintrag und in `backend/src/lib/language-tools.ts` eine Textanalyse und ein Wörterbuch.
 
 ## Lernmodus: Formen oder Grundformen
 
@@ -146,6 +159,8 @@ Die Zerlegung in Wörter übernimmt [Lindera](https://github.com/lindera/lindera
 UniDic liefert pro Wort Grundform, Lesung und Konjugationsform, erkennt viele Eigennamen und läuft ohne externe Dienste.
 Lesungen werden in dieser Reihenfolge gesetzt: UniDic (passend zum Kontext), JMdict, Furigana aus dem Untertitel. Der Schalter „Furigana“ im Trainer zeigt Lesungen über allen Kanji, auch im Satz und schon vor der Antwort. Ohne ihn erscheint nur die Lesung des Wortes, und erst mit der Antwort.
 
+Englisch zerlegt [winkNLP](https://winkjs.org/wink-nlp/) mit dem Modell `wink-eng-lite-web-model`, ebenfalls ohne externe Dienste. Kurzformen wie „don't“ und „we're“ werden aufgelöst, Hilfsverben, Artikel und Pronomen zählen wie japanische Partikel nicht als Vokabeln.
+
 ## Einrichtung
 
 Voraussetzung: Node.js 24 oder neuer (ts-fsrs 6 verlangt das).
@@ -155,11 +170,13 @@ npm install
 npm run db:migrate -w backend
 ```
 
-### Wörterbuch (JMdict)
+### Wörterbücher (JMdict und WikDict)
 
-Bedeutungen und Lesungen kommen aus JMdict und JMnedict (Namen), aufbereitet von [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). Bei der Ersteinrichtung lädt der Server sie von selbst (rund 40 MB von GitHub). Klappt das nicht, etwa ohne Internet, holt ein Admin es unter „Server settings“ → „Dictionary“ nach. Danach bekommen auch schon importierte Wörter ihre Bedeutung.
+Bedeutungen und Lesungen kommen aus JMdict und JMnedict (Namen), aufbereitet von [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). Der Server lädt sie von selbst (rund 40 MB von GitHub), sobald jemand Japanisch als Lernsprache wählt. Klappt das nicht, etwa ohne Internet, holt ein Admin es unter „Server settings“ → „Dictionary“ nach. Danach bekommen auch schon importierte Wörter ihre Bedeutung.
 
-Beim Lernen einzelner Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
+Für Englisch kommen die deutschen Bedeutungen aus [WikDict](https://www.wikdict.com/) (aus Wiktionary, CC BY-SA 4.0). Die Datei (rund 23 MB von `download.wikdict.com`) lädt der Server, sobald jemand Englisch wählt. Von Hand gehört sie als `en-de.sqlite3` nach `data/wikdict/`.
+
+Beim Lernen einzelner japanischer Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
 
 Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint, und jede Zeile nur einmal (Tabelle `line_translations`).
 
@@ -186,6 +203,7 @@ Pfade und Datenbank lassen sich über Umgebungsvariablen anpassen:
 | `JMDICT_DB_PATH` | `$DATA_DIR/jmdict/db` |
 | `JMNEDICT_JSON_PATH` | neueste `$DATA_DIR/jmdict/jmnedict-*.json` |
 | `JMNEDICT_DB_PATH` | `$DATA_DIR/jmdict/jmnedict-db` |
+| `WIKDICT_PATH` | `$DATA_DIR/wikdict/en-de.sqlite3` |
 | `MEANING_LANGUAGES` | `eng,ger` |
 
 ### SQLite oder Postgres
@@ -203,7 +221,7 @@ Im Code gibt es nur ein Schema (`backend/src/db/schema.ts`) und eine Fassung jed
 ## Untertitel importieren
 
 Unterstützt werden SRT, WebVTT und ASS/SSA (das übliche Format in Anime-MKVs). Das Format wird am Inhalt erkannt.
-Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) werden übersprungen.
+Bei Japanisch werden Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) übersprungen, bei Englisch Zeilen in anderer Schrift.
 
 ```bash
 npm run import -w backend -- /pfad/zur/datei.ass --title "Detektiv Conan" --season 1 --episode 1
@@ -212,7 +230,7 @@ npm run import -w backend -- /pfad/zur/datei.ass --title "Detektiv Conan" --seas
 Eingebettete Spuren aus einer MKV lassen sich z. B. mit ffmpeg herausziehen (`ffmpeg -i folge.mkv -map 0:s:0 folge.ass`).
 Später holt Watchabulary sie direkt über die Jellyfin-API.
 
-Optionen: `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episode neu importieren), `--no-dictionary` (ohne JMdict).
+Optionen: `--language ja|en` (Standard `ja`), `--type anime|series|movie`, `--unit-title "..."`, `--replace` (Episode neu importieren), `--no-dictionary` (ohne Wörterbuch).
 Der Import läuft in einer Transaktion: Bricht er ab, bleibt die Datenbank unverändert.
 
 ## Bücher importieren

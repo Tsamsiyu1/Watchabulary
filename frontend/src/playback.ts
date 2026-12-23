@@ -116,11 +116,11 @@ async function takeScene(subtitleId: number): Promise<PreparedScene> {
 const sceneKey = (scene: SceneRequest) =>
   scene.subtitleId !== undefined ? `scene:${scene.subtitleId}` : `${scene.itemId}:${scene.mediaSourceId ?? ""}`;
 
-/** Adresse der ganzen Folge mit japanischer Tonspur. Der Server erlaubt sie nur Admins. */
+/** Adresse der ganzen Folge mit der Tonspur in der Lernsprache. Der Server erlaubt sie nur Admins. */
 async function episodeUrl(scene: SceneRequest, playSessionId: string) {
   const params = new URLSearchParams({ mediaSourceId: scene.mediaSourceId ?? scene.itemId, playSessionId });
   const sources = await api.jellyfinSources(scene.itemId).catch(() => []);
-  const audio = (sources.find((s) => s.id === scene.mediaSourceId) ?? sources[0])?.japaneseAudioIndex;
+  const audio = (sources.find((s) => s.id === scene.mediaSourceId) ?? sources[0])?.audioIndex;
   if (audio !== null && audio !== undefined) params.set("audioStreamIndex", String(audio));
   return `/api/jellyfin/videos/${scene.itemId}/master.m3u8?${params}`;
 }

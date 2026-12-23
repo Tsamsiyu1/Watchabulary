@@ -4,7 +4,7 @@ import { computed, ref, watch, type Ref } from "vue";
 import { api, positionLabel, type JlptVocabularyItem, type ListVocabularyItem, type MediaUnit, type ProgressStatus, type Stage, type VocabularyItem } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
-import { learningMode } from "../settings";
+import { learningLanguage, learningMode } from "../settings";
 import AddToList from "./AddToList.vue";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
@@ -92,7 +92,7 @@ const showScene = (lemmaId: number) =>
 
 <template>
   <div class="toolbar">
-    <input v-model="query" type="search" placeholder="Search (word, reading, meaning)" aria-label="Search" />
+    <input v-model="query" type="search" :placeholder="learningLanguage === 'ja' ? 'Search (word, reading, meaning)' : 'Search (word, meaning)'" aria-label="Search" />
     <select v-model="stageFilter" aria-label="Filter">
       <option value="open">Not learned yet</option>
       <option value="all">All</option>
@@ -120,14 +120,14 @@ const showScene = (lemmaId: number) =>
         <!-- JLPT-Listen kennen nur Grundformen, die gelernte Form steht darunter -->
         <div v-if="!unit" class="vocab-word">
           <FuriganaText class="word" :text="item.baseForm" :reading="item.reading" />
-          <span v-if="item.text !== item.baseForm" class="base muted">Form: <span lang="ja">{{ item.text }}</span></span>
+          <span v-if="item.text !== item.baseForm" class="base muted">Form: <span :lang="learningLanguage">{{ item.text }}</span></span>
         </div>
         <div v-else class="vocab-word">
           <FuriganaText class="word" :text="item.text" :reading="item.kind === 'lemma' ? item.reading : null" />
-          <span v-if="item.kind === 'form' && item.text !== item.baseForm" class="base muted" lang="ja">
+          <span v-if="item.kind === 'form' && item.text !== item.baseForm" class="base muted" :lang="learningLanguage">
             → {{ item.baseForm }}<template v-if="item.reading">（{{ item.reading }}）</template>
           </span>
-          <span v-else-if="item.kind === 'form' && item.reading" class="base muted" lang="ja">（{{ item.reading }}）</span>
+          <span v-else-if="item.kind === 'form' && item.reading" class="base muted" :lang="learningLanguage">（{{ item.reading }}）</span>
         </div>
         <div class="vocab-meaning">
           <span v-if="item.meanings.length">{{ (!unit && item.baseMeanings.length ? item.baseMeanings : item.meanings).slice(0, 3).join("; ") }}</span>

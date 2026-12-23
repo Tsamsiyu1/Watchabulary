@@ -9,6 +9,7 @@ import {
   type SubtitleSearchResult,
   type SubtitleSource,
 } from "../api/client";
+import { languageNames, type LearningLanguage } from "../languages";
 
 /**
  * Untertitel für eine Folge oder einen Film suchen und importieren.
@@ -16,6 +17,8 @@ import {
  */
 const props = defineProps<{
   itemId: string;
+  /** Sprache der Untertitel */
+  language: LearningLanguage;
   /** Schon importierte Episode, deren Untertitel ausgetauscht werden */
   mediaUnitId?: number;
 }>();
@@ -27,11 +30,14 @@ interface Search {
   result: SubtitleSearchResult | null;
 }
 
-const sources: { id: SubtitleSource; label: string }[] = [
+const allSources: { id: SubtitleSource; label: string }[] = [
   { id: "jellyfin", label: "Jellyfin" },
   { id: "opensubtitles", label: "OpenSubtitles" },
   { id: "jimaku", label: "Jimaku" },
 ];
+/** Jimaku sammelt nur japanische Untertitel */
+const sources = allSources.filter(({ id }) => id !== "jimaku" || props.language === "ja");
+const languageName = languageNames[props.language];
 const selected = ref<SubtitleSource | null>(null);
 /** Ergebnis je Quelle, damit ein Wechsel nicht neu sucht */
 const searches = reactive<Partial<Record<SubtitleSource, Search>>>({});
@@ -61,8 +67,8 @@ async function searchIn(source: SubtitleSource) {
   searches[source] = { loading: true, error: null, result: null };
   const search = searches[source]!;
   try {
-    if (source === "jellyfin") mediaSources.value = await api.jellyfinSources(props.itemId);
-    search.result = await api.jellyfinSubtitleSearch(props.itemId, source);
+    if (source === "jellyfin") mediaSources.value = await api.jellyfinSources(props.itemId, props.language);
+    search.result = await api.jellyfinSubtitleSearch(props.itemId, source, props.language);
   } catch (e) {
     search.error = messageOf(e);
   } finally {
@@ -72,9 +78,9 @@ async function searchIn(source: SubtitleSource) {
 
 const emptyMessage = computed(() => {
   const plugins = current.value?.result?.providers;
-  if (selected.value !== "jellyfin") return `No Japanese subtitles found on ${currentLabel.value}.`;
+  if (selected.value !== "jellyfin") return `No ${languageName} subtitles found on ${currentLabel.value}.`;
   if (plugins?.length === 0) return "Jellyfin has no active subtitle plugin.";
-  return `No Japanese subtitles found by Jellyfin's plugins${plugins ? ` (${plugins.join(", ")})` : ""}.`;
+  return `No ${languageName} subtitles found by Jellyfin's plugins${plugins ? ` (${plugins.join(", ")})` : ""}.`;
 });
 
 function details(subtitle: RemoteSubtitle): string {
@@ -94,7 +100,7 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
   importing.value = key;
   importError.value = null;
   try {
-    emit("imported", await api.jellyfinImport({ itemId: props.itemId, mediaUnitId: props.mediaUnitId, ...choice }));
+    emit("imported", await api.jellyfinImport({ itemId: props.itemId, mediaUnitId: props.mediaUnitId, language: props.language, ...choice }));
   } catch (e) {
     importError.value = messageOf(e);
   } finally {
@@ -118,7 +124,7 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
       </button>
     </div>
 
-    <p v-if="!selected" class="muted">Choose where to search for Japanese subtitles.</p>
+    <p v-if="!selected" class="muted">Choose where to search for {{ languageName }} subtitles.</p>
 
     <template v-if="selected === 'jellyfin' && tracks.length > 0">
       <h4>Already in Jellyfin</h4>

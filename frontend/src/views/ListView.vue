@@ -6,7 +6,7 @@ import { api, listExportUrl, type ListDetails, type ListVocabularyItem, type Voc
 import ListForm from "../components/ListForm.vue";
 import ListWordEditor from "../components/ListWordEditor.vue";
 import VocabularyList from "../components/VocabularyList.vue";
-import { learningMode, refreshDueCounts } from "../settings";
+import { learningLanguage, learningMode, refreshDueCounts } from "../settings";
 
 /** Eine eigene Vokabelliste: Wörter ergänzen und bearbeiten, lernen, als Datei weitergeben. */
 const props = defineProps<{ id: number }>();
@@ -124,7 +124,7 @@ watch(
       <p v-if="confirming" class="muted">Your learning progress stays. Only words whose meaning is written in this list can no longer be reviewed.</p>
 
       <form class="card add-word" @submit.prevent="addWord">
-        <label>Word<input v-model="typed.word" lang="ja" required maxlength="100" placeholder="影分身の術" /></label>
+        <label>Word<input v-model="typed.word" :lang="learningLanguage" required maxlength="100" :placeholder="learningLanguage === 'ja' ? '影分身の術' : 'wizard'" /></label>
         <label>Meaning (optional)<input v-model="typed.meaning" maxlength="500" placeholder="empty = from the dictionary" /></label>
         <label>Note (optional)<input v-model="typed.note" maxlength="2000" /></label>
         <button type="submit" :disabled="busy || !typed.word.trim()">Add word</button>

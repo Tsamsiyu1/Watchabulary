@@ -138,6 +138,9 @@ describe("Medien und Wörter je Sprache", () => {
     await choose("de", "ja");
     expect((await get("/api/media")).map((m: { language: string }) => m.language)).toEqual(["ja"]);
     expect((await call("GET", `/api/media-units/${ids.en}`)).statusCode).toBe(404);
+    // Die Verwaltung zeigt alles, aber nur Admins
+    expect((await get("/api/admin/media")).map((m: { language: string }) => m.language).sort()).toEqual(["en", "ja"]);
+    expect((await call("GET", "/api/admin/media", undefined, await signUp("second"))).statusCode).toBe(403);
   });
 
   it("zeigt Bedeutungen in der eigenen Sprache und sonst auf Englisch", async () => {

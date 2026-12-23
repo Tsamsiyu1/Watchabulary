@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { useRoute, useRouter } from "vue-router";
+
+import LanguageForm from "../components/LanguageForm.vue";
+import { useSignOut } from "../sign-out";
+
+/** Nach der ersten Anmeldung: erst die eigene Sprache, dann die, die man lernen will. */
+const route = useRoute();
+const router = useRouter();
+const signOut = useSignOut();
+
+function done() {
+  const { redirect } = route.query;
+  router.replace(typeof redirect === "string" && /^\/(?![/\\])/.test(redirect) ? redirect : "/");
+}
+</script>
+
+<template>
+  <div class="auth">
+    <div class="card auth-card">
+      <h1>Choose your languages</h1>
+      <p class="muted hint">You only see series, movies and books in the language you learn. You can change this later under Account.</p>
+      <LanguageForm first @saved="done" />
+      <button type="button" class="link" @click="signOut">Sign out</button>
+    </div>
+  </div>
+</template>

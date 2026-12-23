@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { api, type Comprehension, type MediaUnit, type PreparationWord } from "../api/client";
-import { learningMode } from "../settings";
+import { learningLanguage, learningMode } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 import JlptBadge from "./JlptBadge.vue";
 
@@ -84,7 +84,7 @@ watch(() => [props.unit, learningMode.value], load, { immediate: true });
       </li>
     </ol>
     <p class="muted hint">
-      Every repetition counts. Words you know and words that passed the first steps in the trainer count as understood. Particles, names and ignored words are left out.
+      Every repetition counts. Words you know and words that passed the first steps in the trainer count as understood. {{ learningLanguage === "ja" ? "Particles" : "Articles, pronouns" }}, names and ignored words are left out.
     </p>
   </section>
 </template>

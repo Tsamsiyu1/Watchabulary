@@ -473,6 +473,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
   });
 
+  /** Alles Importierte in allen Sprachen, für die Verwaltung */
+  app.get("/api/admin/media", async () => await listMedia(db));
+
   /** Ein ganzes Werk löschen, z. B. ein Buch mit allen Kapiteln */
   app.delete<{ Params: { id: string } }>("/api/media/:id", { onRequest: requireAdmin }, async (request, reply) => {
     const id = toId(request.params.id);
