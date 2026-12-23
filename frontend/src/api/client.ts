@@ -603,13 +603,25 @@ export interface LineTranslation {
   fits: string[] | null;
 }
 
+/** Verbrauch bei DeepL in Zeichen */
+export interface DeeplUsage {
+  plan: "free" | "paid";
+  used: number;
+  /** null ohne Obergrenze */
+  limit: number | null;
+  /** Eigenes Limit des Schlüssels, falls gesetzt */
+  key: { used: number; limit: number } | null;
+  left: number | null;
+  periodEnd: string | null;
+}
+
 /** Alle Wörter neu verarbeiten: Stand und geschätzter Verbrauch bei DeepL */
 export interface ProcessingStatus {
   running: { step: string; percent: number } | null;
   error: string | null;
   result: { found: number; left: number } | null;
   estimate: { words: number; characters: number } | null;
-  usage: { used: number; limit: number } | null;
+  usage: DeeplUsage | null;
 }
 
 /** Ein Satz mit dem Wort darin, im Original und übersetzt */
@@ -757,7 +769,7 @@ export const api = {
       bookorbitApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
-  deeplUsage: () => request<{ used: number; limit: number }>("/api/admin/deepl/usage"),
+  deeplUsage: () => request<DeeplUsage>("/api/admin/deepl/usage"),
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>
     request<LineTranslation>(`/api/subtitles/${example.subtitleId}/translation?start=${example.positionStart}&end=${example.positionEnd}`),

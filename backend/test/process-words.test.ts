@@ -45,7 +45,7 @@ describe("Wörter ohne Wörterbucheintrag", () => {
         calls.push(text);
         return answers[text] ?? text;
       },
-      usage: async () => ({ used: 100, limit: 500 }),
+      usage: async () => ({ plan: "free" as const, used: 100, limit: 500, key: null, left: 400, periodEnd: null }),
     };
     dictionary = { lookup: async (word) => (word === "好き" ? { jmdictId: null, reading: null, meanings: [{ language: "eng", text: "liked" }] } : null) };
     const dictionaryService = {
@@ -122,12 +122,12 @@ describe("Wörter ohne Wörterbucheintrag", () => {
     deepl = null;
     await importText("猫が好き。");
     await db.update(lemmas).set({ removed: true }).where(eq(lemmas.baseForm, "好き")).run();
-    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ used: 100, limit: 500 }) };
+    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 100, limit: 500, key: null, left: 400, periodEnd: null }) };
 
     const anna = await signUp("anna");
     expect((await start({ cookie: anna })).statusCode).toBe(403);
     // Satz (5) mit Markierung (7) und das Wort (1)
-    expect(await status()).toMatchObject({ running: null, result: null, estimate: { words: 1, characters: 13 }, usage: { used: 100, limit: 500 } });
+    expect(await status()).toMatchObject({ running: null, result: null, estimate: { words: 1, characters: 13 }, usage: { used: 100, limit: 500, left: 400 } });
     expect((await start()).statusCode).toBe(202);
     await finished();
     expect(rechecked).toBe(1);
@@ -140,7 +140,7 @@ describe("Wörter ohne Wörterbucheintrag", () => {
     await importText("猫が好き。");
     const { id } = (await db.select().from(lemmas).where(eq(lemmas.baseForm, "猫")).get())!;
     await db.insert(lemmaMeanings).values({ lemmaId: id, language: "eng", meaning: "kitty" }).run();
-    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ used: 0, limit: 1 }) };
+    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }) };
     await start();
     await finished();
     expect(await meaningsOf("猫")).toEqual(["kitty"]);
@@ -151,7 +151,7 @@ describe("Wörter ohne Wörterbucheintrag", () => {
     deepl = null;
     await importText("犬を押す。");
     await importText("猫が好き。", "Zwei");
-    const working: DeeplClient = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ used: 0, limit: 1 }) };
+    const working: DeeplClient = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }) };
     deepl = {
       ...working,
       translate: async (...input) => {

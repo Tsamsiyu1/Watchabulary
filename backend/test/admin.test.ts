@@ -344,7 +344,14 @@ describe("Server-Einstellungen", () => {
     const saved = await put({ deeplApiKey: "dl-key:fx" });
     expect(saved.json()).toMatchObject({ deeplConfigured: true });
     expect(saved.body).not.toContain("dl-key");
-    expect((await call("GET", "/api/admin/deepl/usage", admin)).json()).toEqual({ used: 1200, limit: 500_000 });
+    expect((await call("GET", "/api/admin/deepl/usage", admin)).json()).toEqual({
+      plan: "free",
+      used: 1200,
+      limit: 500_000,
+      key: null,
+      left: 498_800,
+      periodEnd: null,
+    });
     expect((await call("GET", "/api/admin/deepl/usage", user)).statusCode).toBe(403);
     expect((await put({ deeplApiKey: null })).json()).toMatchObject({ deeplConfigured: false });
   });

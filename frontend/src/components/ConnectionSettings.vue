@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, reactive, ref } from "vue";
 
-import { api, type ServerSettings } from "../api/client";
+import type { api, ServerSettings } from "../api/client";
 import { authConfig } from "../auth";
 import type { ConnectionTab } from "../connections";
+import DeeplUsage from "./DeeplUsage.vue";
 
 /** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Unterpunkte der Navigation verteilt. */
 type Patch = Parameters<typeof api.saveServerSettings>[0];
@@ -20,7 +21,8 @@ const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
 const deeplApiKey = ref("");
-const deeplUsage = ref<{ used: number; limit: number } | null>(null);
+/** Zählt gespeicherte Schlüssel, damit der Verbrauch danach neu geladen wird */
+const deeplKeyVersion = ref(0);
 const bookorbit = reactive({ url: props.settings.bookorbitUrl ?? "", apiKey: "" });
 const openSubtitles = reactive({ apiKey: "", username: props.settings.openSubtitlesUsername ?? "", password: "" });
 const oidcFields = ({ settings } = props) => ({
@@ -45,21 +47,16 @@ async function store(patch: Patch, success: string) {
   if ("tmdbApiKey" in patch) tmdbApiKey.value = "";
   if ("tmdbLanguage" in patch) tmdbLanguage.value = settings.tmdbLanguage;
   if ("jimakuApiKey" in patch) jimakuApiKey.value = "";
-  if ("deeplApiKey" in patch) deeplApiKey.value = "";
+  if ("deeplApiKey" in patch) {
+    deeplApiKey.value = "";
+    deeplKeyVersion.value++;
+  }
   if (Object.keys(patch).some((key) => key.startsWith("bookorbit"))) Object.assign(bookorbit, { url: settings.bookorbitUrl ?? "", apiKey: "" });
   if (Object.keys(patch).some((key) => key.startsWith("oidc"))) Object.assign(oidc, oidcFields());
   if (Object.keys(patch).some((key) => key.startsWith("openSubtitles"))) {
     Object.assign(openSubtitles, { apiKey: "", username: settings.openSubtitlesUsername ?? "", password: "" });
   }
 }
-
-watch(
-  () => props.tab === "translation" && props.settings.deeplConfigured,
-  async (show) => {
-    deeplUsage.value = show ? await api.deeplUsage().catch(() => null) : null;
-  },
-  { immediate: true },
-);
 
 const jellyfinLocked = computed(() => props.settings.locked.some((key) => key.startsWith("jellyfin")));
 
@@ -432,12 +429,10 @@ const removeOidc = () =>
       </p>
       <p class="muted">
         {{ settings.deeplConfigured ? "An API key is set." : "No API key set." }}
-        <template v-if="deeplUsage">
-          Used in this billing period: {{ deeplUsage.used.toLocaleString("en-US") }}<template v-if="deeplUsage.limit < 1e12"> of {{ deeplUsage.limit.toLocaleString("en-US") }}</template> characters.
-        </template>
         You can create a free key on
         <a href="https://www.deepl.com/en/pro#api" target="_blank" rel="noopener noreferrer">deepl.com</a>.
       </p>
+      <DeeplUsage v-if="settings.deeplConfigured" :key="deeplKeyVersion" />
       <form class="stack" @submit.prevent="store({ deeplApiKey }, 'DeepL settings saved.')">
         <label>
           API key

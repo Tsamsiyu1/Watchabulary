@@ -86,7 +86,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
         return settings.describe();
       }),
     );
-    /** Verbrauchte Zeichen bei DeepL in diesem Monat */
+    /** Tarif und verbrauchte Zeichen bei DeepL */
     app.get("/api/admin/deepl/usage", (_request, reply) =>
       run(reply, async () => {
         if (!settings.deepl) return reply.code(404).send({ error: "DeepL is not set up" });

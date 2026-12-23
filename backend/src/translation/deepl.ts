@@ -16,10 +16,31 @@ const QUOTA_PAUSE_MS = 60 * 60 * 1000;
 /** Fehler, den der Nutzer sehen soll. */
 export class DeeplError extends Error {}
 
+/** So meldet DeepL „kein Limit gesetzt“ */
+const UNLIMITED = 1_000_000_000_000;
+
 export interface DeeplUsage {
-  /** Zeichen in diesem Abrechnungsmonat */
+  /** Kostenloser oder bezahlter Zugang. Den genauen Namen des Tarifs verrät DeepL nicht */
+  plan: "free" | "paid";
+  /** Zeichen des ganzen Kontos im laufenden Abrechnungszeitraum */
   used: number;
-  limit: number;
+  /** `null` ohne Obergrenze */
+  limit: number | null;
+  /** Eigenes Limit dieses Schlüssels, falls im DeepL-Konto eines gesetzt ist */
+  key: { used: number; limit: number } | null;
+  /** Was dieser Schlüssel noch übersetzen darf, `null` ohne Obergrenze */
+  left: number | null;
+  /** Ende des Abrechnungszeitraums (ISO 8601), nur bei manchen bezahlten Tarifen bekannt */
+  periodEnd: string | null;
+}
+
+/** Antwort von /usage. Die optionalen Felder gibt es nur bei bezahlten Tarifen. */
+interface UsageResponse {
+  character_count: number;
+  character_limit: number;
+  api_key_character_count?: number;
+  api_key_character_limit?: number;
+  end_time?: string;
 }
 
 export type DeeplClient = ReturnType<typeof createDeeplClient>;
@@ -86,8 +107,21 @@ export function createDeeplClient(options: { apiKey: string; fetch?: typeof fetc
     },
 
     async usage(): Promise<DeeplUsage> {
-      const { character_count: used, character_limit: limit } = await request<{ character_count: number; character_limit: number }>("/usage");
-      return { used, limit };
+      const usage = await request<UsageResponse>("/usage");
+      const used = usage.character_count;
+      const limit = usage.character_limit < UNLIMITED ? usage.character_limit : null;
+      const keyLimit = usage.api_key_character_limit ?? UNLIMITED;
+      const key = keyLimit < UNLIMITED ? { used: usage.api_key_character_count ?? 0, limit: keyLimit } : null;
+      const left = [limit !== null && limit - used, key && key.limit - key.used].filter((rest) => typeof rest === "number");
+      return {
+        // Erst nach der Anfrage steht fest, welcher Server den Schlüssel kennt
+        plan: host === HOSTS.free ? "free" : "paid",
+        used,
+        limit,
+        key,
+        left: left.length ? Math.max(0, Math.min(...left)) : null,
+        periodEnd: usage.end_time ?? null,
+      };
     },
   };
 }
