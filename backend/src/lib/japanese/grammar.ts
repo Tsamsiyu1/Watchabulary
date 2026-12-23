@@ -1,3 +1,4 @@
+import { englishGrammarLabels } from "../english/grammar.js";
 import type { Token } from "./tokenize.js";
 
 /**
@@ -232,7 +233,9 @@ export function describeGrammar(tokens: readonly GrammarToken[]): GrammarTag[] {
   return tags;
 }
 
-/** Lesbare Beschreibung, z. B. "polite · past". */
+const labels: Record<string, string> = { ...grammarLabels, ...englishGrammarLabels };
+
+/** Lesbare Beschreibung, z. B. "polite · past". Gilt für alle Lernsprachen. */
 export function formatGrammar(tags: readonly string[]): string {
-  return tags.map((tag) => grammarLabels[tag as GrammarTag] ?? tag).join(" · ");
+  return tags.map((tag) => labels[tag] ?? tag).join(" · ");
 }

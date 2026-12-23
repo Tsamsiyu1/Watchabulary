@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { parseDocument, DomUtils } from "htmlparser2";
 
+import type { LearningLanguage } from "../../languages.js";
 import { isContentsPage, sectionsByHeading, toChapters } from "./chapters.js";
 import { toCover } from "./cover.js";
 import { htmlBlocks } from "./html.js";
@@ -73,7 +74,7 @@ interface TocEntry {
   fragment: string | null;
 }
 
-export function parseEpub(archive: Uint8Array): Book {
+export function parseEpub(archive: Uint8Array, language: LearningLanguage): Book {
   const read = (names: string[], limit = MAX_TEXT_BYTES) => unzip(archive, new Set(names), limit);
 
   const meta = read(["META-INF/container.xml", "META-INF/encryption.xml"]);
@@ -116,7 +117,7 @@ export function parseEpub(archive: Uint8Array): Book {
     title: textOf(all(opf, "title")[0]) || null,
     author: all(opf, "creator").map(textOf).filter(Boolean).join(", ") || null,
     cover: findCover(),
-    chapters: toChapters(sectionsByToc(pages, toc) ?? sectionsByHeading(pages.map((page) => page.blocks))),
+    chapters: toChapters(sectionsByToc(pages, toc) ?? sectionsByHeading(pages.map((page) => page.blocks)), language),
     readings,
   };
 

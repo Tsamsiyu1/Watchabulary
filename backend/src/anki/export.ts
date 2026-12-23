@@ -2,11 +2,15 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, lemmaMeanings, lemmas, wordForms, type LearningMode } from "../db/schema.js";
+import { pickMeanings } from "../languages.js";
+import type { FuriganaPart, TextAnalyzer } from "../lib/analyzer.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
-import type { FuriganaPart, Tokenizer } from "../lib/japanese/tokenize.js";
 import { sourceLabel, type SourceUnit } from "../review/review.js";
 import { isVisible } from "../users/access.js";
+import { getNativeLanguage } from "../users/settings.js";
+import { isEnglish } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
+import { levelName } from "../vocabulary/jlpt.js";
 import { targetIsLearnable } from "../vocabulary/learnable.js";
 import { ankiText, escapeHtml } from "./furigana.js";
 import { buildAnkiPackage, type AnkiNote } from "./package.js";
@@ -25,13 +29,15 @@ export interface AnkiExportOptions {
 
 const DAY_MS = 86_400_000;
 
-/** Karten des Trainers als Anki-Stapel (.apkg), null wenn keine da sind. */
-export async function exportToAnki(db: Db, tokenizer: Tokenizer, userId: number, options: AnkiExportOptions): Promise<Buffer | null> {
+/** Karten des Trainers in der Sprache von `tokenizer` als Anki-Stapel (.apkg), null wenn keine da sind. */
+export async function exportToAnki(db: Db, tokenizer: TextAnalyzer, userId: number, options: AnkiExportOptions): Promise<Buffer | null> {
   const notes = await ankiNotes(db, tokenizer, userId, options);
-  return notes.length ? buildAnkiPackage(notes, options) : null;
+  return notes.length ? buildAnkiPackage(notes, { ...options, language: tokenizer.language }) : null;
 }
 
-export async function ankiNotes(db: Db, tokenizer: Tokenizer, userId: number, { mode, words, dayStart }: AnkiExportOptions): Promise<AnkiNote[]> {
+export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number, { mode, words, dayStart }: AnkiExportOptions): Promise<AnkiNote[]> {
+  const { language } = tokenizer;
+  const native = await getNativeLanguage(db, userId);
   const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
   const rows = await db
     .select({ progress: learningProgress, lemma: lemmas, form: wordForms })
@@ -42,6 +48,7 @@ export async function ankiNotes(db: Db, tokenizer: Tokenizer, userId: number, { 
       and(
         eq(learningProgress.userId, userId),
         eq(learningProgress.status, "learning"),
+        eq(lemmas.language, language),
         isNotNull(target),
         targetIsLearnable(mode, target),
         words === "started" ? isNotNull(learningProgress.card) : undefined,
@@ -55,9 +62,17 @@ export async function ankiNotes(db: Db, tokenizer: Tokenizer, userId: number, { 
   const levels = new Map(
     (await db.rows<{ id: number; level: number }>(sql`SELECT lemma_id AS id, level FROM lemma_jlpt WHERE level IS NOT NULL`)).map((row) => [row.id, row.level]),
   );
-  const meanings = new Map<number, string[]>();
-  for (const row of await db.select().from(lemmaMeanings).where(eq(lemmaMeanings.language, "eng")).orderBy(asc(lemmaMeanings.position)).all()) {
-    meanings.set(row.lemmaId, [...(meanings.get(row.lemmaId) ?? []), row.meaning]);
+  const meanings = new Map<number, { language: string; meaning: string }[]>();
+  for (const { lemmaId, ...row } of await db
+    .select({ lemmaId: lemmaMeanings.lemmaId, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
+    .from(lemmaMeanings)
+    .innerJoin(lemmas, eq(lemmaMeanings.lemmaId, lemmas.id))
+    .where(eq(lemmas.language, language))
+    .orderBy(asc(lemmaMeanings.position))
+    .all()) {
+    const list = meanings.get(lemmaId);
+    if (list) list.push(row);
+    else meanings.set(lemmaId, [row]);
   }
 
   const notes: AnkiNote[] = [];
@@ -69,26 +84,30 @@ export async function ankiNotes(db: Db, tokenizer: Tokenizer, userId: number, { 
     const example = examples.get(form?.id ?? lemma.id);
     const sentence = example && tokenizer.furigana(example.text);
     const bold = example && { start: example.start, end: example.end };
-    const base = meanings.get(lemma.id) ?? [];
+    const all = meanings.get(lemma.id) ?? [];
+    const base = pickMeanings(all, native);
+    // Die Regeln beugen nur englische Übersetzungen japanischer Formen
+    const inflected = form && language === "ja" && isEnglish(all, native);
     const level = levels.get(lemma.id);
     const baseForm = ankiText(lemma.baseForm, { furigana: readingOf(lemma.baseForm, lemma.reading) });
     notes.push({
-      key: ["watchabulary", mode, lemma.pos, lemma.baseForm, form?.surface ?? ""].join("\u0000"),
+      // Japanisch ohne Sprache, so hießen die Notizen schon vor der zweiten Lernsprache
+      key: ["watchabulary", ...(language === "ja" ? [] : [language]), mode, lemma.pos, lemma.baseForm, form?.surface ?? ""].join("\u0000"),
       fields: {
         Word: escapeHtml(word),
         Reading: form
           ? // Im Satz ist die Lesung sicherer als beim Wort allein
             ankiText(word, { furigana: sentence && bold ? within(sentence, bold) : tokenizer.furigana(word) })
           : baseForm,
-        Meaning: (form ? formMeanings({ surface: word, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base).map(escapeHtml).join("<br>"),
+        Meaning: (inflected ? formMeanings({ surface: word, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base).map(escapeHtml).join("<br>"),
         "Base form": word === lemma.baseForm ? "" : baseForm,
         Grammar: form?.grammar.length ? escapeHtml(formatGrammar(form.grammar)) : "",
         Sentence: example ? ankiText(example.text, { bold }) : "",
         "Sentence furigana": example ? ankiText(example.text, { bold, furigana: sentence }) : "",
         Source: example ? escapeHtml(example.source) : "",
-        JLPT: level ? `N${level}` : "",
+        Level: level ? levelName(language, level) : "",
       },
-      tags: ["watchabulary", ...(level ? [`jlpt-n${level}`] : [])],
+      tags: ["watchabulary", ...(level ? [`${language === "en" ? "cefr" : "jlpt"}-${levelName(language, level).toLowerCase()}`] : [])],
       schedule: scheduleOf(progress.card, dayStart),
     });
   }

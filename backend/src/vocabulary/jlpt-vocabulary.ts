@@ -6,6 +6,7 @@ import { formatGrammar } from "../lib/japanese/grammar.js";
 import { better } from "../study/jlpt-cards.js";
 import { isStudied } from "../study/studied.js";
 import { isVisible } from "../users/access.js";
+import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
 import { addMeanings, type EpisodeVocabularyItem } from "./episode-vocabulary.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { stageOf, type Stage } from "./learnable.js";
@@ -20,7 +21,7 @@ export type JlptVocabularyItem = Omit<EpisodeVocabularyItem, "firstStartTime" | 
 const RANK: Record<Stage, number> = { learned: 4, learning: 3, planned: 2, ignored: 1, new: 0 };
 
 /**
- * Alle Wörter einer JLPT-Stufe, die in den importierten Medien vorkommen, häufige zuerst. JLPT-Listen kennen nur
+ * Alle Wörter einer Stufe (JLPT bzw. CEFR), die in den importierten Medien vorkommen, häufige zuerst. Diese Listen kennen nur
  * Grundformen: Auch beim Lernen nach Formen steht jedes Wort einmal da, der Lernstand gilt dann für eine seiner Formen.
  */
 export async function getJlptVocabulary(db: Db, userId: number, mode: LearningMode, level: number): Promise<JlptVocabularyItem[]> {
@@ -28,7 +29,7 @@ export async function getJlptVocabulary(db: Db, userId: number, mode: LearningMo
     db,
     userId,
     mode,
-    and(eq(lemmas.removed, false), inArray(lemmas.id, sql`(SELECT lemma_id FROM lemma_jlpt WHERE level = ${level})`))!,
+    and(eq(lemmas.removed, false), eq(lemmas.language, await getLearningLanguage(db, userId)), inArray(lemmas.id, sql`(SELECT lemma_id FROM lemma_jlpt WHERE level = ${level})`))!,
   );
   return items.filter((item) => item.occurrenceCount > 0).sort((a, b) => b.occurrenceCount - a.occurrenceCount || a.lemmaId - b.lemmaId);
 }
@@ -97,6 +98,6 @@ export async function describeWords(db: Db, userId: number, mode: LearningMode, 
       jlpt: levels.get(form.lemmaId) ?? null,
     };
   });
-  await addMeanings(db, mode, items);
+  await addMeanings(db, mode, items, await getNativeLanguage(db, userId));
   return items.map(({ tags: _tags, ...item }) => item);
 }

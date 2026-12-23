@@ -38,8 +38,6 @@ export interface AuthOptions {
   /** false: nur noch Anmeldung über OIDC. Gilt nur, solange ein Anbieter eingerichtet ist, sonst käme niemand mehr hinein */
   passwordLogin?: boolean;
   secureCookies?: boolean;
-  /** Ersteinrichtung: Das erste Admin-Konto wurde angelegt */
-  onSetup?: () => void;
   /** Begrenzung fehlgeschlagener Anmeldeversuche (in Tests aus) */
   rateLimit?: boolean;
 }
@@ -180,7 +178,7 @@ function buildAuth(options: AuthOptions, oidc: OidcSettings | null) {
           after: async (user) => {
             await applyDefaultAccess(db, Number(user.id));
             await takeOverLegacyUser(db, Number(user.id));
-            if (await promoteFirstUser(db, Number(user.id))) options.onSetup?.();
+            await promoteFirstUser(db, Number(user.id));
           },
         },
       },

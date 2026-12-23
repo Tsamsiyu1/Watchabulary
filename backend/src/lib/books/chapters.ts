@@ -1,8 +1,10 @@
 import { isNoiseLine } from "../subtitles/clean.js";
+import type { LearningLanguage } from "../../languages.js";
+import { splitEnglishSentences } from "../english/sentences.js";
+import { isLineIn } from "../text-language.js";
 import { splitSentences } from "./sentences.js";
 import type { BookChapter, BookSection, TextBlock } from "./types.js";
 
-const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 /** Abschnitte mit weniger Zeichen sind kein eigenes Kapitel, z. B. das Titelblatt eines Teils */
 const MIN_CHAPTER_LENGTH = 30;
 const MAX_TITLE_LENGTH = 200;
@@ -46,14 +48,15 @@ export function sectionsByHeading(parts: TextBlock[][]): BookSection[] {
   return sections;
 }
 
-/** Zerlegt die Abschnitte in Sätze. Ohne japanischen Text bleibt von einem Abschnitt nichts übrig. */
-export function toChapters(sections: BookSection[]): BookChapter[] {
+/** Zerlegt die Abschnitte in Sätze. Ohne Text in der Sprache des Buchs bleibt von einem Abschnitt nichts übrig. */
+export function toChapters(sections: BookSection[], language: LearningLanguage): BookChapter[] {
+  const split = language === "en" ? splitEnglishSentences : splitSentences;
   const chapters: BookChapter[] = [];
   let waiting: string[] = [];
   /** Titelblatt vor dem ersten Kapitel, zählt nur, wenn sonst nichts im Buch steht */
   const titlePage: string[] = [];
   for (const { title, blocks } of sections) {
-    const sentences = withoutContents(blocks).flatMap((block) => splitSentences(block.text)).filter((text) => JAPANESE.test(text) && !isNoiseLine(text));
+    const sentences = withoutContents(blocks).flatMap((block) => split(block.text)).filter((text) => isLineIn(language, text) && !isNoiseLine(text));
     if (sentences.length === 0) continue;
     if (sentences.join("").length < MIN_CHAPTER_LENGTH) {
       if (title === null && chapters.length === 0) titlePage.push(...sentences);

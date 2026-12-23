@@ -133,7 +133,7 @@ describe("Untertitelsuche", () => {
         { Id: "x_3", Name: "Gut", ProviderName: "Open Subtitles", DownloadCount: 5, IsHashMatch: true },
       ]);
     });
-    const found = await client.searchSubtitles(session, EPISODE_ID);
+    const found = await client.searchSubtitles(session, EPISODE_ID, "ja");
     expect(path).toBe(`/Items/${EPISODE_ID}/RemoteSearch/Subtitles/jpn`);
     expect(found.map((s) => s.name)).toEqual(["Gut", "KI", "Teile"]);
     expect(found[0]).toMatchObject({ hashMatch: true, downloads: 5, machineTranslated: false });
@@ -158,10 +158,10 @@ describe("Untertitelsuche", () => {
         ],
       }),
     );
-    const [source] = await client.mediaSources(session, EPISODE_ID);
-    const byIndex = Object.fromEntries(source.subtitles.map((t) => [t.index, t.japanese]));
+    const [source] = await client.mediaSources(session, EPISODE_ID, "ja");
+    const byIndex = Object.fromEntries(source.subtitles.map((t) => [t.index, t.inLanguage]));
     expect(byIndex).toEqual({ 1: false, 2: null, 3: true, 4: true, 5: true, 6: false });
-    expect(source.subtitles.slice(0, 3).every((t) => t.japanese)).toBe(true);
+    expect(source.subtitles.slice(0, 3).every((t) => t.inLanguage)).toBe(true);
   });
 
   it("nennt die Untertitel-Plugins, falls das Konto sie sehen darf", async () => {
@@ -174,15 +174,15 @@ describe("Untertitelsuche", () => {
     const shiftJis = Uint8Array.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea]);
     const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("日本語", "utf16le")]);
     for (const bytes of [shiftJis, new Uint8Array(utf16), new TextEncoder().encode("日本語")]) {
-      expect(await clientWith(() => new Response(bytes)).remoteSubtitle(session, REMOTE_SUBTITLE)).toBe("日本語");
+      expect(await clientWith(() => new Response(bytes)).remoteSubtitle(session, REMOTE_SUBTITLE, "ja")).toBe("日本語");
     }
   });
 
   it("erklärt fehlende Rechte und Fehler beim Laden", async () => {
     const forbidden = clientWith(() => new Response("", { status: 403 }));
-    await expect(forbidden.searchSubtitles(session, EPISODE_ID)).rejects.toThrow(/subtitle management/);
+    await expect(forbidden.searchSubtitles(session, EPISODE_ID, "ja")).rejects.toThrow(/subtitle management/);
     const failed = clientWith(() => new Response("", { status: 500 }));
-    await expect(failed.remoteSubtitle(session, REMOTE_SUBTITLE)).rejects.toThrow(/daily limit/);
+    await expect(failed.remoteSubtitle(session, REMOTE_SUBTITLE, "ja")).rejects.toThrow(/daily limit/);
   });
 });
 

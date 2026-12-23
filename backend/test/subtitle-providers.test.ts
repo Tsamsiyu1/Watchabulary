@@ -50,6 +50,7 @@ const subtitle = (fileId: number, season: number, episode: number, files = 1) =>
 });
 
 const query: SubtitleQuery = {
+  language: "ja",
   type: "episode",
   title: "Detektiv Conan",
   imdbId: "tt0131179",
@@ -86,7 +87,7 @@ describe("OpenSubtitles-Client", () => {
 
   it("lädt ohne Konto und meldet sich mit Konto nur einmal an", async () => {
     const anonymous = fakeApi();
-    expect(await createOpenSubtitlesClient({ apiKey: "key", fetch: anonymous.fetch }).download("os_11")).toContain("犬が");
+    expect(await createOpenSubtitlesClient({ apiKey: "key", fetch: anonymous.fetch }).download("os_11", "ja")).toContain("犬が");
     expect(anonymous.calls.map((c) => c.url.pathname)).toEqual(["/api/v1/download", "/download/x.srt"]);
     expect(anonymous.calls[0].body).toEqual({ file_id: 11 });
     // Der Schlüssel geht nur an die API, nicht an den Dateiserver
@@ -94,8 +95,8 @@ describe("OpenSubtitles-Client", () => {
 
     const api = fakeApi();
     const client = createOpenSubtitlesClient({ apiKey: "key", username: "u", password: "p", fetch: api.fetch });
-    await client.download("os_11");
-    await client.download("os_12");
+    await client.download("os_11", "ja");
+    await client.download("os_12", "ja");
     expect(api.calls.filter((c) => c.url.pathname.endsWith("/login"))).toHaveLength(1);
     const download = api.calls.find((c) => c.url.pathname.endsWith("/download"))!;
     expect(download.url.host).toBe("vip-api.opensubtitles.com");
@@ -110,22 +111,22 @@ describe("OpenSubtitles-Client", () => {
       return new Response("", { status: 401 });
     });
     const account = { apiKey: "key", username: "u", password: "p" };
-    expect(await createOpenSubtitlesClient({ ...account, fetch: api.fetch }).download("os_11")).toContain("犬が");
+    expect(await createOpenSubtitlesClient({ ...account, fetch: api.fetch }).download("os_11", "ja")).toContain("犬が");
 
     const wrong = fakeApi(({ url }) => (url.pathname.endsWith("/login") ? new Response("", { status: 401 }) : undefined));
     const client = createOpenSubtitlesClient({ ...account, fetch: wrong.fetch });
-    await expect(client.download("os_11")).rejects.toThrow(/username or password/);
-    await expect(client.download("os_11")).rejects.toThrow(/username or password/);
+    await expect(client.download("os_11", "ja")).rejects.toThrow(/username or password/);
+    await expect(client.download("os_11", "ja")).rejects.toThrow(/username or password/);
     expect(wrong.calls).toHaveLength(1);
   });
 
   it("erklärt Limit und ungültige Antworten", async () => {
     const limited = fakeApi(() => Response.json({ reset_time: "07 hours" }, { status: 406 }));
-    await expect(createOpenSubtitlesClient({ apiKey: "key", fetch: limited.fetch }).download("os_1")).rejects.toThrow(
+    await expect(createOpenSubtitlesClient({ apiKey: "key", fetch: limited.fetch }).download("os_1", "ja")).rejects.toThrow(
       /limit is reached \(resets in 07 hours\).*account/,
     );
     const foreign = fakeApi(() => Response.json({ link: "http://127.0.0.1/geheim" }));
-    await expect(createOpenSubtitlesClient({ apiKey: "key", fetch: foreign.fetch }).download("os_1")).rejects.toThrow(/Unexpected/);
+    await expect(createOpenSubtitlesClient({ apiKey: "key", fetch: foreign.fetch }).download("os_1", "ja")).rejects.toThrow(/Unexpected/);
     expect(foreign.calls).toHaveLength(1);
   });
 });
@@ -181,14 +182,14 @@ describe("Jimaku-Client", () => {
     const api = jimaku();
     const client = createJimakuClient({ apiKey: "key", fetch: api.fetch });
     expect(client.owns("jm_7_コナン 003.srt")).toBe(true);
-    expect(await client.download("jm_7_コナン 003.srt")).toContain("犬が");
+    expect(await client.download("jm_7_コナン 003.srt", "ja")).toContain("犬が");
     expect(api.calls.at(-1)!.headers.has("authorization")).toBe(false);
-    await expect(client.download("jm_7_fehlt.srt")).rejects.toThrow(/no longer available/);
+    await expect(client.download("jm_7_fehlt.srt", "ja")).rejects.toThrow(/no longer available/);
 
     const foreign = jimaku(({ url }) =>
       url.pathname.endsWith("/files") ? Response.json([{ ...file("x.srt"), url: "http://127.0.0.1/geheim" }]) : undefined,
     );
-    await expect(createJimakuClient({ apiKey: "key", fetch: foreign.fetch }).download("jm_7_x.srt")).rejects.toThrow(/Unexpected/);
+    await expect(createJimakuClient({ apiKey: "key", fetch: foreign.fetch }).download("jm_7_x.srt", "ja")).rejects.toThrow(/Unexpected/);
     expect(foreign.calls).toHaveLength(1);
   });
 

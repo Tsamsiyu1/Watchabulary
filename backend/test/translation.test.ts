@@ -11,6 +11,8 @@ import { buildApp } from "../src/server/app.js";
 import { createDeeplClient, type DeeplClient } from "../src/translation/deepl.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 
+const JA_EN = { from: "ja", to: "en" } as const;
+
 interface Call {
   url: URL;
   authorization: string | null;
@@ -37,8 +39,8 @@ describe("DeepL-Client", () => {
 
   it("wählt den Server nach dem Schlüssel und schickt den Kontext mit", async () => {
     const api = fakeDeepl();
-    await createDeeplClient({ apiKey: "k:fx", fetch: api.fetch }).translate("犬", "犬が走る。");
-    await createDeeplClient({ apiKey: "k", fetch: api.fetch }).translate("犬", "");
+    await createDeeplClient({ apiKey: "k:fx", fetch: api.fetch }).translate("犬", "犬が走る。", JA_EN);
+    await createDeeplClient({ apiKey: "k", fetch: api.fetch }).translate("犬", "", JA_EN);
     expect(api.calls.map((c) => c.url.host)).toEqual(["api-free.deepl.com", "api.deepl.com"]);
     expect(api.calls[0]).toMatchObject({
       authorization: "DeepL-Auth-Key k:fx",
@@ -50,8 +52,8 @@ describe("DeepL-Client", () => {
   it("versucht bei abgelehntem Schlüssel den anderen Server und bleibt dabei", async () => {
     const api = fakeDeepl((call) => (call.url.host === "api.deepl.com" ? status(403) : undefined));
     const client = createDeeplClient({ apiKey: "k", fetch: api.fetch });
-    expect(await client.translate("犬", "")).toBe("EN(犬).");
-    await client.translate("猫", "");
+    expect(await client.translate("犬", "", JA_EN)).toBe("EN(犬).");
+    await client.translate("猫", "", JA_EN);
     expect(api.calls.map((c) => c.url.host)).toEqual(["api.deepl.com", "api-free.deepl.com", "api-free.deepl.com"]);
 
     const rejected = createDeeplClient({ apiKey: "k", fetch: fakeDeepl(() => status(403)).fetch });
@@ -62,18 +64,18 @@ describe("DeepL-Client", () => {
     let now = 0;
     const api = fakeDeepl((_call, count) => (count === 1 ? status(456) : undefined));
     const client = createDeeplClient({ apiKey: "k:fx", fetch: api.fetch, now: () => now });
-    await expect(client.translate("犬", "")).rejects.toThrow(/quota/);
-    await expect(client.translate("犬", "")).rejects.toThrow(/quota/);
+    await expect(client.translate("犬", "", JA_EN)).rejects.toThrow(/quota/);
+    await expect(client.translate("犬", "", JA_EN)).rejects.toThrow(/quota/);
     expect(api.calls).toHaveLength(1);
     now = 61 * 60_000;
-    expect(await client.translate("犬", "")).toBe("EN(犬).");
+    expect(await client.translate("犬", "", JA_EN)).toBe("EN(犬).");
   });
 
   it("wiederholt bei zu vielen Anfragen einmal", async () => {
     const busy = fakeDeepl((_call, count) => (count === 1 ? status(429) : undefined));
-    expect(await createDeeplClient({ apiKey: "k:fx", fetch: busy.fetch, retryDelayMs: 0 }).translate("犬", "")).toBe("EN(犬).");
+    expect(await createDeeplClient({ apiKey: "k:fx", fetch: busy.fetch, retryDelayMs: 0 }).translate("犬", "", JA_EN)).toBe("EN(犬).");
     const always = fakeDeepl(() => status(529));
-    await expect(createDeeplClient({ apiKey: "k:fx", fetch: always.fetch, retryDelayMs: 0 }).translate("犬", "")).rejects.toThrow(/Too many/);
+    await expect(createDeeplClient({ apiKey: "k:fx", fetch: always.fetch, retryDelayMs: 0 }).translate("犬", "", JA_EN)).rejects.toThrow(/Too many/);
     expect(always.calls).toHaveLength(2);
   });
 });

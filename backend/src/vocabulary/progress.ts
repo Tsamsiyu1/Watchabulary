@@ -4,6 +4,7 @@ import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { isVisible } from "../users/access.js";
+import { getLearningLanguage } from "../users/settings.js";
 import { lemmaIsLearnable, stageOf } from "./learnable.js";
 
 /**
@@ -110,7 +111,7 @@ export async function getProgress(
 }
 
 /**
- * Wie viele Wörter der Nutzer insgesamt kennt, als Grundformen gezählt wie in der JLPT-Übersicht: Im Formen-Modus
+ * Wie viele Wörter seiner Lernsprache der Nutzer insgesamt kennt, als Grundformen gezählt wie in der JLPT-Übersicht: Im Formen-Modus
  * reicht eine gelernte Form. Auch Wörter, deren Folge inzwischen gelöscht ist, zählen weiter.
  */
 export async function getKnownWords(db: Db, userId: number, mode: LearningMode): Promise<{ known: number; started: number }> {
@@ -118,13 +119,14 @@ export async function getKnownWords(db: Db, userId: number, mode: LearningMode):
     mode === "form"
       ? [sql`learning_progress lp JOIN word_forms wf ON wf.id = lp.form_id`, sql`wf.lemma_id`]
       : [sql`learning_progress lp`, sql`lp.lemma_id`];
+  const language = await getLearningLanguage(db, userId);
   const [row] = await db.rows<{ known: number; started: number }>(sql`
     WITH per_lemma AS (
       SELECT l.id,
         max(CASE WHEN ${stage} = 'learned' THEN 1 ELSE 0 END) AS known,
         max(CASE WHEN ${stage} = 'learning' THEN 1 ELSE 0 END) AS started
       FROM ${from} JOIN lemmas l ON l.id = ${lemmaId}
-      WHERE lp.user_id = ${userId} AND NOT l.removed
+      WHERE lp.user_id = ${userId} AND NOT l.removed AND l.language = ${language}
       GROUP BY l.id
     )
     SELECT count(*) FILTER (WHERE known = 1) AS known, count(*) FILTER (WHERE known = 0 AND started = 1) AS started

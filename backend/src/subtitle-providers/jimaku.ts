@@ -57,6 +57,7 @@ export function createJimakuClient(options: { apiKey: string; fetch?: typeof fet
 
   return {
     name: "Jimaku",
+    languages: ["ja"],
     owns: (id) => ID.test(id),
 
     async search({ type, title, originalTitle, tmdbId, anilistId, season, episode }) {
@@ -107,7 +108,7 @@ export function createJimakuClient(options: { apiKey: string; fetch?: typeof fet
       if (url?.origin !== SITE) throw new SubtitleProviderError("Unexpected response from Jimaku");
       const response = await send(url.href);
       if (!response.ok) throw new SubtitleProviderError(`Subtitles could not be downloaded (${response.status})`);
-      return decodeSubtitleFile(new Uint8Array(await response.arrayBuffer()));
+      return decodeSubtitleFile(new Uint8Array(await response.arrayBuffer()), "ja");
     },
 
     async verify() {

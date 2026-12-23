@@ -19,14 +19,15 @@ import {
   wordForms,
   type LearningMode,
 } from "../db/schema.js";
+import { pickMeanings } from "../languages.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { isStudied } from "../study/studied.js";
-import { inOwnList, isVisible, occursVisibly } from "../users/access.js";
-import { getNewCardOrder } from "../users/settings.js";
-import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
+import { inLearningLanguage, inOwnList, isVisible, occursVisibly } from "../users/access.js";
+import { getNativeLanguage, getNewCardOrder } from "../users/settings.js";
+import { FUNCTION_WORD_POS, isEnglish } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
-import { cardStateOf, lemmaIsLearnable, targetIsLearnable } from "../vocabulary/learnable.js";
+import { cardStateOf, lemmaIsLearnable, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
 
 /**
  * Vokabeltrainer im Stil von Anki mit FSRS (ts-fsrs, Modell FSRS-7).
@@ -135,11 +136,13 @@ function scopeFilter(db: Db, userId: number, scope: ReviewScope) {
       : eq(learningProgress.status, "learning"),
     isNotNull(target),
     targetIsLearnable(scope.mode, target, userId),
+    // Was in einer anderen Sprache begonnen ist, wartet, bis man wieder zu ihr wechselt
+    inLearningLanguage(userId, lemmaOf(scope.mode, target)),
     // Begonnene Karten bleiben, auch wenn man den Titel nicht mehr sehen darf. Neue daraus kommen nicht dran.
     or(
       isNotNull(learningProgress.card),
       occursVisibly(userId, scope.mode, target),
-      inOwnList(userId, scope.mode === "lemma" ? target : sql`(SELECT lemma_id FROM word_forms own WHERE own.id = ${target})`),
+      inOwnList(userId, lemmaOf(scope.mode, target)),
     ),
   ];
   const episodes = episodeFilter(scope);
@@ -279,7 +282,7 @@ export interface ReviewCard {
   meanings: string[];
   /** Nur bei gebeugten Formen: Bedeutungen der Grundform */
   baseMeanings: string[];
-  /** JLPT-Stufe (5 = N5 … 1 = N1), sonst null */
+  /** JLPT- bzw. CEFR-Stufe (5 = N5 … 1 = N1, 6 = A1 … 1 = C2), sonst null */
   jlpt: number | null;
   /** Was die Vokabellisten des Nutzers zu diesem Wort sagen: eigene Bedeutungen und Notizen */
   listNotes: { list: string; meanings: string[]; note: string }[];
@@ -326,7 +329,7 @@ async function seriesRank(db: Db, userId: number, mode: LearningMode): Promise<S
 /**
  * Nächste neue Karte in der eingestellten Reihenfolge (users.new_card_order):
  * - appearance: wie die Wörter in der Serie vorkommen, bei mehreren Serien eine nach der anderen
- * - easy: je Serie zuerst nach JLPT-Stufe (N5 bis N1, dann Wörter ohne Stufe)
+ * - easy: je Serie zuerst nach JLPT- bzw. CEFR-Stufe (N5 bis N1, A1 bis C2, dann Wörter ohne Stufe)
  *   (im JLPT-Modus geht die Stufe immer vor)
  * - common: was in den gewählten Folgen (sonst in allen) am häufigsten vorkommt, über alle Serien hinweg
  * Beim Lernen einer Vokabelliste zählt statt des Vorkommens der Platz in der Liste. Wörter aus Listen, die in keiner
@@ -453,19 +456,19 @@ export async function getOtherScene(db: Db, userId: number, progressId: number, 
 export async function getNextCard(
   db: Db,
   userId: number,
-  scope: ReviewScope & { language?: string },
+  scope: ReviewScope,
 ): Promise<ReviewCard | null> {
   const now = scope.now ?? new Date();
   const pick = await pickCard(db, userId, scope, now);
   if (!pick) return null;
-  return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), language: scope.language, video: Boolean(scope.cards) });
+  return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), video: Boolean(scope.cards) });
 }
 
 async function describeCard(
   db: Db,
   progressId: number,
   stored: StoredCard | null,
-  options: { now: Date; episodes?: SQL; language?: string; video?: boolean },
+  options: { now: Date; episodes?: SQL; video?: boolean },
 ): Promise<ReviewCard | null> {
   const progress = await db.select().from(learningProgress).where(eq(learningProgress.id, progressId)).get();
   if (!progress) return null;
@@ -478,14 +481,13 @@ async function describeCard(
   if (!lemma) return null;
   const form = progress.formId != null ? (await db.select().from(wordForms).where(eq(wordForms.id, progress.formId)).get()) : undefined;
 
-  const language = options.language ?? "eng";
+  const native = await getNativeLanguage(db, progress.userId);
   const allMeanings = await db
     .select({ language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
     .from(lemmaMeanings)
     .where(eq(lemmaMeanings.lemmaId, lemma.id))
     .orderBy(asc(lemmaMeanings.position))
     .all();
-  const preferred = allMeanings.filter((m) => m.language === language);
   const inLists = await db
     .select({ list: vocabularyLists.name, reading: vocabularyListWords.reading, meanings: vocabularyListWords.meanings, note: vocabularyListWords.note })
     .from(vocabularyListWords)
@@ -493,10 +495,10 @@ async function describeCard(
     .where(and(eq(vocabularyListWords.lemmaId, lemma.id), eq(vocabularyLists.userId, progress.userId)))
     .orderBy(asc(vocabularyLists.id))
     .all();
-  const base = (preferred.length ? preferred : allMeanings.filter((m) => m.language === "eng")).map((m) => m.meaning);
+  const base = pickMeanings(allMeanings, native);
   // Ohne Eintrag im Wörterbuch gilt die Bedeutung aus der Liste
   const onlyInList = base.length ? undefined : inLists.find((entry) => entry.meanings);
-  const inflected = form && preferred.every((m) => m.language === "eng");
+  const inflected = form && lemma.language === "ja" && isEnglish(allMeanings, native);
   const meanings =
     onlyInList?.meanings ??
     (inflected ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base);

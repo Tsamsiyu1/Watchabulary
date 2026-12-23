@@ -13,8 +13,10 @@ import {
   subtitles,
   wordForms,
 } from "../db/schema.js";
+import { LANGUAGE_NAMES, type LearningLanguage } from "../languages.js";
+import type { TextAnalyzer, TextUnit } from "../lib/analyzer.js";
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
-import type { LearningUnit, Tokenizer } from "../lib/japanese/tokenize.js";
+import { isLineIn, isWrittenIn } from "../lib/text-language.js";
 import { syncUnit } from "../study/studies.js";
 import { cleanSubtitleText } from "../lib/subtitles/clean.js";
 import { parseSubtitles, type SubtitleFormat } from "../lib/subtitles/parse.js";
@@ -24,7 +26,8 @@ export interface ImportSubtitlesInput {
   content: string;
   /** Wird sonst am Inhalt erkannt */
   format?: SubtitleFormat;
-  media: { title: string; type: string; language?: string };
+  /** Die Sprache gibt der Tokenizer vor */
+  media: { title: string; type: string };
   unit: { type: string; season?: number | null; number?: number | null; title?: string | null };
   /** Vorhandene Episode ersetzen statt abzubrechen */
   replace?: boolean;
@@ -39,10 +42,10 @@ export interface ImportSubtitlesResult {
   formCount: number;
 }
 
-/** Die Datei enthält keine Zeile mit japanischer Schrift. */
-export class NoJapaneseTextError extends Error {
-  constructor(message = "These subtitles contain no Japanese text") {
-    super(message);
+/** Die Datei enthält keinen Text in der erwarteten Sprache. */
+export class WrongLanguageError extends Error {
+  constructor(language: LearningLanguage, what = "These subtitles contain") {
+    super(`${what} no ${LANGUAGE_NAMES[language]} text`);
   }
 }
 
@@ -66,12 +69,11 @@ export interface TextLine {
 interface PreparedLine extends TextLine {
   /** Platz der Folge bzw. des Kapitels in `parts` */
   part: number;
-  units: LearningUnit[];
+  units: TextUnit[];
 }
 
 const lemmaKey = (baseForm: string, pos: string) => `${pos}\u0000${baseForm}`;
 const HAN = /\p{Script=Han}/u;
-export const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 const CHUNK = 500;
 
 /**
@@ -84,12 +86,12 @@ const CHUNK = 500;
  */
 export async function importSubtitles(
   db: Db,
-  tokenizer: Tokenizer,
+  tokenizer: TextAnalyzer,
   dictionary: Dictionary | null,
   input: ImportSubtitlesInput,
 ): Promise<ImportSubtitlesResult> {
   const result = await writeSubtitles(db, tokenizer, dictionary, input, async (tx) => {
-    const mediaId = await upsertMedia(tx, input.media);
+    const mediaId = await upsertMedia(tx, { ...input.media, language: tokenizer.language });
 
     const existingUnit = await findMediaUnit(tx, mediaId, input.unit);
     // Wer die Folge lernt, lernt auch die ersetzte
@@ -124,7 +126,7 @@ export async function importSubtitles(
  */
 export async function replaceSubtitles(
   db: Db,
-  tokenizer: Tokenizer,
+  tokenizer: TextAnalyzer,
   dictionary: Dictionary | null,
   mediaUnitId: number,
   content: string,
@@ -135,7 +137,7 @@ export async function replaceSubtitles(
 
   const result = await writeSubtitles(db, tokenizer, dictionary, { content }, async (tx, lineCount) => {
     // Eine unbrauchbare Datei darf die vorhandenen Untertitel nicht löschen
-    if (lineCount === 0) throw new NoJapaneseTextError();
+    if (lineCount === 0) throw new WrongLanguageError(tokenizer.language);
     const unit = await find(tx);
     if (!unit) throw new Error("This episode was deleted in the meantime");
     await tx.delete(subtitles).where(eq(subtitles.mediaUnitId, mediaUnitId)).run();
@@ -148,7 +150,7 @@ export async function replaceSubtitles(
 /** Analysiert die Datei und schreibt sie in die Episode, die `target` liefert. */
 async function writeSubtitles(
   db: Db,
-  tokenizer: Tokenizer,
+  tokenizer: TextAnalyzer,
   dictionary: Dictionary | null,
   input: Pick<ImportSubtitlesInput, "content" | "format">,
   target: (tx: Db, lineCount: number) => Promise<{ mediaId: number; unitId: number }>,
@@ -157,15 +159,20 @@ async function writeSubtitles(
   const lines: TextLine[] = [];
 
   for (const cue of parseSubtitles(input.content, input.format)) {
-    const cleaned = cleanSubtitleText(cue.text);
-    // Zeilen ohne japanische Schrift (z. B. Romaji oder Übersetzungen) überspringen
-    if (!JAPANESE.test(cleaned.text)) continue;
+    const cleaned = cleanSubtitleText(cue.text, tokenizer.language);
+    // Zeilen in anderer Schrift (z. B. Romaji oder Übersetzungen) überspringen
+    if (!isLineIn(tokenizer.language, cleaned.text)) continue;
 
     for (const { base, reading } of cleaned.furigana) {
       if (!furiganaReadings.has(base)) furiganaReadings.set(base, reading);
     }
 
     lines.push({ number: cue.number, startTime: cue.startTime, endTime: cue.endTime, text: cleaned.text });
+  }
+
+  // Deutsche Untertitel haben dieselbe Schrift wie englische. Bei Japanisch genügt die Prüfung je Zeile.
+  if (tokenizer.language !== "ja" && lines.length > 0 && !isWrittenIn(tokenizer.language, lines.map((line) => line.text))) {
+    throw new WrongLanguageError(tokenizer.language);
   }
 
   const { unitIds, ...result } = await writeLines(db, tokenizer, dictionary, { parts: [lines], readings: furiganaReadings }, async (tx) => {
@@ -184,11 +191,12 @@ const LINES_AT_ONCE = 100;
  */
 export async function writeLines(
   db: Db,
-  tokenizer: Tokenizer,
+  tokenizer: TextAnalyzer,
   dictionary: Dictionary | null,
   { parts, readings }: { parts: TextLine[][]; /** Lesungen aus Furigana */ readings: Map<string, string> },
   target: (tx: Db) => Promise<{ mediaId: number; unitIds: number[] }>,
 ): Promise<Omit<ImportSubtitlesResult, "mediaUnitId"> & { unitIds: number[] }> {
+  const { language } = tokenizer;
   // 1. Tokenisieren
   const prepared: PreparedLine[] = [];
   for (const [part, lines] of parts.entries()) {
@@ -210,7 +218,7 @@ export async function writeLines(
   }
 
   const existing = new Set(
-    (await selectLemmas(db, [...wanted.values()])).map((l) => lemmaKey(l.baseForm, l.pos)),
+    (await selectLemmas(db, language, [...wanted.values()])).map((l) => lemmaKey(l.baseForm, l.pos)),
   );
   const missing = [...wanted.entries()].filter(([key]) => !existing.has(key));
 
@@ -248,11 +256,11 @@ export async function writeLines(
     for (const [key, { baseForm, pos, reading, dictionaryForm }] of missing) {
       const entry = lookups.get(key) ?? null;
       // Lesung aus dem Kontext (UniDic) zuerst, dann Wörterbuch, dann Furigana
-      await insertLemma(tx, { baseForm, pos, dictionaryForm, reading: reading ?? entry?.reading ?? readings.get(baseForm) ?? null }, entry);
+      await insertLemma(tx, { language, baseForm, pos, dictionaryForm, reading: reading ?? entry?.reading ?? readings.get(baseForm) ?? null }, entry);
     }
 
     const lemmaIds = new Map(
-      (await selectLemmas(tx, [...wanted.values()])).map((l) => [lemmaKey(l.baseForm, l.pos), l.id]),
+      (await selectLemmas(tx, language, [...wanted.values()])).map((l) => [lemmaKey(l.baseForm, l.pos), l.id]),
     );
 
     // Formen
@@ -316,17 +324,17 @@ export async function writeLines(
   });
 }
 
-async function upsertMedia(tx: Db, input: ImportSubtitlesInput["media"]): Promise<number> {
+async function upsertMedia(tx: Db, input: ImportSubtitlesInput["media"] & { language: LearningLanguage }): Promise<number> {
   const found = await tx
     .select({ id: media.id })
     .from(media)
-    .where(and(eq(media.title, input.title), eq(media.type, input.type)))
+    .where(and(eq(media.title, input.title), eq(media.type, input.type), eq(media.language, input.language)))
     .get();
   if (found) return found.id;
 
   const [row] = await tx
     .insert(media)
-    .values({ title: input.title, type: input.type, language: input.language ?? "ja" })
+    .values(input)
     .returning({ id: media.id })
     .all();
   return row.id;
@@ -353,8 +361,8 @@ async function findMediaUnit(tx: Db, mediaId: number, unit: ImportSubtitlesInput
 /** Legt eine Grundform mit Bedeutungen und Kanji an. Gibt es sie schon, bleibt sie, wie sie ist. */
 export async function insertLemma(
   tx: Db,
-  word: Pick<typeof lemmas.$inferInsert, "baseForm" | "pos" | "reading" | "dictionaryForm">,
-  entry: Pick<DictionaryEntry, "meanings"> & { jmdictId: string | null } | null,
+  word: Pick<typeof lemmas.$inferInsert, "language" | "baseForm" | "pos" | "reading" | "dictionaryForm">,
+  entry: Pick<DictionaryEntry, "meanings" | "jmdictId"> | null,
 ): Promise<void> {
   const row = await tx
     .insert(lemmas)
@@ -394,14 +402,14 @@ function lemmaFilter(refs: LemmaRef[]) {
   return inArray(lemmas.baseForm, baseForms);
 }
 
-export async function selectLemmas(db: Db, refs: LemmaRef[]) {
+export async function selectLemmas(db: Db, language: LearningLanguage, refs: LemmaRef[]) {
   const result: { id: number; baseForm: string; pos: string; reading: string | null }[] = [];
   for (const batch of chunks(refs)) {
     result.push(
       ...(await db
         .select({ id: lemmas.id, baseForm: lemmas.baseForm, pos: lemmas.pos, reading: lemmas.reading })
         .from(lemmas)
-        .where(lemmaFilter(batch))
+        .where(and(eq(lemmas.language, language), lemmaFilter(batch)))
         .all()),
     );
   }

@@ -6,6 +6,7 @@ import type { Db } from "../src/db/index.js";
 import { lemmaMeanings, lemmas, users } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
+import type { ToolsFor } from "../src/lib/language-tools.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { exportList, importList } from "../src/lists/list-file.js";
 import { addVocabulary, addWords, createList, deleteList, getLists, getListWords, removeListWord, updateListWord } from "../src/lists/lists.js";
@@ -28,7 +29,7 @@ const details = { name: "Naruto", description: "", author: "" };
 const dayStart = new Date(0);
 
 let tokenizer: Tokenizer;
-let deps: { tokenizer: Tokenizer; dictionary: Dictionary };
+let toolsFor: ToolsFor;
 let db: Db;
 let anna: number;
 let ben: number;
@@ -41,7 +42,7 @@ const importEpisode = async (lines: string[]) =>
 
 beforeAll(async () => {
   tokenizer = await Tokenizer.create();
-  deps = { tokenizer, dictionary };
+  toolsFor = async () => ({ tokenizer, dictionary });
 });
 afterAll(() => tokenizer.close());
 beforeEach(async () => {
@@ -52,7 +53,7 @@ beforeEach(async () => {
 
 describe("Vokabellisten", () => {
   it("nimmt getippte Wörter als Grundform auf und lässt Ausdrücke ganz", async () => {
-    const add = (word: string) => addWords(db, deps, anna, list, [{ word }]);
+    const add = (word: string) => addWords(db, toolsFor, anna, list, [{ word }]);
     expect(await add("食べました")).toEqual({ added: 1, skipped: 0 });
     expect(await add("食べる")).toEqual({ added: 0, skipped: 1 });
     await add("影分身の術");
@@ -77,7 +78,7 @@ describe("Vokabellisten", () => {
   });
 
   it("behält eigene Angaben in der Liste und ändert das Wort der anderen nicht", async () => {
-    await addWords(db, deps, anna, list, [{ word: "猫" }]);
+    await addWords(db, toolsFor, anna, list, [{ word: "猫" }]);
     const [{ listWordId }] = await getListWords(db, anna, "lemma", list);
     await updateListWord(db, anna, list, listWordId, { reading: "ニャンコ", meanings: ["kitty"], note: "süß" });
     expect(await getListWords(db, anna, "lemma", list)).toMatchObject([{ reading: "ニャンコ", meanings: ["kitty"], note: "süß", ownMeanings: true }]);
@@ -90,13 +91,13 @@ describe("Vokabellisten", () => {
   });
 
   it("gehört nur ihrem Nutzer", async () => {
-    await addWords(db, deps, anna, list, [{ word: "猫" }]);
+    await addWords(db, toolsFor, anna, list, [{ word: "猫" }]);
     const [{ listWordId }] = await getListWords(db, anna, "lemma", list);
     expect(await getLists(db, ben, "form")).toEqual([]);
     for (const action of [
       () => getListWords(db, ben, "form", list),
       () => exportList(db, ben, list),
-      () => addWords(db, deps, ben, list, [{ word: "馬" }]),
+      () => addWords(db, toolsFor, ben, list, [{ word: "馬" }]),
       () => addVocabulary(db, ben, list, { kind: "lemma", ids: [1] }),
       () => updateListWord(db, ben, list, listWordId, { reading: null, meanings: [], note: "x" }),
       () => removeListWord(db, ben, list, listWordId),
@@ -108,7 +109,7 @@ describe("Vokabellisten", () => {
   });
 
   it("zählt den Lernstand", async () => {
-    await addWords(db, deps, anna, list, [{ word: "猫" }, { word: "馬" }, { word: "見る" }]);
+    await addWords(db, toolsFor, anna, list, [{ word: "猫" }, { word: "馬" }, { word: "見る" }]);
     await setProgress(db, anna, "lemma", (await lemma("猫")).id, "known");
     await setProgress(db, anna, "lemma", (await lemma("馬")).id, "learning");
     await createList(db, anna, { ...details, name: "Leer" });
@@ -121,7 +122,7 @@ describe("Vokabellisten", () => {
 
 describe("Weitergeben als Datei", () => {
   it("kommt beim anderen vollständig an", async () => {
-    await addWords(db, deps, anna, list, [
+    await addWords(db, toolsFor, anna, list, [
       { word: "猫", note: "S1", source: { title: "Naruto", season: 1, episode: 3 } },
       { word: "影分身の術", reading: "かげぶんしんのじゅつ", meanings: ["Shadow Clone Technique"] },
     ]);
@@ -130,7 +131,7 @@ describe("Weitergeben als Datei", () => {
 
     // Auf einem anderen Server ohne diese Wörter
     await db.delete(lemmas).run();
-    const { id, added, skipped } = await importList(db, deps, ben, file);
+    const { id, added, skipped } = await importList(db, toolsFor, ben, file);
     expect({ added, skipped }).toEqual({ added: 2, skipped: 0 });
     expect(await exportList(db, ben, id)).toEqual(file);
     // Fremde Bedeutungen landen nicht im gemeinsamen Wörterbuch
@@ -138,7 +139,7 @@ describe("Weitergeben als Datei", () => {
   });
 
   it("nimmt von Hand geschriebene Dateien mit den nötigsten Angaben", async () => {
-    const { id, added, skipped } = await importList(db, deps, ben, {
+    const { id, added, skipped } = await importList(db, toolsFor, ben, {
       format: "watchabulary-list", version: 1, name: "Kurz", words: [{ word: "食べました" }, { word: "hello" }, { word: "馬", pos: "QUATSCH" }],
     });
     expect({ added, skipped }).toEqual({ added: 2, skipped: 1 });
@@ -147,10 +148,10 @@ describe("Weitergeben als Datei", () => {
 
   it("lehnt anderes ab, ohne etwas anzulegen", async () => {
     const file = { format: "watchabulary-list", version: 1, name: "X", words: [] };
-    await expect(importList(db, deps, ben, { hello: 1 })).rejects.toThrow(/not a Watchabulary list/);
-    await expect(importList(db, deps, ben, null)).rejects.toThrow(/not a Watchabulary list/);
-    await expect(importList(db, deps, ben, { ...file, version: 2 })).rejects.toThrow(/newer version/);
-    await expect(importList(db, deps, ben, { ...file, words: [{ word: "猫" }, { word: 5 }] })).rejects.toThrow(/word 2/);
+    await expect(importList(db, toolsFor, ben, { hello: 1 })).rejects.toThrow(/not a Watchabulary list/);
+    await expect(importList(db, toolsFor, ben, null)).rejects.toThrow(/not a Watchabulary list/);
+    await expect(importList(db, toolsFor, ben, { ...file, version: 3 })).rejects.toThrow(/newer version/);
+    await expect(importList(db, toolsFor, ben, { ...file, words: [{ word: "猫" }, { word: 5 }] })).rejects.toThrow(/word 2/);
     expect(await getLists(db, ben, "form")).toEqual([]);
   });
 });
@@ -159,7 +160,7 @@ describe("Listen im Trainer", () => {
   const study = async (mode: "form" | "lemma", userId = anna) => ({ mode, dayStart, listId: list, cards: await listCards(db, userId, mode, list) });
 
   it.each(["form", "lemma"] as const)("fragt Wörter ohne Fundstelle ab, in der Reihenfolge der Liste (%s)", async (mode) => {
-    await addWords(db, deps, anna, list, [{ word: "馬" }, { word: "影分身の術", meanings: ["Shadow Clone"], note: "Technik" }, { word: "猫" }, { word: "犬" }]);
+    await addWords(db, toolsFor, anna, list, [{ word: "馬" }, { word: "影分身の術", meanings: ["Shadow Clone"], note: "Technik" }, { word: "猫" }, { word: "犬" }]);
     await importEpisode(["猫を見た。"]);
     // 犬 hat keine Bedeutung
     expect(await getReviewCounts(db, anna, await study(mode))).toMatchObject({ new: 3 });
@@ -180,7 +181,7 @@ describe("Listen im Trainer", () => {
   it.each(["appearance", "easy", "common"] as const)("zeigt einzeln aufgenommene Listenwörter auch im allgemeinen Trainer (%s)", async (order) => {
     await setNewCardOrder(db, anna, order);
     await importEpisode(["猫を見た。"]);
-    await addWords(db, deps, anna, list, [{ word: "影分身の術", meanings: ["Shadow Clone"] }]);
+    await addWords(db, toolsFor, anna, list, [{ word: "影分身の術", meanings: ["Shadow Clone"] }]);
     const { id } = await lemma("影分身の術");
     expect(await isLearnable(db, "lemma", id, anna)).toBe(true);
     expect(await isLearnable(db, "lemma", id, ben)).toBe(false);

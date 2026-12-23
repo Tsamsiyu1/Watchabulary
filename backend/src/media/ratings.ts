@@ -75,7 +75,7 @@ export async function setAgeRating(db: Db, mediaId: number, ageRating: number | 
 /** Alle Titel für die Auswahl beim Zugriff und die Liste der Altersfreigaben */
 export async function listTitles(db: Db) {
   return await db
-    .select({ id: media.id, title: media.title, type: media.type, ageRating: media.ageRating, ageRatingSource: media.ageRatingSource })
+    .select({ id: media.id, title: media.title, type: media.type, language: media.language, ageRating: media.ageRating, ageRatingSource: media.ageRatingSource })
     .from(media)
     .orderBy(media.title)
     .all();

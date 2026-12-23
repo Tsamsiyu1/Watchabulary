@@ -4,10 +4,12 @@ import { z } from "zod";
 import type { Auth } from "../auth/auth.js";
 import type { Db } from "../db/index.js";
 import type { DictionaryService } from "../dictionary/service.js";
-import type { Dictionary } from "../lib/japanese/dictionary.js";
+import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage } from "../languages.js";
+import type { ToolsFor } from "../lib/language-tools.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
 import { isRatingSourceError, listTitles, refreshAgeRating, refreshAgeRatings, setAgeRating, type RatingSources } from "../media/ratings.js";
 import { accessSchema, getDefaultAccess, MAX_AGE, setAccess, setDefaultAccess } from "../users/access.js";
+import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
 import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
@@ -18,7 +20,10 @@ import { SettingsError, type ServerSettings } from "./settings.js";
 import { serverVersion } from "./version.js";
 
 const idSchema = z.coerce.number().int().positive();
+const languageSchema = z.enum(learningLanguages);
 const wordListSchema = z.object({
+  /** Ohne Angabe die Lernsprache des Admins */
+  language: languageSchema.optional(),
   filter: z.enum(wordFilters).default("attention"),
   search: z.string().max(100).optional(),
   offset: z.coerce.number().int().min(0).default(0),
@@ -45,10 +50,9 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
     readonly deepl: DeeplClient | null;
     dictionaryService?: DictionaryService;
-    /** Bei jeder Anfrage gelesen, kann im laufenden Betrieb dazukommen */
-    readonly dictionary: Dictionary | null;
+    toolsFor: ToolsFor;
   }) {
-  const { db, auth, settings, dictionaryService } = deps;
+  const { db, auth, settings, dictionaryService, toolsFor } = deps;
 
   const run = async (reply: FastifyReply, action: () => unknown) => {
     try {
@@ -98,13 +102,20 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   if (dictionaryService) {
     app.get("/api/admin/dictionary", () => dictionaryService.status());
     /** Lädt das neueste Wörterbuch im Hintergrund, der Stand kommt über GET. */
-    app.post("/api/admin/dictionary/install", async (_request, reply) => {
-      if (!dictionaryService.install()) return reply.code(409).send({ error: "The dictionary is already being updated" });
+    app.post<{ Body: { language?: string } | null }>("/api/admin/dictionary/install", async (request, reply) => {
+      const language = toLearningLanguage(request.body?.language ?? DEFAULT_LEARNING_LANGUAGE);
+      if (!language) return reply.code(400).send({ error: "Unknown language" });
+      if (!dictionaryService.install(language)) return reply.code(409).send({ error: "The dictionary is already being updated" });
       return reply.code(202).send(await dictionaryService.status());
     });
   }
 
-  app.get("/api/admin/words", (request, reply) => run(reply, () => listWords(db, wordListSchema.parse(request.query))));
+  app.get("/api/admin/words", (request, reply) => 
+    run(reply, async () => {
+      const { language = await getLearningLanguage(db, request.userId), ...options } = wordListSchema.parse(request.query);
+      return await listWords(db, { ...options, language, native: await getNativeLanguage(db, request.userId) });
+    }),
+  );
 
   /** Entfernt mehrere Wörter auf einmal oder holt sie zurück. */
   app.patch("/api/admin/words", (request, reply) =>
@@ -119,7 +130,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   app.put<{ Params: { id: string } }>("/api/admin/words/:id", (request, reply) =>
     run(reply, async () => {
       const id = idSchema.parse(request.params.id);
-      const found = await updateWord(db, id, wordSchema.parse(request.body));
+      const found = await updateWord(db, id, wordSchema.parse(request.body), await getNativeLanguage(db, request.userId));
       // Mit einer Bedeutung wird das Wort lernbar
       if (found) await syncStudies(db, { lemmaIds: [id] });
       return found ? reply.code(204).send() : reply.code(404).send({ error: "Word not found" });
@@ -129,10 +140,16 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   /** Vorschlag aus dem Wörterbuch, auch für eine andere Schreibweise (z. B. 待つ für 待てる). */
   app.get("/api/admin/words/lookup", (request, reply) =>
     run(reply, async () => {
-      const { word, pos } = z.object({ word: z.string().trim().min(1).max(100), pos: z.string() }).parse(request.query);
-      if (!deps.dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
-      const entry = await deps.dictionary.lookup(word, pos);
-      const meanings = entry?.meanings.filter((m) => m.language === "eng").map((m) => m.text) ?? [];
+      const { word, pos, language = await getLearningLanguage(db, request.userId) } = z
+        .object({ word: z.string().trim().min(1).max(100), pos: z.string(), language: languageSchema.optional() })
+        .parse(request.query);
+      const { dictionary } = await toolsFor(language);
+      if (!dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
+      const entry = await dictionary.lookup(word, pos);
+      const meanings = pickMeanings(
+        (entry?.meanings ?? []).map(({ language, text }) => ({ language, meaning: text })),
+        await getNativeLanguage(db, request.userId),
+      );
       if (!meanings.length) return reply.code(404).send({ error: `"${word}" is not in the dictionary` });
       return { reading: entry!.reading, meanings };
     }),
@@ -150,7 +167,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   app.post<{ Params: { id: string } }>("/api/admin/words/:id/translation", (request, reply) =>
     run(reply, async () => {
       if (!deps.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
-      const meaning = await deps.translator.word(deps.deepl, idSchema.parse(request.params.id));
+      const meaning = await deps.translator.word(deps.deepl, idSchema.parse(request.params.id), await getNativeLanguage(db, request.userId));
       return meaning === null ? reply.code(404).send({ error: "Word not found" }) : { meaning };
     }),
   );

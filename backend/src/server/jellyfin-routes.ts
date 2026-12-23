@@ -4,20 +4,21 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from "fastify";
 
 import type { Db } from "../db/index.js";
-import { mediaUnits, subtitles } from "../db/schema.js";
-import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
+import { media, mediaUnits, subtitles } from "../db/schema.js";
+import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 import { createScenePlaybacks, cutScene, newPlaybackId, qualityQuery, type SceneSettings } from "../jellyfin/scene.js";
-import type { Dictionary } from "../lib/japanese/dictionary.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { toLearningLanguage, type LearningLanguage } from "../languages.js";
+import type { ImportWith } from "../lib/language-tools.js";
+import { isWrittenIn } from "../lib/text-language.js";
 import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
 import { isVisible } from "../users/access.js";
+import { getLearningLanguage } from "../users/settings.js";
 import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
   db: Db;
-  tokenizer: Tokenizer;
-  readonly dictionary: Dictionary | null;
+  importWith: ImportWith;
   /** Bei jeder Anfrage neu lesen, der Admin kann den Server ändern */
   readonly jellyfin: JellyfinClient | null;
   /** Gemeinsames Jellyfin-Konto aller Nutzer */
@@ -41,9 +42,6 @@ const REMOTE_SUBTITLE_ID = /^[0-9a-f]{32}_.{1,400}$/i;
 /** Quellen der Untertitelsuche, die letzten beiden heißen wie ihr SubtitleProvider */
 const SUBTITLE_SOURCES = ["jellyfin", "opensubtitles", "jimaku"];
 
-/** Hiragana oder Katakana: kommt in jedem japanischen Untertitel vor. */
-const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-
 /**
  * Pfade unterhalb von /Videos/{id}/, die der Video-Proxy weiterreicht:
  * HLS-Playlists und Segmente. Alles andere wird abgelehnt.
@@ -51,7 +49,7 @@ const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const VIDEO_PATH = /^(master\.m3u8|main\.m3u8|hls1\/[\w-]+\/[\w-]+\.(ts|mp4|m4s))$/;
 
 export async function registerJellyfinRoutes(app: FastifyInstance, deps: JellyfinRouteDeps) {
-  const { db, tokenizer, requireAdmin } = deps;
+  const { db, importWith, requireAdmin } = deps;
 
   /** Der gemeinsame Jellyfin-Zugang oder eine passende Fehlermeldung. */
   function session(reply: FastifyReply): { client: JellyfinClient; session: JellyfinSession } | null {
@@ -68,7 +66,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   }
 
   const scenes = createScenePlaybacks();
-  /** Japanische Tonspur pro Video, damit nicht bei jeder Szene nachgefragt wird */
+  /** Tonspur pro Video und Sprache, damit nicht bei jeder Szene nachgefragt wird */
   const audioTracks = new Map<string, number | null>();
 
   /** Einstellungen für die Umwandlung im Browser, die legt der Server fest */
@@ -109,10 +107,14 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   };
 
   app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof NoJapaneseTextError) return reply.code(422).send({ error: error.message });
+    if (error instanceof WrongLanguageError) return reply.code(422).send({ error: error.message });
     if (error instanceof JellyfinError || error instanceof SubtitleProviderError) return reply.code(502).send({ error: error.message });
     return reply.send(error);
   });
+
+  /** Sprache aus der Anfrage, sonst die Lernsprache des Admins */
+  const languageOf = async (userId: number, value: unknown): Promise<LearningLanguage> =>
+    toLearningLanguage(value) ?? (await getLearningLanguage(db, userId));
 
   app.get<{ Querystring: { search?: string } }>("/api/jellyfin/library", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
@@ -120,22 +122,22 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     return jf.client.searchLibrary(jf.session, request.query.search ?? "");
   });
 
-  app.get<{ Params: { id: string } }>("/api/jellyfin/series/:id/episodes", { onRequest: requireAdmin }, async (request, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { language?: string } }>("/api/jellyfin/series/:id/episodes", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     const episodes = await jf.client.episodes(jf.session, request.params.id);
-    const imported = await unitsByJellyfinItem(db, episodes.map((e) => e.id));
+    const imported = await unitsByJellyfinItem(db, episodes.map((e) => e.id), await languageOf(request.userId, request.query.language));
     return episodes.map((episode) => ({ ...episode, mediaUnitId: imported.get(episode.id) ?? null }));
   });
 
-  app.get<{ Params: { id: string } }>("/api/jellyfin/items/:id/sources", { onRequest: requireAdmin }, async (request, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { language?: string } }>("/api/jellyfin/items/:id/sources", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
-    return jf.client.mediaSources(jf.session, request.params.id);
+    return jf.client.mediaSources(jf.session, request.params.id, await languageOf(request.userId, request.query.language));
   });
 
-  /** Japanische Untertitel in einer Quelle suchen, für Folgen ohne eigene Spur. */
-  app.get<{ Params: { id: string }; Querystring: { source?: string } }>(
+  /** Untertitel in einer Quelle suchen, für Folgen ohne eigene Spur. */
+  app.get<{ Params: { id: string }; Querystring: { source?: string; language?: string } }>(
     "/api/jellyfin/items/:id/subtitle-search",
     { onRequest: requireAdmin },
     async (request, reply) => {
@@ -145,8 +147,9 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       const source = request.query.source ?? "jellyfin";
       if (!SUBTITLE_SOURCES.includes(source)) return reply.code(400).send({ error: "Unknown subtitle source" });
 
+      const language = await languageOf(request.userId, request.query.language);
       if (source === "jellyfin") {
-        const results = await jf.client.searchSubtitles(jf.session, itemId);
+        const results = await jf.client.searchSubtitles(jf.session, itemId, language);
         // Fehler eines Plugins meldet Jellyfin nicht, es kommt nur eine leere Liste.
         // Dann hilft zu wissen, welche Plugins überhaupt eingerichtet sind.
         const providers = results.length > 0 ? null : await jf.client.subtitleProviders(jf.session);
@@ -154,7 +157,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       }
 
       const provider = deps.subtitleProviders.find((p) => p.name.toLowerCase() === source);
-      if (!provider) return { results: [], providers: null, configured: false };
+      if (!provider?.languages.includes(language)) return { results: [], providers: null, configured: false };
 
       const query = async (): Promise<SubtitleQuery | null> => {
         const item = await jf.client.item(jf.session, itemId);
@@ -162,6 +165,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
         const isEpisode = item.type === "Episode";
         const work = isEpisode ? item.seriesId && (await jf.client.item(jf.session, item.seriesId)) : item;
         return {
+          language,
           type: isEpisode ? "episode" : "movie",
           title: (isEpisode ? item.seriesName : item.name) ?? "",
           originalTitle: (work && work.originalTitle) || null,
@@ -202,7 +206,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   app.post<{
     Body: { itemId?: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string;
  /** Untertitel dieser Episode austauschen statt neu importieren */
- mediaUnitId?: number; type?: string; replace?: boolean };
+ mediaUnitId?: number; type?: string; replace?: boolean; language?: string };
   }>("/api/jellyfin/import", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
     if (!jf) return reply;
@@ -213,6 +217,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     if (mediaUnitId !== undefined && unit?.jellyfinItemId !== itemId) {
       return reply.code(400).send({ error: "This episode is not linked to that Jellyfin video" });
     }
+    const language = unit?.mediaLanguage ?? (await languageOf(request.userId, request.body?.language));
     const provider = deps.subtitleProviders.find((p) => p.owns(String(remoteSubtitleId)));
     if (remoteSubtitleId !== undefined && !provider && !REMOTE_SUBTITLE_ID.test(String(remoteSubtitleId))) {
       return reply.code(400).send({ error: "Invalid subtitle ID" });
@@ -222,15 +227,15 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     if (!item || !["Episode", "Movie"].includes(item.type)) {
       return reply.code(404).send({ error: "Episode or movie not found" });
     }
-    const sources = await jf.client.mediaSources(jf.session, itemId);
+    const sources = await jf.client.mediaSources(jf.session, itemId, language);
     const source = sources.find((s) => s.id === request.body?.mediaSourceId) ?? sources[0];
     if (!source) return reply.code(400).send({ error: "This episode has no video file in Jellyfin" });
 
     let content: string;
     if (remoteSubtitleId !== undefined) {
       content = provider
-        ? await provider.download(remoteSubtitleId)
-        : await jf.client.remoteSubtitle(jf.session, remoteSubtitleId);
+        ? await provider.download(remoteSubtitleId, language)
+        : await jf.client.remoteSubtitle(jf.session, remoteSubtitleId, language);
     } else {
       const track = source.subtitles.find((t) => t.index === subtitleIndex) ?? source.subtitles.find((t) => t.textBased);
       if (!track) return reply.code(400).send({ error: "This episode has no readable subtitle track" });
@@ -240,15 +245,15 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       content = await jf.client.subtitle(jf.session, itemId, source.id, track);
     }
     // Sprachangaben fehlen oder stimmen nicht immer, in Dateien wie im Netz
-    if (!KANA.test(content)) return reply.code(422).send({ error: "These subtitles contain no Japanese text" });
+    if (!isWrittenIn(language, content.split("\n"))) throw new WrongLanguageError(language);
     if (unit) {
-      const result = await replaceSubtitles(db, tokenizer, deps.dictionary, unit.id, content);
+      const result = await importWith(language, ({ tokenizer, dictionary }) => replaceSubtitles(db, tokenizer, dictionary, unit.id, content));
       return result ?? reply.code(404).send({ error: "Episode not found" });
     }
     const isMovie = item.type === "Movie";
 
     try {
-      const result = await importSubtitles(db, tokenizer, deps.dictionary, {
+      const result = await importWith(language, ({ tokenizer, dictionary }) => importSubtitles(db, tokenizer, dictionary, {
         content,
         media: { title: isMovie ? item.name : item.seriesName || item.name, type: isMovie ? "movie" : type },
         unit: {
@@ -258,7 +263,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
           title: isMovie ? null : item.name,
         },
         replace,
-      });
+      }));
       await linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
       await setJellyfinArtwork(db, result.mediaUnitId, {
         mediaItemId: isMovie ? item.id : item.seriesId,
@@ -335,21 +340,23 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
             endTime: subtitles.endTime,
             itemId: mediaUnits.jellyfinItemId,
             mediaSourceId: mediaUnits.jellyfinMediaSourceId,
+            language: media.language,
           })
           .from(subtitles)
           .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+          .innerJoin(media, eq(mediaUnits.mediaId, media.id))
           .where(and(eq(subtitles.id, subtitleId), isVisible(request.userId)))
           .get()
       : undefined;
     if (!line?.itemId) return reply.code(404).send({ error: "There is no video for this line" });
-    const { itemId } = line;
+    const { itemId, language } = line;
 
-    const trackKey = `${itemId}:${line.mediaSourceId ?? ""}`;
+    const trackKey = `${itemId}:${line.mediaSourceId ?? ""}:${language}`;
     if (!audioTracks.has(trackKey)) {
-      const sources = await jf.client.mediaSources(jf.session, itemId);
+      const sources = await jf.client.mediaSources(jf.session, itemId, language);
       const source = sources.find((s) => s.id === line.mediaSourceId) ?? sources[0];
       if (!source) return reply.code(404).send({ error: "This episode has no video file in Jellyfin" });
-      audioTracks.set(trackKey, source.japaneseAudioIndex);
+      audioTracks.set(trackKey, source.audioIndex);
     }
 
     const id = newPlaybackId();

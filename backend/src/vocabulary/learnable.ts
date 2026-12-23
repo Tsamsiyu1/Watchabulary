@@ -48,7 +48,11 @@ const ownListHasMeaning = (lemmaId: SQLWrapper, userId: number): SQL =>
 export const lemmaIsLearnable = (lemmaId: SQLWrapper, userId?: number): SQL =>
   sql`((${lemmaHasMeaning(lemmaId)}${userId === undefined ? sql`` : sql` OR ${ownListHasMeaning(lemmaId, userId)}`}) AND EXISTS (SELECT 1 FROM lemmas kept WHERE kept.id = ${lemmaId} AND NOT kept.removed))`;
 
-/** Dasselbe für die ID einer Form oder Grundform, je nach Lernmodus. */
+/** Grundform zur ID einer Form oder Grundform, je nach Lernmodus. */
+export const lemmaOf = (mode: LearningMode, id: SQLWrapper): SQL =>
+  mode === "lemma" ? sql`${id}` : sql`(SELECT own.lemma_id FROM word_forms own WHERE own.id = ${id})`;
+
+/** Wie lemmaIsLearnable für die ID einer Form oder Grundform, je nach Lernmodus. */
 export const targetIsLearnable = (mode: LearningMode, id: SQLWrapper, userId?: number): SQL =>
   mode === "lemma"
     ? lemmaIsLearnable(id, userId)

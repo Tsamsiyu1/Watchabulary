@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { learningModes, newCardOrders, studyKinds } from "../db/schema.js";
+import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, nativeLanguages } from "../languages.js";
 import { MAX_NEW_CARDS_PER_DAY } from "../users/settings.js";
 import { progressStatuses } from "../users/users.js";
 
@@ -9,8 +10,8 @@ import { progressStatuses } from "../users/users.js";
  * IDs, damit sich ein Backup auch auf einem anderen Server wiederherstellen lässt.
  */
 export const BACKUP_FORMAT = "watchabulary-backup";
-/** Erhöhen, wenn ältere Versionen der App die Datei nicht mehr lesen könnten. */
-export const BACKUP_VERSION = 1;
+/** Erhöhen, wenn ältere Versionen der App die Datei nicht mehr lesen könnten. Seit 2 gibt es andere Sprachen als Japanisch. */
+export const BACKUP_VERSION = 2;
 
 const integer = z.int().min(0).max(2_147_483_647);
 const date = z.iso.datetime();
@@ -35,7 +36,11 @@ const review = z.object({
   log: z.record(z.string(), z.unknown()),
 });
 
+/** Fehlt in Dateien aus der Zeit, als es nur Japanisch gab */
+const language = z.enum(learningLanguages).default(DEFAULT_LEARNING_LANGUAGE);
+
 const word = z.object({
+  language,
   baseForm: text.min(1),
   pos: text.min(1),
   reading: text.nullable(),
@@ -54,6 +59,7 @@ const word = z.object({
 });
 
 const study = z.object({
+  language,
   title: z.string(),
   type: z.string(),
   kind: z.enum(studyKinds),
@@ -64,13 +70,16 @@ const study = z.object({
 
 export const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  version: z.literal(BACKUP_VERSION),
+  version: z.union([z.literal(1), z.literal(BACKUP_VERSION)]),
   createdAt: date,
   settings: z.object({
     learningMode: z.enum(learningModes),
     newCardsPerDay: z.int().min(0).max(MAX_NEW_CARDS_PER_DAY),
     newCardOrder: z.enum(newCardOrders),
     largePlayer: z.boolean(),
+    /** Fehlen, solange nichts gewählt war */
+    nativeLanguage: z.enum(nativeLanguages).optional(),
+    learningLanguage: z.enum(learningLanguages).optional(),
   }),
   studies: z.array(study),
   words: z.array(word),

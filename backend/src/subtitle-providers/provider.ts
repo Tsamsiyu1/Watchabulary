@@ -1,7 +1,9 @@
+import type { LearningLanguage } from "../languages.js";
 import type { RemoteSubtitle } from "../jellyfin/client.js";
 
 /** Wonach gesucht wird. IDs und Titel meinen bei Folgen die Serie. */
 export interface SubtitleQuery {
+  language: LearningLanguage;
   type: "episode" | "movie";
   title: string;
   /** Titel in der Originalsprache, bei Anime meist japanisch */
@@ -14,14 +16,16 @@ export interface SubtitleQuery {
   episode: number | null;
 }
 
-/** Quelle für japanische Untertitel im Netz (Jimaku, OpenSubtitles). */
+/** Quelle für Untertitel im Netz (Jimaku, OpenSubtitles). */
 export interface SubtitleProvider {
   readonly name: string;
+  /** Sprachen, in denen es hier Untertitel gibt */
+  readonly languages: readonly LearningLanguage[];
   /** Stammt diese Untertitel-ID aus dieser Quelle? */
   owns(id: string): boolean;
   search(query: SubtitleQuery): Promise<RemoteSubtitle[]>;
   /** Untertitel als Text laden */
-  download(id: string): Promise<string>;
+  download(id: string, language: LearningLanguage): Promise<string>;
   /** Prüft die Zugangsdaten */
   verify(): Promise<void>;
 }

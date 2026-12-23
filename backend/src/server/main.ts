@@ -19,6 +19,7 @@ const dictionary = createDictionaryService({
   db,
   jmdict: config.jmdict,
   jmnedict: config.jmnedict,
+  wikdictPath: config.wikdictPath,
   languages: config.meaningLanguages,
   tokenizer,
 });
@@ -33,6 +34,9 @@ const app = await buildApp({
   // Getter: Das Wörterbuch kann im laufenden Betrieb dazukommen
   get dictionary() {
     return dictionary.current;
+  },
+  get englishDictionary() {
+    return dictionary.english;
   },
   dictionaryService: dictionary,
   staticDir: config.staticDir,
@@ -76,7 +80,6 @@ const app = await buildApp({
     },
     passwordLogin: config.passwordLogin,
     secureCookies: config.secureCookies,
-    onSetup: () => dictionary.installIfMissing(),
   }),
   logger: true,
 });

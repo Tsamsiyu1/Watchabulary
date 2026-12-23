@@ -84,6 +84,11 @@ const create = () =>
     languages: ["eng"],
     fetch: fakeFetch,
   });
+const status = (installed: boolean, withoutMeaning: number) => ({
+  languages: { ja: { installed, words: { total: 2, withoutMeaning } }, en: { installed: false, words: { total: 0, withoutMeaning: 0 } } },
+  running: null,
+  error: null,
+});
 const word = async (text: string) => (await getEpisodeVocabulary(db, unitId, { mode: "lemma" })).find((item) => item.text === text);
 
 beforeAll(async () => {
@@ -112,73 +117,76 @@ afterEach(async () => {
 describe("Wörterbuch des Servers", () => {
   it("lädt das Wörterbuch und trägt fehlende Bedeutungen nach", async () => {
     await service.start();
-    expect(await service.status()).toEqual({ installed: false, running: null, error: null, words: { total: 2, withoutMeaning: 2 } });
+    expect(await service.status()).toEqual(status(false, 2));
 
-    expect(service.install()).toBe(true);
-    expect(service.install()).toBe(false);
+    expect(service.install("ja")).toBe(true);
+    expect(service.install("ja")).toBe(false);
     expect((await service.status()).running).not.toBeNull();
     await service.idle();
 
-    expect(await service.status()).toEqual({ installed: true, running: null, error: null, words: { total: 2, withoutMeaning: 0 } });
+    expect(await service.status()).toEqual(status(true, 0));
     expect((await word("犬"))?.meanings).toEqual(["dog"]);
     expect((await word("目暮"))?.meanings).toEqual(["Megure (surname)"]);
     expect(await service.current?.lookup("犬", "NOUN")).toMatchObject({ jmdictId: "1" });
 
     // Ein Update über ein geöffnetes Wörterbuch hinweg
-    service.install();
+    service.install("ja");
     await service.idle();
-    expect(await service.status()).toMatchObject({ installed: true, error: null });
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: true } }, error: null });
     expect(existsSync(join(dir, "db.building"))).toBe(false);
   });
 
   it("öffnet ein installiertes Wörterbuch beim nächsten Start", async () => {
-    service.install();
+    service.install("ja");
     await service.idle();
     await service.close();
     service = create();
     await service.start();
-    expect((await service.status()).installed).toBe(true);
+    expect((await service.status()).languages.ja.installed).toBe(true);
     await service.idle();
   });
 
-  it("lädt es bei der Ersteinrichtung nur, wenn es fehlt", async () => {
-    const auth = testAuth({ db, onSetup: () => service.installIfMissing() });
+  it("lädt es bei der Wahl der Lernsprache nur, wenn es fehlt", async () => {
+    const auth = testAuth({ db });
     const app = await buildApp({ db, tokenizer, dictionaryService: service, auth, get dictionary() { return service.current; } });
     const signUp = (username: string) =>
       app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers: { origin: ORIGIN }, payload: { username, password: "geheim123" } });
 
+    const choose = (cookie: string) =>
+      app.inject({ method: "PUT", url: "/api/settings", headers: { cookie }, payload: { nativeLanguage: "de", learningLanguage: "ja" } });
+
     const cookie = cookieOf(await signUp("marcel"));
     const state = async () => (await app.inject({ url: "/api/features", headers: { cookie } })).json().dictionary;
+    expect(service.busy).toBe(false);
+    await choose(cookie);
     expect(service.busy).toBe(true);
     await service.idle();
     expect(await state()).toBe("ready");
 
-    // Weitere Konten lösen nichts mehr aus
-    await service.close();
-    expect(await state()).toBe("missing");
-    await signUp("anna");
+    // Wer danach dieselbe Sprache wählt, löst nichts mehr aus
+    await choose(cookieOf(await signUp("anna")));
     expect(service.busy).toBe(false);
     await app.close();
   });
 
   it("meldet ohne Internet einen Fehler und lässt sich nachholen", async () => {
     offline = true;
-    service.installIfMissing();
+    service.installIfMissing("ja");
     await service.idle();
-    expect(await service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("reach GitHub") });
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: false } }, running: null, error: expect.stringContaining("reach GitHub") });
     offline = false;
-    expect(service.install()).toBe(true);
+    expect(service.install("ja")).toBe(true);
     await service.idle();
-    expect(await service.status()).toMatchObject({ installed: true, error: null });
-    service.installIfMissing();
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: true } }, error: null });
+    service.installIfMissing("ja");
     expect(service.busy).toBe(false);
   });
 
   it("lehnt einen beschädigten Download ab", async () => {
     damaged = true;
-    service.install();
+    service.install("ja");
     await service.idle();
-    expect(await service.status()).toMatchObject({ installed: false, running: null, error: expect.stringContaining("damaged") });
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: false } }, running: null, error: expect.stringContaining("damaged") });
     expect(existsSync(join(dir, "db"))).toBe(false);
   });
 
@@ -186,6 +194,6 @@ describe("Wörterbuch des Servers", () => {
     writeFileSync(join(dir, "jmdict-all.json"), JSON.stringify(words));
     await service.start();
     await service.idle();
-    expect(await service.status()).toMatchObject({ installed: true, words: { withoutMeaning: 1 } });
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: true, words: { withoutMeaning: 1 } } } });
   });
 });

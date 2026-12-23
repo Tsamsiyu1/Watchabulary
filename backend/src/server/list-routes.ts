@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import type { Db } from "../db/index.js";
 import { learningModes } from "../db/schema.js";
-import type { Dictionary } from "../lib/japanese/dictionary.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { LANGUAGE_NAMES } from "../languages.js";
+import type { ToolsFor } from "../lib/language-tools.js";
 import { detailsSchema, exportList, importList, wordDetailsSchema } from "../lists/list-file.js";
 import {
   addVocabulary,
@@ -13,6 +13,7 @@ import {
   deleteList,
   getLists,
   getListWords,
+  getOwnList,
   ListError,
   MAX_WORDS_PER_LIST,
   removeListWord,
@@ -41,12 +42,10 @@ export function registerListRoutes(
   app: FastifyInstance,
   deps: {
     db: Db;
-    tokenizer: Tokenizer;
-    /** Bei jeder Anfrage gelesen, kann im laufenden Betrieb dazukommen */
-    readonly dictionary: Dictionary | null;
+    toolsFor: ToolsFor;
   },
 ) {
-  const { db } = deps;
+  const { db, toolsFor } = deps;
 
   const run = async (reply: FastifyReply, action: () => Promise<unknown>) => {
     try {
@@ -66,7 +65,7 @@ export function registerListRoutes(
 
   /** Datei eines anderen als neue Liste */
   app.post("/api/lists/import", { bodyLimit: MAX_LIST_BYTES }, (request, reply) =>
-    run(reply, () => importList(db, deps, request.userId, request.body)),
+    run(reply, () => importList(db, toolsFor, request.userId, request.body)),
   );
 
   app.get<ListParams>("/api/lists/:id", ({ userId, params }, reply) =>
@@ -103,8 +102,11 @@ export function registerListRoutes(
       const id = idSchema.parse(params.id);
       const vocabulary = vocabularySchema.safeParse(body);
       if (vocabulary.success) return await addVocabulary(db, userId, id, vocabulary.data);
-      const result = await addWords(db, deps, userId, id, [typedSchema.parse(body)]);
-      if (result.added === 0) throw new ListError("This word is already in the list, or it is not Japanese", 409);
+      const result = await addWords(db, toolsFor, userId, id, [typedSchema.parse(body)]);
+      if (result.added === 0) {
+        const { language } = await getOwnList(db, userId, id);
+        throw new ListError(`This word is already in the list, or it is not ${LANGUAGE_NAMES[language]}`, 409);
+      }
       return result;
     }),
   );

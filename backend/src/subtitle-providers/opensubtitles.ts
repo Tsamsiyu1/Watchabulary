@@ -1,4 +1,5 @@
 import type { RemoteSubtitle } from "../jellyfin/client.js";
+import { learningLanguages, type LearningLanguage } from "../languages.js";
 import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
 import { SubtitleProviderError, type SubtitleProvider } from "./provider.js";
 
@@ -87,10 +88,10 @@ export function createOpenSubtitlesClient(options: {
     return login;
   }
 
-  async function find(params: Params): Promise<RawSubtitle[]> {
+  async function find(params: Params, language: LearningLanguage): Promise<RawSubtitle[]> {
     // Sortiert und klein geschrieben, sonst leitet die API um
     const query = new URLSearchParams(
-      Object.entries({ ...params, languages: "ja" })
+      Object.entries({ ...params, languages: language })
         .filter(([, value]) => value !== null)
         .map(([key, value]): [string, string] => [key, String(value).toLowerCase()])
         .sort(([a], [b]) => (a < b ? -1 : 1)),
@@ -104,9 +105,10 @@ export function createOpenSubtitlesClient(options: {
 
   return {
     name: "OpenSubtitles",
+    languages: learningLanguages,
     owns: (id) => ID.test(id),
 
-    async search({ type, title, year, season, episode, ...ids }) {
+    async search({ language, type, title, year, season, episode, ...ids }) {
       const isEpisode = type === "episode";
       const imdbId = numericId(ids.imdbId);
       const tmdbId = numericId(ids.tmdbId);
@@ -120,7 +122,7 @@ export function createOpenSubtitlesClient(options: {
       if (title) attempts.push({ query: title, type, ...(isEpisode ? position : { year }) });
 
       for (const params of attempts) {
-        const found = (await find(params)).flatMap(({ attributes: a }): RemoteSubtitle[] => {
+        const found = (await find(params, language)).flatMap(({ attributes: a }): RemoteSubtitle[] => {
           const file = a?.files?.[0];
           // Mehrteilige Untertitel (CD1/CD2) passen nicht zu einer einzelnen Datei
           if (!a || !file?.file_id || a.files?.length !== 1) return [];
@@ -148,7 +150,7 @@ export function createOpenSubtitlesClient(options: {
       return [];
     },
 
-    async download(id) {
+    async download(id, language) {
       const fileId = Number(ID.exec(id)?.[1]);
       if (!fileId) throw new SubtitleProviderError("Invalid subtitle ID");
       const request = async () => {
@@ -174,11 +176,11 @@ export function createOpenSubtitlesClient(options: {
       }
       const file = await send(url.href, { headers: { "User-Agent": USER_AGENT } });
       if (!file.ok) throw new SubtitleProviderError(`Subtitles could not be downloaded (${file.status})`);
-      return decodeSubtitleFile(new Uint8Array(await file.arrayBuffer()));
+      return decodeSubtitleFile(new Uint8Array(await file.arrayBuffer()), language);
     },
 
     async verify() {
-      await find({ query: "conan", type: "movie" });
+      await find({ query: "conan", type: "movie" }, "ja");
       await session();
     },
   };

@@ -466,7 +466,7 @@ describe("Vokabeltrainer", () => {
     expect((await getNextCard(db, userId, only))?.text).toBe("鳥");
     expect(await addToDeck(db, userId, { mediaUnitId }, "lemma")).toBe(1);
 
-    const filled = await fillMeanings(db, { lookup: async (b) => ({ jmdictId: "1", reading: "なぞ", meanings: [{ language: "eng", text: b }] }) });
+    const filled = await fillMeanings(db, "ja", { lookup: async (b) => ({ jmdictId: "1", reading: "なぞ", meanings: [{ language: "eng", text: b }] }) });
     expect(filled).toBeGreaterThan(0);
     expect((await getReviewCounts(db, userId, only)).new).toBe(2);
   });

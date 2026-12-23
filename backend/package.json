@@ -31,6 +31,8 @@
     "ts-fsrs": "^6.0.1",
     "tsx": "^4.23.16",
     "web-push": "^4.0.0",
+    "wink-eng-lite-web-model": "^1.8.1",
+    "wink-nlp": "^2.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

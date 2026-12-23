@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { lemmas, lineTranslations, occurrences, subtitles, wordForms } from "../db/schema.js";
+import { lemmas, lineTranslations, media, mediaUnits, occurrences, subtitles, wordForms } from "../db/schema.js";
+import { translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import type { DeeplClient } from "./deepl.js";
 
-const LANGUAGE = "en";
 /** So viele Zeilen davor und danach gehen als Kontext mit */
 const LINES_BEFORE = 3;
 const LINES_AFTER = 2;
@@ -19,8 +19,13 @@ export interface LineTranslation {
 /** DeepL macht aus einem Wort gern einen Satz mit Punkt. */
 const withoutDot = (translation: string) => translation.replace(/(?<!\.)\.$/, "");
 
-/** Zeilenumbrüche im Untertitel sind nur Layout, im Japanischen steht dort kein Leerzeichen. */
-const oneLine = (text: string) => text.replace(/\s*\n\s*/g, "");
+/** Zeilenumbrüche im Untertitel sind nur Layout. Im Japanischen steht dort kein Leerzeichen. */
+const oneLine = (text: string, language: LearningLanguage) => text.replace(/\s*\n\s*/g, language === "ja" ? "" : " ");
+
+interface Languages {
+  from: LearningLanguage;
+  to: NativeLanguage;
+}
 
 /**
  * Übersetzt Untertitelzeilen und einzelne Wörter darin. Jedes Ergebnis wird
@@ -30,7 +35,7 @@ export function createLineTranslator(db: Db) {
   /** Laufende Anfragen, damit zwei gleichzeitige Karten nicht doppelt übersetzen */
   const pending = new Map<string, Promise<string>>();
 
-  async function context(line: { id: number; mediaUnitId: number; startTime: number }): Promise<{ before: string[]; after: string[] }> {
+  async function context(line: { id: number; mediaUnitId: number; startTime: number }, language: LearningLanguage): Promise<{ before: string[]; after: string[] }> {
     const near = async (later: boolean) =>
       (await db
         .select({ text: subtitles.text })
@@ -44,21 +49,21 @@ export function createLineTranslator(db: Db) {
         .orderBy(later ? asc(subtitles.startTime) : desc(subtitles.startTime))
         .limit(later ? LINES_AFTER : LINES_BEFORE)
         .all())
-        .map((row) => oneLine(row.text));
+        .map((row) => oneLine(row.text, language));
     return { before: (await near(false)).reverse(), after: await near(true) };
   }
 
   /** `surface` leer = ganze Zeile */
-  function translate(deepl: DeeplClient, subtitleId: number, surface: string, text: string, around: string[]): Promise<string> {
-    const key = `${subtitleId}:${surface}`;
+  function translate(deepl: DeeplClient, subtitleId: number, surface: string, text: string, around: string[], languages: Languages): Promise<string> {
+    const key = `${subtitleId}:${languages.to}:${surface}`;
     const running = pending.get(key);
     if (running) return running;
     const job = deepl
-      .translate(text, around.join("\n"))
+      .translate(text, around.join("\n"), languages)
       .then(async (translation) => {
         // Der Untertitel kann inzwischen gelöscht oder ersetzt worden sein
         if (await db.select({ id: subtitles.id }).from(subtitles).where(eq(subtitles.id, subtitleId)).get()) {
-          await db.insert(lineTranslations).values({ subtitleId, surface, language: LANGUAGE, translation }).onConflictDoNothing().run();
+          await db.insert(lineTranslations).values({ subtitleId, surface, language: languages.to, translation }).onConflictDoNothing().run();
         }
         return translation;
       })
@@ -68,14 +73,14 @@ export function createLineTranslator(db: Db) {
   }
 
   /** Schon gespeicherte Übersetzungen einer Zeile, je Wort darin ("" = ganze Zeile) */
-  async function savedFor(subtitleId: number, surfaces: string[]): Promise<Map<string, string>> {
+  async function savedFor(subtitleId: number, language: NativeLanguage, surfaces: string[]): Promise<Map<string, string>> {
     const rows = await db
       .select({ surface: lineTranslations.surface, translation: lineTranslations.translation })
       .from(lineTranslations)
       .where(
         and(
           eq(lineTranslations.subtitleId, subtitleId),
-          eq(lineTranslations.language, LANGUAGE),
+          eq(lineTranslations.language, language),
           inArray(lineTranslations.surface, surfaces),
         ),
       )
@@ -91,8 +96,15 @@ export function createLineTranslator(db: Db) {
     deepl: DeeplClient,
     subtitleId: number,
     position: { start: number; end: number },
+    native: NativeLanguage,
   ): Promise<LineTranslation | null> {
-    const found = await db.select().from(subtitles).where(eq(subtitles.id, subtitleId)).get();
+    const found = await db
+      .select({ id: subtitles.id, mediaUnitId: subtitles.mediaUnitId, startTime: subtitles.startTime, text: subtitles.text, language: media.language })
+      .from(subtitles)
+      .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+      .innerJoin(media, eq(mediaUnits.mediaId, media.id))
+      .where(eq(subtitles.id, subtitleId))
+      .get();
     const occurrence = await db
       .select({ id: occurrences.id })
       .from(occurrences)
@@ -106,14 +118,15 @@ export function createLineTranslator(db: Db) {
       .get();
     if (!found || !occurrence) return null;
 
-    const sentence = oneLine(found.text);
-    const surface = oneLine(found.text.slice(position.start, position.end));
-    const saved = await savedFor(subtitleId, ["", surface]);
+    const languages = { from: found.language, to: translationLanguage(native, found.language) };
+    const sentence = oneLine(found.text, found.language);
+    const surface = oneLine(found.text.slice(position.start, position.end), found.language);
+    const saved = await savedFor(subtitleId, languages.to, ["", surface]);
 
-    const { before, after } = await context(found);
+    const { before, after } = await context(found, found.language);
     const [whole, word] = await Promise.all([
-      saved.get("") ?? translate(deepl, subtitleId, "", sentence, [...before, ...after]),
-      surface === sentence ? null : (saved.get(surface) ?? translate(deepl, subtitleId, surface, surface, [...before, sentence, ...after])),
+      saved.get("") ?? translate(deepl, subtitleId, "", sentence, [...before, ...after], languages),
+      surface === sentence ? null : (saved.get(surface) ?? translate(deepl, subtitleId, surface, surface, [...before, sentence, ...after], languages)),
     ]);
     return { sentence: whole, word: withoutDot(word ?? whole) };
   }
@@ -122,7 +135,7 @@ export function createLineTranslator(db: Db) {
    * Übersetzung einer Grundform mit dem Satz ihres ersten Vorkommens als Kontext, für Wörter ohne
    * Wörterbucheintrag. `null`, wenn es das Wort nicht gibt oder es nirgends vorkommt.
    */
-  async function word(deepl: DeeplClient, lemmaId: number): Promise<string | null> {
+  async function word(deepl: DeeplClient, lemmaId: number, native: NativeLanguage): Promise<string | null> {
     const found = await db
       .select({
         id: subtitles.id,
@@ -130,6 +143,7 @@ export function createLineTranslator(db: Db) {
         startTime: subtitles.startTime,
         text: subtitles.text,
         baseForm: lemmas.baseForm,
+        language: lemmas.language,
       })
       .from(lemmas)
       .innerJoin(wordForms, eq(wordForms.lemmaId, lemmas.id))
@@ -141,11 +155,12 @@ export function createLineTranslator(db: Db) {
       .get();
     if (!found) return null;
 
-    const { baseForm } = found;
-    const saved = (await savedFor(found.id, [baseForm])).get(baseForm);
+    const { baseForm, language } = found;
+    const languages = { from: language, to: translationLanguage(native, language) };
+    const saved = (await savedFor(found.id, languages.to, [baseForm])).get(baseForm);
     if (saved !== undefined) return withoutDot(saved);
-    const { before, after } = await context(found);
-    return withoutDot(await translate(deepl, found.id, baseForm, baseForm, [...before, oneLine(found.text), ...after]));
+    const { before, after } = await context(found, language);
+    return withoutDot(await translate(deepl, found.id, baseForm, baseForm, [...before, oneLine(found.text, language), ...after], languages));
   }
 
   return { line, word };

@@ -1,3 +1,5 @@
+import { DEFAULT_LEARNING_LANGUAGE, type LearningLanguage } from "../../languages.js";
+
 export interface Furigana {
   /** Wort in Kanji, z. B. 目暮 */
   base: string;
@@ -26,9 +28,10 @@ const TRAILING_PARTICLES = ["は", "を"];
  * - Furigana im Format `<rb>目暮</rb>めぐれ` werden entfernt, die Lesung wird gemerkt
  * - HTML-Tags (`<i>`, `<font>`) und ASS-Overrides (`{\an8}`) fliegen raus
  * - Sprecher-Angaben in Klammern am Zeilenanfang, z. B. `（主人）`, werden entfernt
+ * - in englischen Untertiteln auch Geräusche und Sprecher für Gehörlose, z. B. `[door opens]` und `JOHN:`
  * - Zeilen, die nur aus Musik-Symbolen bestehen (`♪〜`), werden verworfen
  */
-export function cleanSubtitleText(raw: string): CleanedSubtitle {
+export function cleanSubtitleText(raw: string, language: LearningLanguage = DEFAULT_LEARNING_LANGUAGE): CleanedSubtitle {
   const furigana: Furigana[] = [];
 
   let text = raw.replace(RUBY_WITH_READING, (_, base: string, rawReading: string) => {
@@ -50,6 +53,8 @@ export function cleanSubtitleText(raw: string): CleanedSubtitle {
     .replace(/<\/?[a-z][^>]*>/gi, "")
     .replace(/\{\\[^}]*\}/g, "");
 
+  if (language === "en") text = withoutSoundNotes(text);
+
   const lines = text
     .split("\n")
     .map((line) =>
@@ -61,6 +66,16 @@ export function cleanSubtitleText(raw: string): CleanedSubtitle {
     .filter((line) => line && !isNoiseLine(line));
 
   return { text: lines.join("\n"), furigana };
+}
+
+/** Untertitel für Gehörlose: [door opens], (sighs), JOHN: oder MAN 2: am Zeilenanfang */
+function withoutSoundNotes(text: string): string {
+  return text
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/\([^)]*\)/g, "")
+    .replace(/^(\s*[-–—]?\s*)\p{Lu}[\p{Lu}\d .'#&-]{1,30}:(?=\s|$)/gmu, "$1")
+    .replace(/^\s*[-–—]?\s*:?\s*$/gm, "")
+    .replace(/[^\S\n]{2,}/g, " ");
 }
 
 /** Zeilen ohne Lerninhalt, z. B. nur Musiknoten, Striche oder Satzzeichen. */

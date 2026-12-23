@@ -30,10 +30,10 @@ const sources: JellyfinMediaSource[] = [
   {
     id: EPISODE_ID,
     name: "Conan S01E03.mkv",
-    japaneseAudioIndex: 1,
+    audioIndex: 1,
     subtitles: [
-      { index: 3, language: "jpn", title: "Japanisch (ASS)", codec: "ass", external: false, isDefault: true, textBased: true, japanese: true },
-      { index: 4, language: "jpn", title: "Japanisch (PGS)", codec: "pgssub", external: false, isDefault: false, textBased: false, japanese: true },
+      { index: 3, language: "jpn", title: "Japanisch (ASS)", codec: "ass", external: false, isDefault: true, textBased: true, inLanguage: true },
+      { index: 4, language: "jpn", title: "Japanisch (PGS)", codec: "pgssub", external: false, isDefault: false, textBased: false, inLanguage: true },
     ],
   },
 ];

@@ -5,19 +5,17 @@ import { createBackup } from "../backup/create.js";
 import { BackupError, MAX_BACKUP_BYTES, packBackup, unpackBackup } from "../backup/file.js";
 import { restoreBackup } from "../backup/restore.js";
 import type { Db } from "../db/index.js";
-import type { Dictionary } from "../lib/japanese/dictionary.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
-import { getLearningMode } from "../users/settings.js";
+import type { ToolsFor } from "../lib/language-tools.js";
+import { getLearningLanguage, getLearningMode } from "../users/settings.js";
 
 export interface BackupRouteDependencies {
   db: Db;
-  tokenizer: Tokenizer;
-  dictionary: Dictionary | null;
+  toolsFor: ToolsFor;
 }
 
 /** Eigenen Lernstand sichern, wiederherstellen und nach Anki mitnehmen. */
 export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDependencies) {
-  const { db, tokenizer } = deps;
+  const { db, toolsFor } = deps;
 
   app.get("/api/backup", async (request, reply) => {
     const file = await packBackup(await createBackup(db, request.userId));
@@ -33,8 +31,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
     try {
       const backup = await unpackBackup(await file.toBuffer());
       return await restoreBackup(db, request.userId, backup, {
-        tokenizer,
-        dictionary: deps.dictionary,
+        toolsFor,
         replace: mode === "replace",
         trusted: request.isAdmin,
       });
@@ -52,6 +49,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
     const dayStart = new Date(request.query.dayStart ?? "");
     const fallback = new Date();
     fallback.setHours(0, 0, 0, 0);
+    const { tokenizer } = await toolsFor(await getLearningLanguage(db, request.userId));
     const file = await exportToAnki(db, tokenizer, request.userId, {
       mode: await getLearningMode(db, request.userId),
       words: words as AnkiWords,

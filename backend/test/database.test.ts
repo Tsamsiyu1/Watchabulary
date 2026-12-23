@@ -112,8 +112,8 @@ describe("Transaktionen", () => {
 });
 
 describe("Umzug in eine andere Datenbank", () => {
-  it("kopiert alle Tabellen außer der JLPT-Liste", () => {
-    expect(copiedTables.map(getTableName).sort()).toEqual(tables.map(getTableName).filter((name) => name !== "jlpt_words").sort());
+  it("kopiert alle Tabellen außer den Wortlisten", () => {
+    expect(copiedTables.map(getTableName).sort()).toEqual(tables.map(getTableName).filter((name) => !["jlpt_words", "cefr_words"].includes(name)).sort());
   });
 
   it("behält IDs und Werte und zählt danach weiter", async () => {
