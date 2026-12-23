@@ -17,6 +17,8 @@ export interface ServerSettingsValues extends SceneSettings {
   /** Dürfen sich neue Nutzer selbst registrieren? */
   allowRegistration: boolean;
   jellyfinUrl: string | null;
+  /** Zugang für Importe, Bilder und Szenen aller Nutzer */
+  jellyfinApiKey: string | null;
   tmdbApiKey: string | null;
   /** Sprache der TMDB-Abfragen (beeinflusst, welches Poster gewählt wird) */
   tmdbLanguage: string;
@@ -45,6 +47,7 @@ export interface ServerSettingsValues extends SceneSettings {
 const KEYS = [
   "allowRegistration",
   "jellyfinUrl",
+  "jellyfinApiKey",
   "tmdbApiKey",
   "tmdbLanguage",
   "jimakuApiKey",
@@ -67,6 +70,7 @@ const KEYS = [
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
   jellyfinUrl: null,
+  jellyfinApiKey: null,
   tmdbApiKey: null,
   tmdbLanguage: "en-US",
   jimakuApiKey: null,
@@ -85,12 +89,14 @@ const DEFAULTS: ServerSettingsValues = {
   ...DEFAULT_SCENE_SETTINGS,
 };
 
-/** Eigener Eintrag, weil ihn nicht die Einstellungen setzen, sondern eine Anmeldung bei Jellyfin */
+/**
+ * Anmeldung mit einem Jellyfin-Konto aus Versionen vor dem API-Schlüssel. Sie gilt weiter, bis ein Schlüssel
+ * eingetragen ist. Neue gibt es nicht: Jellyfin beendet sie, sobald sich eine zweite Installation mit demselben
+ * Konto anmeldet.
+ */
 const JELLYFIN_LOGIN = "jellyfinLogin";
-/** Eigenes Gerät, damit sich jemand mit demselben Konto anmelden kann, ohne diesen Zugang zu beenden */
 const JELLYFIN_DEVICE = "watchabulary-shared";
 
-/** Jellyfin-Konto, über das alle Nutzer Szenen, Bilder und Untertitel bekommen */
 interface JellyfinLogin {
   /** Server, für den das Token gilt */
   url: string;
@@ -108,6 +114,9 @@ const patchSchema = z.strictObject({
   allowRegistration: z.boolean().optional(),
   jellyfinUrl: z
     .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Jellyfin URL must start with http:// or https://" }).nullable())
+    .optional(),
+  jellyfinApiKey: z
+    .preprocess(emptyToNull, z.string().trim().max(200).regex(/^[\w-]+$/, "This does not look like a Jellyfin API key").nullable())
     .optional(),
   tmdbApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
   tmdbLanguage: z
@@ -232,14 +241,6 @@ export async function createServerSettings(
   const sessionOf = (login: JellyfinLogin | null): JellyfinSession | null =>
     login && { userId: login.userId, accessToken: login.accessToken, deviceId: JELLYFIN_DEVICE };
 
-  async function storeJellyfinLogin(login: JellyfinLogin | null) {
-    await db.transaction(async (tx) => {
-      await tx.delete(serverSettings).where(eq(serverSettings.key, JELLYFIN_LOGIN)).run();
-      if (login) await tx.insert(serverSettings).values({ key: JELLYFIN_LOGIN, value: login }).run();
-    });
-    await load();
-  }
-
   async function checkJellyfin(url: string) {
     let info: { Id?: string } | null = null;
     try {
@@ -251,6 +252,21 @@ export async function createServerSettings(
     if (!info?.Id) throw new SettingsError(`No Jellyfin server found at ${url}`);
   }
 
+  const apiKeySession = (apiKey: string): JellyfinSession => ({ userId: null, accessToken: apiKey });
+
+  async function checkJellyfinKey(url: string, apiKey: string) {
+    let response;
+    try {
+      const client = createJellyfinClient(url, { fetch: doFetch });
+      response = await client.fetchRaw(apiKeySession(apiKey), "/System/Info", { signal: AbortSignal.timeout(8_000) });
+      await response.body?.cancel();
+    } catch (error) {
+      throw error instanceof JellyfinError ? new SettingsError(error.message) : error;
+    }
+    if (response.status === 401 || response.status === 403) throw new SettingsError("Jellyfin rejected the API key");
+    if (!response.ok) throw new SettingsError(`Jellyfin responded with ${response.status}`);
+  }
+
   return {
     get values(): Readonly<ServerSettingsValues> {
       return values;
@@ -258,9 +274,9 @@ export async function createServerSettings(
     get jellyfin() {
       return jellyfin;
     },
-    /** Zugang des gemeinsamen Jellyfin-Kontos, null solange kein Admin angemeldet hat */
+    /** Gemeinsamer Zugang zu Jellyfin, null solange kein Admin einen API-Schlüssel eingetragen hat */
     get jellyfinSession() {
-      return sessionOf(jellyfinLogin);
+      return jellyfin && values.jellyfinApiKey ? apiKeySession(values.jellyfinApiKey) : sessionOf(jellyfinLogin);
     },
     get tmdb() {
       return tmdb;
@@ -280,10 +296,12 @@ export async function createServerSettings(
 
     /** Für die Einstellungsseite. Schlüssel und Passwort verlassen den Server nicht. */
     describe() {
-      const { tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, bookorbitApiKey, oidcClientSecret, ...rest } = values;
+      const { jellyfinApiKey, tmdbApiKey, jimakuApiKey, openSubtitlesApiKey, openSubtitlesPassword, deeplApiKey, bookorbitApiKey, oidcClientSecret, ...rest } = values;
       return {
         ...rest,
-        jellyfinAccount: jellyfinLogin?.userName ?? null,
+        jellyfinApiKeySet: jellyfinApiKey !== null,
+        /** Konto einer Anmeldung von früher, solange sie noch gebraucht wird */
+        jellyfinAccount: jellyfinApiKey === null ? (jellyfinLogin?.userName ?? null) : null,
         tmdbConfigured: tmdbApiKey !== null,
         jimakuConfigured: jimakuApiKey !== null,
         openSubtitlesConfigured: openSubtitlesApiKey !== null,
@@ -294,29 +312,6 @@ export async function createServerSettings(
         oidcConfigured: oidc !== null,
         locked: KEYS.filter((key) => key in env),
       };
-    },
-
-    /** Meldet das gemeinsame Jellyfin-Konto an. Gespeichert wird nur das Token, nicht das Passwort. */
-    async signInJellyfin(username: string, password: string) {
-      const client = jellyfin;
-      if (!client) throw new SettingsError("Save the Jellyfin server URL first");
-      let result;
-      try {
-        result = await client.authenticate(username, password, JELLYFIN_DEVICE);
-      } catch (error) {
-        throw error instanceof JellyfinError ? new SettingsError(error.message) : error;
-      }
-      if (!result) throw new SettingsError("Wrong Jellyfin username or password");
-      const previous = jellyfinLogin;
-      await storeJellyfinLogin({ url: client.url, ...result });
-      // Beim selben Konto hat Jellyfin die alte Anmeldung schon ersetzt
-      if (previous && previous.userId !== result.userId) await revoke(client, sessionOf(previous));
-    },
-
-    async signOutJellyfin() {
-      const [client, previous] = [jellyfin, jellyfinLogin];
-      await storeJellyfinLogin(null);
-      await revoke(client, sessionOf(previous));
     },
 
     /** Prüft und speichert die übergebenen Einstellungen, alle oder keine. */
@@ -333,7 +328,16 @@ export async function createServerSettings(
       const locked = entries.find(({ key }) => key in env);
       if (locked) throw new SettingsError(`${locked.key} is set by an environment variable`);
 
-      if (patch.jellyfinUrl && patch.jellyfinUrl !== values.jellyfinUrl) await checkJellyfin(patch.jellyfinUrl);
+      const newServer = patch.jellyfinUrl !== undefined && patch.jellyfinUrl !== values.jellyfinUrl;
+      if (newServer && patch.jellyfinUrl) await checkJellyfin(patch.jellyfinUrl);
+      if (patch.jellyfinApiKey) {
+        const url = patch.jellyfinUrl === undefined ? values.jellyfinUrl : patch.jellyfinUrl;
+        if (!url) throw new SettingsError("Enter the Jellyfin server URL");
+        await checkJellyfinKey(url, patch.jellyfinApiKey);
+      } else if (newServer && !("jellyfinApiKey" in env) && patch.jellyfinApiKey === undefined) {
+        // Der gespeicherte Schlüssel darf an keinen anderen Server gehen
+        entries.push({ key: "jellyfinApiKey", value: null });
+      }
       if (patch.tmdbApiKey) {
         try {
           await tmdbClient(patch.tmdbApiKey, values.tmdbLanguage).search("tv", "Conan");
@@ -383,10 +387,10 @@ export async function createServerSettings(
       }
 
       const [oldJellyfin, oldLogin] = [jellyfin, jellyfinLogin];
-      const newServer = patch.jellyfinUrl !== undefined && patch.jellyfinUrl !== values.jellyfinUrl;
+      // Die Anmeldung von früher gilt nur für den bisherigen Server, und mit einem Schlüssel braucht es sie nicht mehr
+      const dropLogin = newServer || patch.jellyfinApiKey !== undefined;
       await db.transaction(async (tx) => {
-        // Die Anmeldung gilt nur für den bisherigen Server
-        if (newServer) await tx.delete(serverSettings).where(eq(serverSettings.key, JELLYFIN_LOGIN)).run();
+        if (dropLogin) await tx.delete(serverSettings).where(eq(serverSettings.key, JELLYFIN_LOGIN)).run();
         for (const { key, value } of entries) {
           // null = zurück auf den Standard
           await tx.delete(serverSettings).where(eq(serverSettings.key, key)).run();
@@ -394,7 +398,7 @@ export async function createServerSettings(
         }
       });
       await load();
-      if (newServer) await revoke(oldJellyfin, sessionOf(oldLogin));
+      if (dropLogin) await revoke(oldJellyfin, sessionOf(oldLogin));
     },
   };
 }

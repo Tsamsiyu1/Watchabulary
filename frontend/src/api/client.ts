@@ -349,7 +349,8 @@ export type AnkiWords = "all" | "started";
 export interface ServerSettings {
   allowRegistration: boolean;
   jellyfinUrl: string | null;
-  /** Name des Jellyfin-Kontos, über das alle Szenen laufen */
+  jellyfinApiKeySet: boolean;
+  /** Konto einer Anmeldung von früher, die ein API-Schlüssel ablösen soll */
   jellyfinAccount: string | null;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
@@ -650,6 +651,7 @@ export const api = {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
+      jellyfinApiKey?: string | null;
       tmdbApiKey?: string | null;
       jimakuApiKey?: string | null;
       openSubtitlesApiKey?: string | null;
@@ -658,9 +660,6 @@ export const api = {
       bookorbitApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
-  signInJellyfin: (username: string, password: string) =>
-    request<ServerSettings>("/api/admin/jellyfin/login", json("POST", { username, password })),
-  signOutJellyfin: () => request<ServerSettings>("/api/admin/jellyfin/login", { method: "DELETE" }),
   deeplUsage: () => request<{ used: number; limit: number }>("/api/admin/deepl/usage"),
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>

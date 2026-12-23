@@ -12,11 +12,9 @@ const props = defineProps<{
   settings: ServerSettings;
   busy: boolean;
   save: (patch: Patch, success: string) => Promise<boolean>;
-  update: (action: () => Promise<ServerSettings>, success: string) => Promise<boolean>;
 }>();
 
-const jellyfinUrl = ref(props.settings.jellyfinUrl ?? "");
-const jellyfinLogin = reactive({ username: "", password: "" });
+const jellyfin = reactive({ url: props.settings.jellyfinUrl ?? "", apiKey: "" });
 const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut });
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
@@ -43,7 +41,7 @@ const isLocked = (key: string) => props.settings.locked.includes(key);
 async function store(patch: Patch, success: string) {
   if (!(await props.save(patch, success))) return;
   const { settings } = props;
-  if ("jellyfinUrl" in patch) jellyfinUrl.value = settings.jellyfinUrl ?? "";
+  if (Object.keys(patch).some((key) => key.startsWith("jellyfin"))) Object.assign(jellyfin, { url: settings.jellyfinUrl ?? "", apiKey: "" });
   if ("tmdbApiKey" in patch) tmdbApiKey.value = "";
   if ("tmdbLanguage" in patch) tmdbLanguage.value = settings.tmdbLanguage;
   if ("jimakuApiKey" in patch) jimakuApiKey.value = "";
@@ -63,13 +61,16 @@ watch(
   { immediate: true },
 );
 
-async function signInJellyfin() {
-  const { username, password } = jellyfinLogin;
-  const done = await props.update(() => api.signInJellyfin(username, password), "Signed in to Jellyfin.");
-  Object.assign(jellyfinLogin, { username: done ? "" : username, password: "" });
-}
+const jellyfinLocked = computed(() => props.settings.locked.some((key) => key.startsWith("jellyfin")));
 
-const signOutJellyfin = () => props.update(() => api.signOutJellyfin(), "Signed out of Jellyfin.");
+const saveJellyfin = () =>
+  store(
+    {
+      ...(isLocked("jellyfinUrl") ? {} : { jellyfinUrl: jellyfin.url }),
+      ...(jellyfin.apiKey.trim() ? { jellyfinApiKey: jellyfin.apiKey } : {}),
+    },
+    "Jellyfin settings saved.",
+  );
 
 const saveTmdb = () =>
   store(
@@ -134,42 +135,46 @@ const removeOidc = () =>
   <template v-if="tab === 'media'">
     <section class="card">
       <h2>Jellyfin</h2>
-      <p class="muted">Import episodes, watch scenes and sign in with Jellyfin. Leave empty to turn it off.</p>
-      <form class="stack" @submit.prevent="store({ jellyfinUrl }, 'Jellyfin settings saved.')">
+      <p class="muted">
+        Import episodes, watch scenes and sign in with Jellyfin. Leave the URL empty to turn it off.
+        {{ settings.jellyfinApiKeySet ? "An API key is set." : "No API key set." }}
+      </p>
+      <p v-if="settings.jellyfinAccount" class="muted">
+        Still connected through the Jellyfin account <strong>{{ settings.jellyfinAccount }}</strong>. This sign-in ends as soon as
+        another Watchabulary signs in with the same account. An API key does not have this problem and replaces it.
+      </p>
+      <p class="muted">
+        Create a key in the Jellyfin dashboard under “API Keys”. Imports, images and scenes use it for everyone. It can see all
+        libraries. Users without admin rights only get what is in Watchabulary.
+      </p>
+      <form class="stack" @submit.prevent="saveJellyfin">
         <label>
           Server URL
-          <input v-model="jellyfinUrl" type="url" placeholder="https://jellyfin.example.org" :disabled="isLocked('jellyfinUrl')" />
+          <input v-model="jellyfin.url" type="url" placeholder="https://jellyfin.example.org" :disabled="isLocked('jellyfinUrl')" />
         </label>
-        <p v-if="isLocked('jellyfinUrl')" class="muted hint">Set by the environment variable JELLYFIN_URL.</p>
-        <button v-else type="submit" :disabled="busy">Save</button>
+        <label>
+          API key
+          <input
+            v-model="jellyfin.apiKey"
+            type="password"
+            autocomplete="off"
+            :placeholder="settings.jellyfinApiKeySet ? 'Leave empty to keep the current key' : ''"
+            :disabled="isLocked('jellyfinApiKey')"
+          />
+        </label>
+        <p v-if="jellyfinLocked" class="muted hint">Disabled fields are set by environment variables (JELLYFIN_…).</p>
+        <div class="user-actions">
+          <button type="submit" :disabled="busy || (isLocked('jellyfinUrl') && isLocked('jellyfinApiKey'))">Save</button>
+          <button
+            v-if="(settings.jellyfinApiKeySet || settings.jellyfinAccount) && !isLocked('jellyfinApiKey')"
+            type="button"
+            :disabled="busy"
+            @click="store({ jellyfinApiKey: null }, settings.jellyfinApiKeySet ? 'Jellyfin key removed.' : 'Signed out of Jellyfin.')"
+          >
+            {{ settings.jellyfinApiKeySet ? "Remove key" : "Sign out" }}
+          </button>
+        </div>
       </form>
-
-      <template v-if="settings.jellyfinUrl">
-        <h3>Jellyfin account</h3>
-        <template v-if="settings.jellyfinAccount">
-          <p>
-            Signed in as <strong>{{ settings.jellyfinAccount }}</strong>. Everyone watches scenes through this account.
-          </p>
-          <button type="button" :disabled="busy" @click="signOutJellyfin">Sign out</button>
-        </template>
-        <template v-else>
-          <p class="muted">
-            Imports, images and scenes use this account for everyone. A separate Jellyfin user that only sees your anime
-            library is a good choice. The password is not saved.
-          </p>
-          <form class="stack" @submit.prevent="signInJellyfin">
-            <label>
-              Jellyfin username
-              <input v-model="jellyfinLogin.username" autocomplete="off" required />
-            </label>
-            <label>
-              Jellyfin password
-              <input v-model="jellyfinLogin.password" type="password" autocomplete="off" />
-            </label>
-            <button type="submit" :disabled="busy">Sign in</button>
-          </form>
-        </template>
-      </template>
     </section>
 
     <section v-if="settings.jellyfinUrl" class="card">

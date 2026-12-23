@@ -199,7 +199,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
       </div>
       <JlptOverview v-if="jlpt.length && media.length" :stats="jlpt" />
       <p v-if="currentUser?.isAdmin && authConfig.jellyfin && !authConfig.jellyfin.connected" class="card muted jf-hint">
-        Sign in to Jellyfin under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> so everyone can
+        Add a Jellyfin API key under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> so everyone can
         watch the scene for every word.
       </p>
     </aside>

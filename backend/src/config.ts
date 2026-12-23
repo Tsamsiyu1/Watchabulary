@@ -96,6 +96,7 @@ export const config = {
    */
   settingsFromEnv: {
     jellyfinUrl: process.env.JELLYFIN_URL?.trim() || undefined,
+    jellyfinApiKey: process.env.JELLYFIN_API_KEY?.trim() || undefined,
     tmdbApiKey: process.env.TMDB_API_KEY?.trim() || undefined,
     tmdbLanguage: process.env.TMDB_LANGUAGE?.trim() || undefined,
     jimakuApiKey: process.env.JIMAKU_API_KEY?.trim() || undefined,

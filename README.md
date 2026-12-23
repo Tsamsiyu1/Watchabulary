@@ -143,7 +143,7 @@ Eine Liste fasst höchstens 5000 Wörter. Im Backup des Lernstands sind Listen n
 
 ### Bilder (Jellyfin oder TMDB)
 
-- Aus Jellyfin importierte Folgen und Filme nehmen die Bilder direkt aus Jellyfin: Serienposter, Hintergrund, Staffelposter und Folgenbild. Sie laufen über den Watchabulary-Server, das Jellyfin-Token bleibt dort.
+- Aus Jellyfin importierte Folgen und Filme nehmen die Bilder direkt aus Jellyfin: Serienposter, Hintergrund, Staffelposter und Folgenbild. Sie laufen über den Watchabulary-Server, der Jellyfin-Schlüssel bleibt dort.
 - Für hochgeladene Untertitel holt der Server die Bilder von [TMDB](https://www.themoviedb.org/), wenn `TMDB_API_KEY` gesetzt ist: nach Titel gesucht, inklusive Staffelposter und Folgenbilder. Hat die Suche das falsche Ergebnis gefunden, lässt sich auf der Serienseite die TMDB-ID angeben („Load images from TMDB“).
 - Ohne Bild gibt es einen farbigen Platzhalter mit dem Titel.
 
@@ -324,7 +324,7 @@ npm start              # http://localhost:3000 (PORT, HOST anpassbar)
 
 Beim ersten Start führt die App auf eine Einrichtungsseite, auf der das Admin-Konto angelegt wird. Danach lädt der Server im Hintergrund das Wörterbuch. Das geht auch mit `ALLOW_REGISTRATION=false`. In bestehenden Installationen wird das älteste Konto Administrator.
 
-Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, BookOrbit, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `BOOKORBIT_URL`, `BOOKORBIT_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
+Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliothek ändern (Folgen löschen, Bilder neu laden, Videos verknüpfen). Unter „Server settings“ → „Words“ ändern sie Lesung und Bedeutung von Wörtern, sehen die Wörter ohne Bedeutung und entfernen Unbrauchbares (umkehrbar, gilt auch für spätere Importe). Unter „Server settings“ (Zahnrad oben rechts, `/settings`) verwalten sie Benutzer (anlegen, Passwort zurücksetzen, Admin-Rechte, löschen) und stellen Registrierung, Jellyfin, BookOrbit, Jimaku, OpenSubtitles, TMDB und DeepL ein. Änderungen wirken sofort. Ist eine Umgebungsvariable gesetzt (`ALLOW_REGISTRATION`, `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `TMDB_API_KEY`, `TMDB_LANGUAGE`, `JIMAKU_API_KEY`, `OPENSUBTITLES_…`, `DEEPL_API_KEY`, `BOOKORBIT_URL`, `BOOKORBIT_API_KEY`, `OIDC_…`, `BASE_URL`), hat sie Vorrang und die Einstellung ist in der App gesperrt.
 
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
@@ -343,7 +343,7 @@ Womit neue Konten beginnen, steht unter „Users“ → „New users“, egal ob
 
 Altersfreigaben kommen beim Import aus Jellyfin, sonst von TMDB (zuerst die des Landes aus `TMDB_LANGUAGE`, dann Deutschland und USA). Unter „Age ratings“ lädt ein Admin sie für schon importierte Titel und ändert sie von Hand. Für Bücher gibt es keine Quelle.
 
-Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ meldet ein Admin dafür ein Jellyfin-Konto an. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Gespeichert wird nur das Token, nicht das Passwort. Am besten eignet sich ein eigener Jellyfin-Benutzer, der nur die Anime-Bibliothek sieht. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen und andere Videos sehen nur Admins.
+Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ trägt ein Admin dafür die Adresse und einen API-Schlüssel ein. Den Schlüssel erzeugt man im Jellyfin-Dashboard unter „API Keys“. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Er gilt, bis man ihn in Jellyfin löscht, auch für mehrere Installationen gleichzeitig, und sieht alle Bibliotheken. Eine Anmeldung mit einem Jellyfin-Konto aus einer früheren Version gilt weiter, bis ein Schlüssel eingetragen ist. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen und andere Videos sehen nur Admins.
 
 Jellyfin muss nur für den Watchabulary-Server erreichbar sein, nicht für den Browser. Wer ein Jellyfin-Konto hat, kann sich damit auch bei Watchabulary anmelden (beim ersten Mal wird ein Konto angelegt).
 
@@ -366,13 +366,13 @@ Bei der ersten Anmeldung entsteht ein Konto, auch bei geschlossener Registrierun
 
 #### Folgen aus Jellyfin und Szenen zu jeder Vokabel
 
-Importiert wird unter „Server settings“ → „Import“ (nur Admins). Ist Jellyfin angemeldet, gibt es dort „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
+Importiert wird unter „Server settings“ → „Import“ (nur Admins). Ist ein Jellyfin-Schlüssel eingetragen, gibt es dort „Import from Jellyfin“: Serie oder Film suchen, dann einzelne Folgen oder alle neuen Folgen einer Serie importieren. Die japanische Untertitelspur holt Jellyfin direkt aus der MKV (oder aus einer externen Datei). Bild-Untertitel (PGS, VobSub) gehen nicht, dafür braucht es Text-Untertitel (ASS, SRT).
 
 Separate Untertiteldateien (z. B. `Folge.ja.srt` neben dem Video) funktionieren genauso, sobald Jellyfin sie der Folge zuordnet. Spuren ohne Sprachangabe werden importiert, wenn sie Japanisch enthalten.
 
 Hat eine Folge oder ein Film keine japanischen Text-Untertitel, erscheint nach dem Importversuch „Search subtitles“. Dort wählt man die Quelle, gesucht wird nur in dieser:
 
-- **Jellyfin**: alle Spuren, die Jellyfin zur Folge kennt, und die Suche über Jellyfins Untertitel-Plugins. Dafür braucht das angemeldete Jellyfin-Konto das Recht zur Untertitelverwaltung.
+- **Jellyfin**: alle Spuren, die Jellyfin zur Folge kennt, und die Suche über Jellyfins Untertitel-Plugins. 
 - **OpenSubtitles**: OpenSubtitles.com, mit kostenlosem API-Key. Ein Konto ist optional und erhöht das Download-Limit pro Tag.
 - **Jimaku**: [jimaku.cc](https://jimaku.cc), japanische Untertitel vor allem für Anime, mit kostenlosem API-Key.
 
@@ -386,13 +386,14 @@ Importierte Folgen sind mit dem Video verknüpft. Dann gibt es
 - im Trainer die Szene zum Beispielsatz direkt auf der Karte (Taste S spielt sie noch einmal, Taste O oder „Other scene“ wechselt samt Satz zu einer anderen Szene mit demselben Wort, falls es eine gibt). Vier Schalter bestimmen, wie: „Autoplay“ startet sie von selbst, „Video“ zeigt das Bild, „Audio only“ spielt nur den Ton, „Listening“ ist der Hörmodus: Zuerst läuft nur der Ton, Wort und Satz erscheinen erst mit der Antwort. Als Hilfe zeigt Taste H den Satz mit einer Lücke. Videos kommen nur aus Folgen und Filmen, die man mit „+ Study“ lernt; Sätze aus anderen Folgen stehen ohne Video da. Karten ohne Video zeigen den Text wie sonst. Die Schalter gelten pro Gerät. Wie groß das Video auf der Karte ist (klein oder über die ganze Breite), stellt jeder unter „Account“ ein. Dort lassen sich Videos samt Ton pro Gerät auch abschalten („Videos“: „Not on mobile data“ oder „Never“). Mobile Daten erkennen nur Chrome und verwandte Browser auf Android, auf dem iPhone und in Firefox bleibt „Never“. Geladen wird nur die Szene, nicht die Folge im Voraus. Die Szene der nächsten Karte lädt schon im Hintergrund,
 - für Admins auf der Episodenseite „▶ Watch episode“.
 
-Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Das Jellyfin-Token bleibt auf dem Server.
+Das Video läuft als HLS über den Watchabulary-Server (`/api/jellyfin/playback/...`), Jellyfin wandelt es dabei in H.264/AAC um und nimmt die japanische Tonspur. Der Jellyfin-Schlüssel bleibt auf dem Server.
 
 Unter „Server settings“ → „Connections“ → „Media“ → „Scenes“ stellt ein Admin für alle ein, in welcher Qualität Videos laufen (480p, 720p, 1080p oder Originalauflösung, Standard 1080p) und wie viele Sekunden eine Szene vor und nach dem Satz läuft (je 0 bis 10, Standard 2). Über Anfang und Ende des Videos geht sie nie hinaus.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `JELLYFIN_URL` | leer | z. B. `https://jellyfin.example.org` |
+| `JELLYFIN_API_KEY` | leer | API-Schlüssel aus dem Jellyfin-Dashboard |
 | `ALLOW_REGISTRATION` | `true` | `false` verhindert neue Konten (Jellyfin-Login geht weiter) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | leer | Optional: Anmeldung über OpenID Connect |
 | `OIDC_NAME` | `Single sign-on` | Beschriftung auf der Anmeldeseite, z. B. `Authentik` |
@@ -468,7 +469,6 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `POST` | `/api/auth/sign-in/social`, `/api/auth/link-social` | Anmeldung über OIDC starten / Konto verknüpfen (`provider`: `oidc`) |
 | `GET` | `/api/auth/callback/oidc` | Rückkehr vom OIDC-Anbieter |
 | `POST` | `/api/auth/oidc/unlink` | OIDC-Verknüpfung lösen |
-| `POST`, `DELETE` | `/api/admin/jellyfin/login` | Jellyfin-Konto für alle an- und abmelden (nur Admins) |
 | `POST` | `/api/auth/set-password` | Passwort für ein Nur-Jellyfin-Konto festlegen |
 | `GET`/`PUT` | `/api/admin/settings` | Server-Einstellungen (nur Admins) |
 | `GET` | `/api/admin/words?filter=&search=&offset=` | Wörter verwalten, `filter`: `attention`, `all` oder `removed` (nur Admins) |

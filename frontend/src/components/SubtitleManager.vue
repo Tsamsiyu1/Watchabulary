@@ -142,7 +142,7 @@ onMounted(async () => {
                 @close="changing = null"
               />
               <p v-else class="muted">
-                {{ unit.jellyfinItemId ? "Sign in to Jellyfin under Connections to search for subtitles." : "The search needs an episode imported from Jellyfin." }}
+                {{ unit.jellyfinItemId ? "Add a Jellyfin API key under Connections to search for subtitles." : "The search needs an episode imported from Jellyfin." }}
               </p>
               <label class="file-drop">
                 <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" :disabled="busy" @change="onFile(entry, unit, $event)" />

@@ -63,13 +63,11 @@ async function run(action: () => Promise<unknown>, success?: string): Promise<bo
   }
 }
 
-/** Aktion, die neue Einstellungen liefert */
-const update = (action: () => Promise<ServerSettings>, success: string) =>
+const save = (patch: Parameters<typeof api.saveServerSettings>[0], success: string) =>
   run(async () => {
-    settings.value = await action();
+    settings.value = await api.saveServerSettings(patch);
     await loadConfig();
   }, success);
-const save = (patch: Parameters<typeof api.saveServerSettings>[0], success: string) => update(() => api.saveServerSettings(patch), success);
 
 async function saveRegistration(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -190,7 +188,7 @@ onMounted(() =>
             <AccessEditor v-if="defaultAccess" :access="defaultAccess" :titles="titles" :busy="busy" @save="saveDefaultAccess" />
           </section>
         </div>
-        <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" :update="update" />
+        <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" />
       </template>
       <p v-else-if="!error" class="muted">Loading …</p>
     </div>

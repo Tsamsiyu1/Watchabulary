@@ -11,9 +11,11 @@ export interface JellyfinAuthResult {
   accessToken: string;
 }
 
-/** Angemeldeter Jellyfin-Nutzer (aus der Kontoverknüpfung). */
+/** Gemeinsamer Zugang zu Jellyfin (server/settings.ts) */
 export interface JellyfinSession {
-  userId: string;
+  /** null bei einem API-Schlüssel, der gehört zu keinem Konto und sieht alle Bibliotheken */
+  userId: string | null;
+  /** API-Schlüssel oder Token einer Anmeldung */
   accessToken: string;
   /** Gerät, mit dem sich das Konto angemeldet hat, wenn nicht das des Clients */
   deviceId?: string;
@@ -122,7 +124,12 @@ export function authorizationHeader(deviceId: string, token?: string): string {
 
 export class JellyfinError extends Error {}
 
-const EXPIRED = "The Jellyfin sign-in has expired. An admin has to sign in again under “Server settings” → “Connections”.";
+const rejected = (session: JellyfinSession) =>
+  new JellyfinError(
+    session.userId === null
+      ? "Jellyfin rejected the API key. An admin has to enter a new one under “Server settings” → “Connections” → “Media”."
+      : "The Jellyfin sign-in has expired. An admin has to enter an API key under “Server settings” → “Connections” → “Media”.",
+  );
 
 interface RawItem {
   Id: string;
@@ -195,8 +202,8 @@ function isTrackIn(language: LearningLanguage, stream: RawStream): boolean | nul
 }
 
 /** Fehler der Untertitelsuche, die der Nutzer selbst beheben kann. */
-function checkSubtitleAccess(response: Response) {
-  if (response.status === 401) throw new JellyfinError(EXPIRED);
+function checkSubtitleAccess(session: JellyfinSession, response: Response) {
+  if (response.status === 401) throw rejected(session);
   if (response.status === 403) {
     throw new JellyfinError("The Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.");
   }
@@ -225,15 +232,15 @@ export function createJellyfinClient(
 
   async function json<T>(session: JellyfinSession, path: string): Promise<T> {
     const response = await call(session, path, { signal: AbortSignal.timeout(15_000) });
-    if (response.status === 401) throw new JellyfinError(EXPIRED);
+    if (response.status === 401) throw rejected(session);
     if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
     return (await response.json()) as T;
   }
 
-  const query = (params: Record<string, string | number | boolean | undefined>) =>
+  const query = (params: Record<string, string | number | boolean | null | undefined>) =>
     new URLSearchParams(
       Object.entries(params)
-        .filter(([, value]) => value !== undefined && value !== "")
+        .filter(([, value]) => value !== undefined && value !== null && value !== "")
         .map(([key, value]) => [key, String(value)]),
     ).toString();
 
@@ -262,10 +269,10 @@ export function createJellyfinClient(
     },
 
     async item(session, itemId) {
-      const response = await call(session, `/Items/${encodeURIComponent(itemId)}?${query({ userId: session.userId })}`);
-      if (response.status === 404) return null;
-      if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
-      return toItem((await response.json()) as RawItem);
+      // Nicht /Items/{id}: Das verlangt ein Konto und geht mit einem API-Schlüssel nicht
+      const params = query({ userId: session.userId, Ids: itemId, Fields: "ProviderIds,OriginalTitle" });
+      const [raw] = (await json<{ Items?: RawItem[] }>(session, `/Items?${params}`)).Items ?? [];
+      return raw ? toItem(raw) : null;
     },
 
     async mediaSources(session, itemId, language) {
@@ -311,7 +318,7 @@ export function createJellyfinClient(
     async searchSubtitles(session, itemId, language) {
       const path = `/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${TRACK_LANGUAGES[language].search}`;
       const response = await call(session, path, { signal: AbortSignal.timeout(60_000) });
-      checkSubtitleAccess(response);
+      checkSubtitleAccess(session, response);
       if (!response.ok) throw new JellyfinError(`Subtitle search failed (${response.status})`);
       const found = ((await response.json()) as RawRemoteSubtitle[]).map((raw) => ({
         id: raw.Id,
@@ -345,7 +352,7 @@ export function createJellyfinClient(
     async remoteSubtitle(session, subtitleId, language) {
       const path = `/Providers/Subtitles/Subtitles/${encodeURIComponent(subtitleId)}`;
       const response = await call(session, path, { signal: AbortSignal.timeout(60_000) });
-      checkSubtitleAccess(response);
+      checkSubtitleAccess(session, response);
       if (!response.ok) {
         throw new JellyfinError(
           `Jellyfin could not download these subtitles (${response.status}). The daily limit of the subtitle provider may be reached.`,
