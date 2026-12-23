@@ -119,10 +119,10 @@ export function createLineTranslator(db: Db) {
   }
 
   /**
-   * Übersetzung einer Grundform mit dem Satz ihres ersten Vorkommens als Kontext, für Wörter ohne
-   * Wörterbucheintrag. `null`, wenn es das Wort nicht gibt oder es nirgends vorkommt.
+   * Übersetzung einer Grundform und des Satzes ihres ersten Vorkommens, für Wörter ohne
+   * Wörterbucheintrag. Denselben Satz zeigt die Wortliste der Server-Einstellungen. `null`, wenn es das Wort nicht gibt oder es nirgends vorkommt.
    */
-  async function word(deepl: DeeplClient, lemmaId: number): Promise<string | null> {
+  async function word(deepl: DeeplClient, lemmaId: number): Promise<LineTranslation | null> {
     const found = await db
       .select({
         id: subtitles.id,
@@ -142,10 +142,14 @@ export function createLineTranslator(db: Db) {
     if (!found) return null;
 
     const { baseForm } = found;
-    const saved = (await savedFor(found.id, [baseForm])).get(baseForm);
-    if (saved !== undefined) return withoutDot(saved);
+    const sentence = oneLine(found.text);
+    const saved = await savedFor(found.id, ["", baseForm]);
     const { before, after } = await context(found);
-    return withoutDot(await translate(deepl, found.id, baseForm, baseForm, [...before, oneLine(found.text), ...after]));
+    const [whole, meaning] = await Promise.all([
+      saved.get("") ?? translate(deepl, found.id, "", sentence, [...before, ...after]),
+      baseForm === sentence ? null : (saved.get(baseForm) ?? translate(deepl, found.id, baseForm, baseForm, [...before, sentence, ...after])),
+    ]);
+    return { sentence: whole, word: withoutDot(meaning ?? whole) };
   }
 
   return { line, word };

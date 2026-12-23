@@ -140,7 +140,7 @@ describe("Übersetzung auf der Lernkarte", () => {
     expect(await db.select().from(lineTranslations).all()).toEqual([]);
   });
 
-  it("schlägt Admins eine Bedeutung für ein Wort vor, einmal bezahlt", async () => {
+  it("schlägt Admins eine Bedeutung für ein Wort vor und übersetzt den Satz, einmal bezahlt", async () => {
     const { id } = (await db.select().from(lemmas).all()).find((lemma) => lemma.baseForm === "猫")!;
     const ask = (headers: Record<string, string>, word: number | string = id) =>
       app.inject({ method: "POST", url: `/api/admin/words/${word}/translation`, headers: { origin: ORIGIN, ...headers } });
@@ -152,10 +152,13 @@ describe("Übersetzung auf der Lernkarte", () => {
     expect((await ask({ cookie }, "x")).statusCode).toBe(400);
     expect(api.calls).toHaveLength(0);
 
-    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)" });
-    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)" });
-    expect(api.calls.map((c) => [c.body!.text[0], c.body!.context])).toEqual([["猫", "猫がいた。\nいいかげんにしてくれませんか？\nはい。"]]);
-    // Auch die Lernkarte nimmt das gespeicherte Wort, bezahlt wird nur noch der Satz
+    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)", sentence: "EN(猫がいた。)." });
+    expect((await ask({ cookie })).json()).toEqual({ meaning: "EN(猫)", sentence: "EN(猫がいた。)." });
+    expect(api.calls.map((c) => [c.body!.text[0], c.body!.context])).toEqual([
+      ["猫がいた。", "いいかげんにしてくれませんか？\nはい。"],
+      ["猫", "猫がいた。\nいいかげんにしてくれませんか？\nはい。"],
+    ]);
+    // Auch die Lernkarte nimmt Wort und Satz aus dem Speicher
     expect((await get(await place("猫"))).json()).toEqual({ sentence: "EN(猫がいた。).", word: "EN(猫)" });
     expect(api.calls).toHaveLength(2);
 
