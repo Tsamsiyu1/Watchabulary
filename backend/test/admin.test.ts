@@ -234,6 +234,8 @@ describe("Server-Einstellungen", () => {
     expect(response.json()).toEqual({
       allowRegistration: false,
       activeLanguages: ["ja", "en"],
+      autoImport: "tracks",
+      autoImportSeries: null,
       jellyfinUrl: "https://jellyfin.test",
       jellyfinApiKeySet: false,
       jellyfinAccount: null,

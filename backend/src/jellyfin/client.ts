@@ -122,13 +122,22 @@ export function authorizationHeader(deviceId: string, token?: string): string {
   return `MediaBrowser ${parts.join(", ")}`;
 }
 
-export class JellyfinError extends Error {}
+export class JellyfinError extends Error {
+  constructor(
+    message: string,
+    /** HTTP-Status der Antwort, falls es eine gab */
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 const rejected = (session: JellyfinSession) =>
   new JellyfinError(
     session.userId === null
       ? "Jellyfin rejected the API key. An admin has to enter a new one under “Server settings” → “Connections” → “Media”."
       : "The Jellyfin sign-in has expired. An admin has to enter an API key under “Server settings” → “Connections” → “Media”.",
+    401,
   );
 
 interface RawItem {
@@ -205,7 +214,7 @@ function isTrackIn(language: LearningLanguage, stream: RawStream): boolean | nul
 function checkSubtitleAccess(session: JellyfinSession, response: Response) {
   if (response.status === 401) throw rejected(session);
   if (response.status === 403) {
-    throw new JellyfinError("The Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.");
+    throw new JellyfinError("The Jellyfin account may not search subtitles. Allow subtitle management for it in Jellyfin.", response.status);
   }
 }
 
@@ -233,7 +242,7 @@ export function createJellyfinClient(
   async function json<T>(session: JellyfinSession, path: string): Promise<T> {
     const response = await call(session, path, { signal: AbortSignal.timeout(15_000) });
     if (response.status === 401) throw rejected(session);
-    if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`);
+    if (!response.ok) throw new JellyfinError(`Jellyfin responded with ${response.status}`, response.status);
     return (await response.json()) as T;
   }
 
@@ -263,7 +272,8 @@ export function createJellyfinClient(
     },
 
     async episodes(session, seriesId) {
-      const params = query({ userId: session.userId, Fields: "ProductionYear" });
+      // Ohne die Platzhalter, die Jellyfin für noch fehlende Folgen anzeigen kann
+      const params = query({ userId: session.userId, Fields: "ProductionYear", isMissing: false });
       const body = await json<{ Items?: RawItem[] }>(session, `/Shows/${encodeURIComponent(seriesId)}/Episodes?${params}`);
       return (body.Items ?? []).map(toItem);
     },
@@ -311,7 +321,7 @@ export function createJellyfinClient(
       const format = track.codec === "ass" || track.codec === "ssa" ? "ass" : "srt";
       const path = `/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${track.index}/Stream.${format}`;
       const response = await call(session, path, { signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new JellyfinError(`Subtitles could not be loaded (${response.status})`);
+      if (!response.ok) throw new JellyfinError(`Subtitles could not be loaded (${response.status})`, response.status);
       return response.text();
     },
 
@@ -319,7 +329,7 @@ export function createJellyfinClient(
       const path = `/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${TRACK_LANGUAGES[language].search}`;
       const response = await call(session, path, { signal: AbortSignal.timeout(60_000) });
       checkSubtitleAccess(session, response);
-      if (!response.ok) throw new JellyfinError(`Subtitle search failed (${response.status})`);
+      if (!response.ok) throw new JellyfinError(`Subtitle search failed (${response.status})`, response.status);
       const found = ((await response.json()) as RawRemoteSubtitle[]).map((raw) => ({
         id: raw.Id,
         name: raw.Name || "Untitled",
@@ -356,6 +366,7 @@ export function createJellyfinClient(
       if (!response.ok) {
         throw new JellyfinError(
           `Jellyfin could not download these subtitles (${response.status}). The daily limit of the subtitle provider may be reached.`,
+          response.status,
         );
       }
       return decodeSubtitleFile(new Uint8Array(await response.arrayBuffer()), language);

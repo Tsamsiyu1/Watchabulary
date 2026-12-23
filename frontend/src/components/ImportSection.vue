@@ -5,6 +5,7 @@ import { api, countLabel, isBook, type BookImportResult, type ImportResult, type
 import { authConfig } from "../auth";
 import { languageNames, type LearningLanguage } from "../languages";
 import { adminLanguage, hasLearningLanguage, languagesChosen, learningLanguage, refreshLanguages } from "../settings";
+import AutoImport from "./AutoImport.vue";
 import BookForm from "./BookForm.vue";
 import BookOrbitImport from "./BookOrbitImport.vue";
 import ImportForm from "./ImportForm.vue";
@@ -73,7 +74,10 @@ onMounted(async () => {
       <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">Choose the language you want to learn</RouterLink>
       <template v-else>You see it when you learn {{ languageNames[importedLanguage!] }}.</template>
     </p>
-    <JellyfinImport v-if="authConfig.jellyfin?.connected" :language="language" @imported="onImported" @changed="loadTitles" />
+    <template v-if="authConfig.jellyfin?.connected">
+      <JellyfinImport :language="language" @imported="onImported" @changed="loadTitles" />
+      <AutoImport @changed="loadTitles" />
+    </template>
     <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
       Add a Jellyfin API key under <RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">Connections</RouterLink> to import
       episodes directly from your library.

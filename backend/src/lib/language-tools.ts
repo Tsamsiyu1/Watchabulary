@@ -11,8 +11,13 @@ export interface LanguageTools {
 
 /**
  * Für Importe. Fehlt das Wörterbuch der Sprache noch, wird es dabei geladen, und die Bedeutungen kommen danach. In
- * `action` wird importiert.
+ * `action` wird importiert. Wörter, die das Wörterbuch nicht kennt, übersetzt danach DeepL, außer `onNewWords` kümmert
+ * sich darum. Das bekommt die höchste ID vor dem Import.
  */
-export type ImportWith = <T>(language: LearningLanguage, action: (tools: LanguageTools) => Promise<T>) => Promise<T>;
+export type ImportWith = <T>(
+  language: LearningLanguage,
+  action: (tools: LanguageTools) => Promise<T>,
+  onNewWords?: (after: number) => Promise<void>,
+) => Promise<T>;
 
 export type ToolsFor = (language: LearningLanguage) => Promise<LanguageTools>;

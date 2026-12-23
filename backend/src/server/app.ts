@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { Db } from "../db/index.js";
 import { BOOK, BOOK_UNIT, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { createAutoImport } from "../import/auto-import.js";
 import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
@@ -172,12 +173,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     dictionaryService: deps.dictionaryService,
     retryAfterMs: deps.wordRetryMs,
   });
-  const importWith: ImportWith = async (language, action) => {
+  const importWith: ImportWith = async (language, action, onNewWords = (after) => words.processNew(language, after)) => {
     const tools = await toolsFor(language);
     const lastWord = await words.lastWord();
     const result = await action(tools);
     // Ohne Wörterbuch fehlt fast jede Bedeutung, das wäre für DeepL viel zu viel
-    if (tools.dictionary) await words.processNew(language, lastWord);
+    if (tools.dictionary) await onNewWords(lastWord);
     else deps.dictionaryService?.complete(language);
     return result;
   };
@@ -885,8 +886,42 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   });
 
-  app.addHook("onReady", () => words.resume());
-  app.addHook("onClose", () => words.close());
+  const autoImport = createAutoImport({
+    db,
+    importWith,
+    words,
+    get mode() {
+      return deps.settings?.values.autoImport ?? "off";
+    },
+    get selected() {
+      return deps.settings?.values.autoImportSeries ?? null;
+    },
+    get activeLanguages() {
+      return activeLanguages();
+    },
+    get jellyfin() {
+      return deps.jellyfin ?? null;
+    },
+    get jellyfinSession() {
+      return deps.jellyfinSession ?? null;
+    },
+    get subtitleProviders() {
+      return deps.subtitleProviders ?? [];
+    },
+    get deepl() {
+      return deps.deepl ?? null;
+    },
+    onError: (error) => app.log.warn({ err: error }, "Automatic import failed"),
+  });
+
+  app.addHook("onReady", async () => {
+    await words.resume();
+    autoImport.start();
+  });
+  // Zusammen: Der Import wartet vielleicht gerade auf die Wörter
+  app.addHook("onClose", async () => {
+    await Promise.all([autoImport.close(), words.close()]);
+  });
 
   // --- Administration -------------------------------------------------
 
@@ -895,6 +930,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     auth,
     translator,
     words,
+    autoImport,
     get deepl() {
       return deps.deepl ?? null;
     },
