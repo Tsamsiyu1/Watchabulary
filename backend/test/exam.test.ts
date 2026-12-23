@@ -15,6 +15,8 @@ import { buildApp } from "../src/server/app.js";
 import { setLanguages } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
+import { createBackup } from "../src/backup/create.js";
+import { restoreBackup } from "../src/backup/restore.js";
 import { createTestDb } from "./helpers/db.js";
 
 const srt = (lines: string[]) => lines.map((text, i) => `${i + 1}\n00:00:${10 + i},000 --> 00:00:${10 + i},900\n${text}\n`).join("\n");
@@ -126,6 +128,14 @@ describe("Prüfung", () => {
 
     await answerCard(db, userId, id, ratings.good, new Date(later.getTime() + 20 * 60_000));
     expect(await getReviewCounts(db, userId, scope({ now: new Date(later.getTime() + 21 * 60_000) }))).toMatchObject({ exam: 5 });
+  });
+
+  it("steht in der Sicherung", async () => {
+    const [id] = await practise(WORDS.slice(0, 5));
+    await finishExamWord(db, userId, id, true, later);
+    await restoreBackup(db, userId, await createBackup(db, userId), { toolsFor: async () => ({ tokenizer, dictionary }), replace: true, trusted: true });
+    const passed = (await db.select().from(learningProgress).all()).filter((row) => row.examPassedAt);
+    expect(passed.map((row) => row.examPassedAt)).toEqual([later]);
   });
 
   it("prüft ein gewusstes Wort wieder, wenn es im Trainer vergessen wurde", async () => {
