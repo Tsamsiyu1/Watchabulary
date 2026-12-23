@@ -57,7 +57,7 @@ import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
-import { finishBrushUpWord, finishExamWord, getBrushUp, getExam, type ExamTask } from "../review/exam.js";
+import { finishBrushUpWord, finishExamWord, getBrushUp, getExam, type ExamTask, type ListeningOptions } from "../review/exam.js";
 import { getNewWordRound } from "../review/new-word-round.js";
 import { checkTypedAnswer } from "../review/typed-answer.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
@@ -354,7 +354,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; prepare?: string; list?: string; dayStart?: string; ahead?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; prepare?: string; list?: string; dayStart?: string; ahead?: string; audio?: string } };
 
   /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel, JLPT-Stufe, Vokabelliste oder Vorbereitung auf die Episode, Tagesbeginn beim Nutzer. */
   const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
@@ -398,9 +398,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
   });
 
+  /** Für das Hörverständnis. `audio=true` schickt ein Gerät, das Szenen abspielen kann. */
+  const listeningFor = async ({ userId, query }: { userId: number; query: ReviewQuery["Querystring"] }): Promise<ListeningOptions> => ({
+    audio: query.audio === "true",
+    sentences: translator.sentences(deps.deepl ?? null, userId, await getNativeLanguage(db, userId), await getLearningLanguage(db, userId)),
+  });
+
   /** Neue Wörter für eine Runde mit wechselnden Aufgaben, leer, wenn heute keine mehr drankommen */
   app.get<ReviewQuery>("/api/review/new-words", async (request) => {
-    const words = await getNewWordRound(db, request.userId, await reviewScope(request));
+    const words = await getNewWordRound(db, request.userId, await reviewScope(request), await listeningFor(request));
     return await Promise.all(words.map(async (word) => ({ ...word, card: { ...word.card, examples: await withFurigana(request.userId, word.card.examples) } })));
   });
 
@@ -524,7 +530,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     { path: "/api/exam", load: getExam, finish: finishExamWord },
     { path: "/api/brush-up", load: getBrushUp, finish: finishBrushUpWord },
   ]) {
-    app.get<ReviewQuery>(path, async (request) => await tasksWithFurigana(request.userId, await load(db, request.userId, await reviewScope(request))));
+    app.get<ReviewQuery>(path, async (request) => await tasksWithFurigana(request.userId, await load(db, request.userId, await reviewScope(request), await listeningFor(request))));
 
     app.post<{ Params: { progressId: string }; Body: { passed?: boolean } }>(`${path}/:progressId`, async (request, reply) => {
       const progressId = toId(request.params.progressId);

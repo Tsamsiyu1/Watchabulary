@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { NewWord } from "../src/api/client";
-import { planRound, repeatStep, taskOf, type RoundStep } from "../src/round";
+import { planRound, repeatStep, taskOf, upcomingScene, type RoundStep } from "../src/round";
 
+const gap = { kind: "gap", options: [], answer: -1 };
 const word = (progressId: number, options = 4) =>
-  ({ card: { progressId }, options: Array.from({ length: options }, (_, i) => ({ text: `${progressId}-${i}`, reading: null })), answer: options ? 1 : -1 }) as NewWord;
+  ({
+    card: { progressId, examples: [] },
+    tasks: [...(options ? [{ kind: "meaning", options: Array.from({ length: options }, (_, i) => ({ text: `${progressId}-${i}`, reading: null })), answer: 1 }] : []), gap],
+  }) as unknown as NewWord;
 const names = (steps: RoundStep[]) => steps.map(({ kind, word: { card } }) => `${card.progressId} ${kind}`);
 
 describe("Runde mit neuen Wörtern", () => {
@@ -40,5 +44,14 @@ describe("Runde mit neuen Wörtern", () => {
       expect(task.options[task.answer].text).toBe("1-1");
     }
     expect(taskOf({ kind: "intro", word: word(1) })).toBeNull();
+  });
+
+  it("lädt die Szene voraus, die als nächste zu hören ist", () => {
+    const step = (kind: RoundStep["kind"], subtitleId: number, jellyfinItemId: string | null = "video") =>
+      ({ kind, card: { examples: [{ subtitleId, jellyfinItemId, source: "Test" }] } }) as unknown as Parameters<typeof upcomingScene>[0][number];
+    expect(upcomingScene([step("gap", 1), step("listenSentence", 2), step("intro", 3)])?.subtitleId).toBe(2);
+    expect(upcomingScene([step("meaning", 1), step("intro", 3)])?.subtitleId).toBe(3);
+    expect(upcomingScene([step("intro", 1, null)])).toBeNull();
+    expect(upcomingScene([step("word", 1)])).toBeNull();
   });
 });

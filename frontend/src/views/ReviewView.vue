@@ -21,8 +21,8 @@ import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { levelName, levelTest } from "../languages";
 import { isPhone } from "../layout";
-import { playback } from "../playback";
-import { planRound, repeatStep, roundRating, taskOf, type RoundStep } from "../round";
+import { playback, preloadScene } from "../playback";
+import { planRound, repeatStep, roundRating, taskOf, upcomingScene, type RoundStep } from "../round";
 import { currentScene, playScene, sceneOf } from "../scene";
 import { largePlayer, learningLanguage, learningMode, nativeLanguage, newWordRounds, refreshDueCounts } from "../settings";
 import { canPlay, videoMode, videosAllowed } from "../videos";
@@ -146,7 +146,7 @@ async function loadNext() {
   error.value = null;
   try {
     const next = await api.nextReview(scope.value, ahead.value);
-    const words = newWordRounds.value && next.card?.state === "new" ? await api.newWords(scope.value) : [];
+    const words = newWordRounds.value && next.card?.state === "new" ? await api.newWords(scope.value, canPlay.value) : [];
     counts.value = next.counts;
     roundMistakes.clear();
     steps.value = planRound(words);
@@ -268,6 +268,8 @@ const suggested = computed<Rating>(() => {
 const concealed = computed(
   () => canPlay.value && playback.value.listening && cardScene.value !== null && !sceneFailed.value && !revealed.value,
 );
+/** Szene, die in der Runde als nächste zu hören ist */
+const nextInRound = computed(() => upcomingScene(steps.value.slice(1).map(({ kind, word }) => ({ kind, card: word.card }))));
 /** Szene der voraussichtlich nächsten Karte */
 const nextScene = ref<SceneRequest | null>(null);
 watch([card, inline], async () => {
@@ -275,7 +277,7 @@ watch([card, inline], async () => {
   const current = card.value;
   if (!current || !inline.value) return;
   if (steps.value.length) {
-    nextScene.value = sceneOf(steps.value.slice(1).find(({ kind }) => kind === "intro")?.word.card.examples[0]);
+    nextScene.value = nextInRound.value;
     return;
   }
   const upcoming = await api.upcomingReview(current.progressId, scope.value, ahead.value).catch(() => null);
@@ -421,6 +423,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
+  preloadScene(null);
   clearTimeout(dueTimer);
   refreshDueCounts();
 });
@@ -503,7 +506,7 @@ watch(
       </template>
     </div>
 
-    <TaskCard v-else-if="task" :key="shown" :task="task" :busy="busy" @done="(passed) => nextStep(passed)" />
+    <TaskCard v-else-if="task" :key="shown" :task="task" :next-scene="canPlay ? nextInRound : null" :busy="busy" @done="(passed) => nextStep(passed)" />
 
     <article v-else class="card flashcard" :class="[`state-${card.state}`, { typing }]">
       <span class="state-badges">
@@ -511,7 +514,7 @@ watch(
         <span class="badge state-badge">{{ t(stateLabels[card.state]) }}</span>
       </span>
 
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" @other="otherScene" @failed="sceneFailed = true" />
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" :keep-preloaded="steps.length > 0" @other="otherScene" @failed="sceneFailed = true" />
 
       <figure v-if="passage" class="book-passage">
         <blockquote>

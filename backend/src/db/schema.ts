@@ -44,8 +44,12 @@ export interface ThemeColors {
   accent: string;
 }
 
-/** Aufgabenarten der Prüfung (review/exam.ts). gap: Lückentext zum Tippen, choice: Multiple Choice */
-export const examTaskTypes = ["gap", "choice"] as const;
+/**
+ * Lernmethoden: Aufgaben in Prüfung, Auffrischen und Runden mit neuen Wörtern (review/exam.ts). gap: Lückentext zum
+ * Tippen, choice: Multiple Choice, listenWord: Szene hören und das fehlende Wort tippen, listenSentence: Satz nur hören
+ * und seine Bedeutung wählen
+ */
+export const examTaskTypes = ["gap", "choice", "listenWord", "listenSentence"] as const;
 export type ExamTaskType = (typeof examTaskTypes)[number];
 
 export const loginMethods = ["password", "oidc", "jellyfin"] as const;
@@ -88,7 +92,7 @@ export const users = sqliteTable("users", {
   themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
   /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen, statt sich von links zu füllen */
   progressPositions: integer("progress_positions", { mode: "boolean" }).notNull().default(true),
-  /** Gewünschte Aufgabenarten in der Prüfung, leer = alle */
+  /** Gewünschte Lernmethoden, leer = alle */
   examTasks: text("exam_tasks", { mode: "json" }).$type<ExamTaskType[]>(),
   /** Neue Wörter in Runden mit wechselnden Aufgaben lernen (review/new-word-round.ts) statt als einzelne Karten */
   newWordRounds: integer("new_word_rounds", { mode: "boolean" }).notNull().default(false),

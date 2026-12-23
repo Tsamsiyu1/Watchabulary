@@ -2092,6 +2092,10 @@ a.button.disabled {
   margin: 0;
 }
 
+.exam-tasks + p {
+  margin-top: 1rem;
+}
+
 .exam-tasks small {
   display: block;
 }
@@ -2166,6 +2170,8 @@ a.button.disabled {
   margin-left: 0;
 }
 
+/* Ganze Sätze brauchen die volle Breite */
+.exam-options.exam-sentences,
 .phone .exam-options {
   grid-template-columns: 1fr;
 }

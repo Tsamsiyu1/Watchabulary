@@ -86,13 +86,19 @@ Words with the status "Learning" end up in the trainer. The easiest way is "+ St
 - New cards are limited per day (20 by default, adjustable under "Account"). As in Anki, the learning day starts at 4 a.m.
 - You learn in the learning mode you have set (forms or base forms), optionally for one episode only.
 - New words can also be learned in rounds (`backend/src/review/new-word-round.ts`, order of the steps in `frontend/src/round.ts`). Everyone can turn this on under "Account" → "Vocabulary trainer" → "How you learn new words"; it is off by default.
-  - A round has up to 5 new words. You first see each word with everything on its card, then pick its meaning out of four, and finally type it into the sentence, mixed with the other words. After a mistake, the task comes again a little later.
+  - A round has up to 5 new words. You first see each word with everything on its card, then get one task for choosing (its meaning, or what the sentence you hear means) and finally one for typing it into the sentence, mixed with the other words. Which ones depends on your learning methods, see below. After a mistake, the task comes again a little later.
   - A word is only saved once it is through all its tasks, and then follows the normal schedule: without a mistake it is rated "Hard" and comes back the next day, with one it is rated "Again" and comes back after a minute. "I know this word" rates it "Easy" and skips the tasks. If you stop halfway, the remaining words are still new.
   - Order, daily limit and the selected episode, show, list or level apply as for single cards. Due reviews come first.
 - The exam comes on top of reviewing (`backend/src/review/exam.ts`). Once at least 5 words are past the learning steps and not due, the home page and the trainer offer an exam on exactly those words, limited to the same episode, show, list or level as the review.
-  - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word into the sentence (same rules as "Fill the gap"), the rest by choosing the meaning of a word or the word missing from a sentence out of four.
-  - Under "Account" → "Exam and brushing up", everyone can choose the tasks: "Fill the gap", "Multiple choice" or both (the default). With only one of them, the whole exam consists of it.
-  - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos and other words that fit.
+  - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word, the rest by choosing out of four answers.
+  - Under "Account" → "Learning methods", everyone can switch each kind of task on or off (`users.exam_tasks`). At least one stays on, and by default all are. The choice applies to exams, brushing up and rounds of new words. Anyone who had already chosen tasks before version 0.16 keeps that choice.
+    - "Fill the gap": type the missing word into the sentence, with its meaning as a hint (same rules as "Fill the gap" on the card).
+    - "Multiple choice": pick the meaning of a word, shown with its whole sentence, or the word missing from a sentence.
+    - "Listening: words": hear the scene and type the missing word.
+    - "Listening: sentences": only hear the sentence and pick what it means. The text appears with the answer.
+  - Listening needs a scene with sound. For sentences without one (such as those from books), and on devices where videos are switched off, another task takes its place. If a scene fails to load, the sentence is shown as text.
+  - Listening to sentences needs their translation (`backend/src/review/sentence-choice.ts`). Sentences already translated go first, and the wrong answers come from saved translations. Only what is missing is sent to DeepL (at the start also a few sentences of the other words in the round, so that there are enough answers), in the same form the flashcard uses, so it is not paid for twice. If DeepL doesn't answer within four seconds or its quota is used up, there is another task instead.
+  - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos, other words that fit and sentences you only misheard elsewhere.
   - At the end you see the score and the words you got wrong. Each word is saved as you go on, so if you stop halfway, the rest stay for the next exam.
 - "Brush up" (also in `backend/src/review/exam.ts`) repeats learned words at any time, even when nothing is due: from the home page, the trainer, a show, season, book, episode, list or level. It uses the same tasks as the exam, up to 20 words per round, as often as you like.
   - It covers all words past the learning steps that are not due, starting with those most likely forgotten: the ones for which the largest part of the wait until the next review has passed. Words you have just brushed up go to the back, so the next round brings others.
@@ -123,7 +129,7 @@ Under "Account", each user can save their own learning progress as a file (`.jso
 - A backup never changes existing words, because they apply to all users. For users without admin rights, missing words are only created if the app's own text analysis confirms them, with the meaning from the dictionary.
 - Vocabulary lists come back with their own readings, meanings, notes and sources. With "Combine", an existing list stays as it is and only gains missing words.
 - If an admin has corrected a wrongly detected word since the backup and had the correction remembered, the progress goes straight to the right word. The corrections themselves apply to the whole server and are not part of a user's backup, and neither are reported words, API tokens and devices for reminders.
-- A new column for learning progress also has to be added in `backend/src/backup/`. If older versions can then no longer read the file, increase `BACKUP_VERSION` there.
+- A new column for learning progress also has to be added in `backend/src/backup/`. If older versions can then no longer read the file, increase `BACKUP_VERSION` there. Backups with one of the listening methods selected can only be read by version 0.16 or later.
 
 "Export to Anki" writes the trainer's cards (in the learning mode you have set) as an `.apkg` file that Anki, AnkiDroid and AnkiMobile open directly: word, reading as furigana, meaning, base form, grammar, JLPT level and an example sentence with its source. Intervals and due dates are included; Anki takes them over with "Import any learning progress". A later export updates the same notes.
 
@@ -591,7 +597,7 @@ rest:
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Next card and counters (new, learning, review), optionally only for an episode, show or season (`season=none`: without a season) or JLPT level (`jlpt`: `1` to `5` or `all`). `prepare=true` with `mediaUnitId`: only the most useful words of the episode. `list`: only the words of a vocabulary list |
 | `GET` | `/api/review/:progressId/scene?previous=` | The next video scene for the card's word after the subtitle line `previous`, in turn |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Only the counters |
-| `GET` | `/api/exam?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Exam on words past the learning steps: tasks with card, options and the right answer, empty with fewer than 5 words |
+| `GET` | `/api/exam?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Exam on words past the learning steps: tasks with card, options and the right answer, empty with fewer than 5 words. `audio=true`: the device can play scenes, only then there are listening tasks (also for `/api/brush-up` and `/api/review/new-words`) |
 | `POST` | `/api/exam/:progressId` | Save the result of a word in the exam (`passed`) |
 | `GET` | `/api/brush-up?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Learned words to brush up, as the same tasks, those most likely forgotten first |
 | `POST` | `/api/brush-up/:progressId` | Save the result of a word when brushing up (`passed`) |

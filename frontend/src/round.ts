@@ -1,12 +1,13 @@
-import type { ExamTask, NewWord, Rating } from "./api/client";
+import type { ExamTask, NewWord, Rating, SceneRequest } from "./api/client";
+import { sceneOf } from "./scene";
 
 /**
- * Runde mit neuen Wörtern (backend/src/review/new-word-round.ts): Jedes Wort wird erst gezeigt, dann ist die Bedeutung zu
- * wählen und zuletzt das Wort zu tippen. Dazwischen kommen die anderen dran.
+ * Runde mit neuen Wörtern (backend/src/review/new-word-round.ts): Jedes Wort wird erst gezeigt, dann kommen seine
+ * Aufgaben: meist die Bedeutung wählen und zuletzt das Wort tippen. Dazwischen kommen die anderen dran.
  */
 export interface RoundStep {
   /** intro: das Wort kennenlernen */
-  kind: "intro" | "meaning" | "gap";
+  kind: "intro" | ExamTask["kind"];
   word: NewWord;
 }
 
@@ -14,8 +15,7 @@ export interface RoundStep {
 export function planRound(words: NewWord[]): RoundStep[] {
   return words
     .flatMap((word, index) => {
-      // Ohne falsche Antworten zur Auswahl gleich tippen
-      const kinds: RoundStep["kind"][] = word.options.length ? ["intro", "meaning", "gap"] : ["intro", "gap"];
+      const kinds: RoundStep["kind"][] = ["intro", ...word.tasks.map((task) => task.kind)];
       return kinds.map((kind, step) => ({ kind, word, place: index + step * 2 }));
     })
     .sort((a, b) => a.place - b.place)
@@ -33,9 +33,11 @@ export function repeatStep(step: RoundStep, rest: RoundStep[]): RoundStep[] {
 }
 
 /** Aufgabe zu einem Schritt, null beim Kennenlernen. Die Antworten stehen jedes Mal in anderer Reihenfolge. */
-export function taskOf({ kind, word: { card, options, answer } }: RoundStep): ExamTask | null {
-  if (kind === "intro") return null;
-  if (kind === "gap") return { kind, card, options: [], answer: -1 };
+export function taskOf({ kind, word: { card, tasks } }: RoundStep): ExamTask | null {
+  const task = tasks.find((entry) => entry.kind === kind);
+  if (kind === "intro" || !task) return null;
+  const { options, answer } = task;
+  if (!options.length) return { ...task, card };
   const mixed = options.map((option) => ({ option, place: Math.random() })).sort((a, b) => a.place - b.place).map(({ option }) => option);
   return { kind, card, options: mixed, answer: mixed.indexOf(options[answer]) };
 }
@@ -45,3 +47,10 @@ export function taskOf({ kind, word: { card, options, answer } }: RoundStep): Ex
  * ist es am nächsten Tag dran, nach einem Fehler mit „Again“ schon nach einer Minute.
  */
 export const roundRating = (mistake: boolean): Rating => (mistake ? "again" : "hard");
+
+/** Ob zu diesem Schritt eine Szene zu hören ist */
+const plays = (kind: RoundStep["kind"]) => kind === "intro" || kind === "listenWord" || kind === "listenSentence";
+
+/** Szene, die als nächste gebraucht wird, zum Vorausladen */
+export const upcomingScene = (steps: { kind: RoundStep["kind"]; card: ExamTask["card"] }[]): SceneRequest | null =>
+  sceneOf(steps.find(({ kind }) => plays(kind))?.card.examples[0]);

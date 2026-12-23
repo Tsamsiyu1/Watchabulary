@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, like, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import type { Db } from "../db/index.js";
@@ -6,7 +6,8 @@ import { lemmaMeanings, lemmas, lineTranslations, media, mediaUnits, occurrences
 import { MEANING_LANGUAGES, translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { isVisible } from "../users/access.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
-import { MAX_TEXTS, type DeeplClient, type Patience } from "./deepl.js";
+import type { SentencePair, SentenceSource } from "../review/sentence-choice.js";
+import { DeeplError, MAX_TEXTS, type DeeplClient, type Patience } from "./deepl.js";
 import { fitsMeaning, groupByMeaning } from "./meaning-fit.js";
 
 /** So viele Zeilen davor und danach gehen als Kontext mit */
@@ -108,6 +109,19 @@ const withoutArticle = (text: string) => text.replace(/^(the|an?|der|die|das|den
 const randomOf = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+/** So lange wartet eine Aufgabe auf DeepL. Danach kommt eine andere, die Übersetzung wird trotzdem noch gespeichert. */
+const SENTENCE_TIMEOUT_MS = 4_000;
+
+/** Einträge in line_translations für die ganze Zeile, nicht nur für ein Wort daraus */
+const isWholeLine = or(eq(lineTranslations.surface, ""), like(lineTranslations.surface, "<w>%"));
+
+/** Der übersetzte Satz, null, wenn DeepL ihn nur unübersetzt zurückgegeben hat */
+function sentenceFrom(translation: string, text: string, { from }: Languages): string | null {
+  const { sentence } = parseMarked(translation);
+  const result = oneLine(sentence, "en").trim();
+  return !result || CJK.test(result) || result === oneLine(text, from).trim() ? null : result;
+}
 
 interface Languages {
   from: LearningLanguage;
@@ -453,7 +467,61 @@ export function createLineTranslator(db: Db) {
     };
   }
 
-  return { line, meanings, word, checkMany };
+  /**
+   * Übersetzte Sätze für das Hörverständnis (review/exam.ts). Schon Gespeichertes geht vor. Neu übersetzt wird mit
+   * markiertem Wort, also genau das, was die Lernkarte später ohnehin braucht. Ohne DeepL gibt es nur Gespeichertes.
+   */
+  function sentences(deepl: DeeplClient | null, userId: number, native: NativeLanguage, from: LearningLanguage): SentenceSource {
+    const languages = { from, to: translationLanguage(native, from) };
+    const savedLines = () =>
+      db
+        .select({ subtitleId: subtitles.id, text: subtitles.text, translation: lineTranslations.translation })
+        .from(lineTranslations)
+        .innerJoin(subtitles, eq(lineTranslations.subtitleId, subtitles.id))
+        .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+        .innerJoin(media, eq(mediaUnits.mediaId, media.id));
+    const usable = (rows: { subtitleId: number; text: string; translation: string }[]) =>
+      rows.flatMap(({ subtitleId, text, translation }) => {
+        const sentence = sentenceFrom(translation, text, languages);
+        return sentence ? [{ subtitleId, text: oneLine(text, from), sentence }] : [];
+      });
+
+    return {
+      async saved(subtitleIds) {
+        if (!subtitleIds.length) return new Map();
+        const rows = await savedLines()
+          .where(and(inArray(lineTranslations.subtitleId, subtitleIds), eq(lineTranslations.language, languages.to), isWholeLine))
+          .orderBy(asc(lineTranslations.surface))
+          .all();
+        return new Map(usable(rows).map(({ subtitleId, sentence }) => [subtitleId, sentence]));
+      },
+
+      async translate({ subtitleId, text, positionStart, positionEnd }) {
+        if (!deepl) return null;
+        const job = line(deepl, subtitleId, { start: positionStart, end: positionEnd }, native)
+          .then((result) => result && sentenceFrom(result.sentence, text, languages))
+          // Kontingent aufgebraucht oder DeepL nicht erreichbar: Dann gibt es eine andere Aufgabe
+          .catch((error: unknown) => {
+            if (error instanceof DeeplError) return null;
+            throw error;
+          });
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<null>((resolve) => (timer = setTimeout(resolve, SENTENCE_TIMEOUT_MS, null)));
+        return await Promise.race([job, timeout]).finally(() => clearTimeout(timer));
+      },
+
+      async others(limit): Promise<SentencePair[]> {
+        const rows = await savedLines()
+          .where(and(eq(lineTranslations.language, languages.to), eq(media.language, from), isWholeLine, isVisible(userId)))
+          .orderBy(sql`random()`)
+          .limit(limit)
+          .all();
+        return usable(rows);
+      },
+    };
+  }
+
+  return { line, meanings, word, checkMany, sentences };
 }
 
 export type LineTranslator = ReturnType<typeof createLineTranslator>;

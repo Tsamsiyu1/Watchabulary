@@ -8,8 +8,11 @@ import SentenceText from "../components/SentenceText.vue";
 import TaskCard from "../components/TaskCard.vue";
 import { formatPercent, t } from "../i18n";
 import { isPhone } from "../layout";
+import { preloadScene } from "../playback";
 import { readingOf } from "../reading";
+import { upcomingScene } from "../round";
 import { learningMode, nativeLanguage, refreshDueCounts } from "../settings";
+import { canPlay } from "../videos";
 
 /**
  * Prüfung über fertig geübte Wörter, mit derselben Auswahl (Folge, Serie, Liste …) wie das Wiederholen. Gespeichert wird
@@ -32,6 +35,7 @@ const error = ref<string | null>(null);
 
 const title = computed(() => (props.brushUp ? t("Brush up") : t("Exam")));
 const task = computed<ExamTask | undefined>(() => tasks.value[position.value]);
+const nextScene = computed(() => upcomingScene(tasks.value.slice(position.value + 1)));
 const right = computed(() => position.value - mistakes.value.length);
 const finished = computed(() => tasks.value.length > 0 && !task.value);
 
@@ -44,7 +48,7 @@ async function load() {
   position.value = 0;
   mistakes.value = [];
   try {
-    const loaded = await (props.brushUp ? api.brushUp : api.exam)(scope.value);
+    const loaded = await (props.brushUp ? api.brushUp : api.exam)(scope.value, canPlay.value);
     if (current === request) tasks.value = loaded;
   } catch (e) {
     if (current === request) error.value = e instanceof Error ? e.message : String(e);
@@ -77,6 +81,7 @@ async function next(passed: boolean, given: string | null) {
 }
 
 onBeforeUnmount(() => {
+  preloadScene(null);
   refreshDueCounts().catch(() => {});
 });
 watch(() => [props.brushUp, props.episode, props.series, props.season, props.jlpt, props.prepare, props.list, learningMode.value], load, { immediate: true });
@@ -97,7 +102,7 @@ watch(() => [props.brushUp, props.episode, props.series, props.season, props.jlp
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
 
-    <TaskCard v-else-if="task" :key="position" :task="task" :busy="busy" :next-label="position + 1 < tasks.length ? undefined : t('Show result')" @done="next" />
+    <TaskCard v-else-if="task" :key="position" :task="task" :next-scene="nextScene" :busy="busy" :next-label="position + 1 < tasks.length ? undefined : t('Show result')" @done="next" />
 
     <div v-else-if="finished" class="card review-done">
       <h2>{{ mistakes.length ? (brushUp ? t("Done for now!") : t("Exam finished")) : t("Everything correct!") }}</h2>
