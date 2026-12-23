@@ -70,6 +70,7 @@ import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getPositions } from "../vocabulary/positions.js";
+import { getUpNext } from "../vocabulary/up-next.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 const typedSchema = z.object({
@@ -549,6 +550,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       units: entry.units.map((unit) => ({ ...unit, progress: byUnit.get(unit.id) ?? emptyProgress(), studying: studyingUnit(studied, unit) })),
     }));
   });
+
+  /** Alles, was der Nutzer sehen darf, danach sortiert, wie viel er schon versteht */
+  app.get("/api/up-next", async (request) => await getUpNext(db, request.userId, await getLearningMode(db, request.userId)));
 
   /** Eine Serie bzw. ein Film mit Folgen, Bildern und Fortschritt. */
   app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {
