@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import ApiAccess from "../components/ApiAccess.vue";
 import AppearanceSettings from "../components/AppearanceSettings.vue";
 import LanguageForm from "../components/LanguageForm.vue";
+import ExamSettings from "../components/ExamSettings.vue";
 import AnkiExport from "../components/AnkiExport.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
@@ -158,6 +159,8 @@ async function linkOidc() {
         <button type="submit">{{ t("Save") }}</button>
       </form>
     </section>
+
+    <ExamSettings />
 
     <VideoSettings v-if="authConfig.jellyfin?.connected" />
 

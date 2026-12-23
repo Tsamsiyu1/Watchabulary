@@ -2,10 +2,10 @@ import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningProgress, lemmaMeanings, lemmas, wordForms } from "../db/schema.js";
+import { learningProgress, lemmaMeanings, lemmas, wordForms, type ExamTaskType } from "../db/schema.js";
 import { pickMeanings } from "../languages.js";
 import { inLearningLanguage } from "../users/access.js";
-import { getNativeLanguage } from "../users/settings.js";
+import { getExamTasks, getNativeLanguage } from "../users/settings.js";
 import { isEnglish } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { cardStateOf, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
@@ -42,8 +42,11 @@ export interface ExamTask {
   answer: number;
 }
 
-/** Die Hälfte wird getippt */
-const KINDS: ExamKind[] = ["gap", "meaning", "gap", "word"];
+/** Folge der Aufgaben, je nachdem, was der Nutzer möchte. Mit beidem wird die Hälfte getippt. */
+function kindsFor(types: ExamTaskType[]): ExamKind[] {
+  if (!types.includes("choice")) return ["gap"];
+  return types.includes("gap") ? ["gap", "meaning", "gap", "word"] : ["meaning", "word"];
+}
 
 interface Decoy {
   text: string;
@@ -147,7 +150,11 @@ export async function getExam(db: Db, userId: number, scope: ReviewScope): Promi
   if (ready.length < EXAM_MIN_WORDS) return [];
   const cards = await describeCards(db, userId, shuffle(ready.map((row) => row.id)), { ...scope, now });
   const decoys = await findDecoys(db, userId, scope.mode);
-  return cards.map((card, index) => createTask(KINDS[index % KINDS.length], card, decoys));
+  const types = await getExamTasks(db, userId);
+  const kinds = kindsFor(types);
+  const tasks = cards.map((card, index) => createTask(kinds[index % kinds.length], card, decoys));
+  // Ohne falsche Antworten zur Auswahl wird aus einer Aufgabe ein Lückentext, auch wenn der nicht gewünscht ist
+  return types.includes("gap") ? tasks : tasks.filter((task) => task.kind !== "gap");
 }
 
 /** Übernimmt das Ergebnis für ein Wort. false, wenn es die Karte nicht gibt. */

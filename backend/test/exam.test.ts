@@ -12,7 +12,7 @@ import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { EXAM_MAX_WORDS, finishExamWord, getExam } from "../src/review/exam.js";
 import { answerCard, EXAM_MIN_WORDS, getReviewCounts, ratings } from "../src/review/review.js";
 import { buildApp } from "../src/server/app.js";
-import { setLanguages } from "../src/users/settings.js";
+import { getExamTasks, setExamTasks, setLanguages } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createBackup } from "../src/backup/create.js";
@@ -97,6 +97,20 @@ describe("Prüfung", () => {
       const twin = { 山: "川", 川: "山" }[card.text];
       if (twin) expect(options.map((option) => option.text)).not.toContain(twin);
     }
+  });
+
+  it("stellt nur die gewünschten Aufgabenarten", async () => {
+    await practise(WORDS.slice(0, 8));
+    const kinds = async () => (await getExam(db, userId, scope())).map((task) => task.kind).sort();
+    await setExamTasks(db, userId, ["gap"]);
+    expect(await kinds()).toEqual(Array(8).fill("gap"));
+    await setExamTasks(db, userId, ["choice"]);
+    expect(await kinds()).toEqual([...Array(4).fill("meaning"), ...Array(4).fill("word")]);
+
+    const backup = await createBackup(db, userId);
+    await setExamTasks(db, userId, ["gap", "choice"]);
+    await restoreBackup(db, userId, backup, { toolsFor: async () => ({ tokenizer, dictionary }), replace: true, trusted: true });
+    expect(await getExamTasks(db, userId)).toEqual(["choice"]);
   });
 
   it("nimmt höchstens die zuletzt geübten Wörter", async () => {
