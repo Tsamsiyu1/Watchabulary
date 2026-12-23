@@ -866,6 +866,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     get mode() {
       return deps.settings?.values.autoImport ?? "off";
     },
+    get selected() {
+      return deps.settings?.values.autoImportSeries ?? null;
+    },
     get activeLanguages() {
       return activeLanguages();
     },

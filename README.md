@@ -411,7 +411,8 @@ Die Schlüssel stehen unter „Server settings“ → „Connections“ → „S
 
 Kommt in Jellyfin eine neue Folge zu einer Serie dazu, die schon in Watchabulary ist, importiert der Server sie von selbst (`backend/src/import/auto-import.ts`). Unter „Import“ → „New episodes“ stellt ein Admin das ein: nur mit Untertiteln, die Jellyfin zur Folge hat (Standard), auch mit welchen aus dem Netz, oder aus.
 
-- Gesucht wird alle 15 Minuten, mit „Check now“ sofort. Beim ersten Mal merkt sich der Server nur, welche Folgen einer Serie es schon gibt. Ältere importiert man weiter von Hand. Dasselbe gilt für alles, was dazukommt, während der Import aus ist.
+- Darunter hat jede Serie einen Haken. „All series, also ones added later“ nimmt alle, auch künftige. Ohne ihn gilt der Import nur für die einzeln angehakten.
+- Gesucht wird alle 15 Minuten, mit „Check now“ sofort. Beim ersten Mal merkt sich der Server nur, welche Folgen einer Serie es schon gibt. Ältere importiert man weiter von Hand. Dasselbe gilt für alles, was dazukommt, während der Import aus oder die Serie nicht angehakt ist.
 - Fehlen Untertitel, steht die Folge unter „Waiting for subtitles“. Der nächste Versuch kommt nach einer Stunde, dann immer seltener, höchstens einmal am Tag, und nach 30 Tagen keiner mehr.
 - Im Netz zählen nur Treffer über die IDs der Serie (TMDB, IMDb, AniList), nichts maschinell Übersetztes, und höchstens zwei Downloads je Versuch. Jimaku nennt die Staffel nicht und wird deshalb nur für die erste gefragt.
 - Gelöschte Folgen kommen nicht zurück. Serien aus hochgeladenen Untertiteln sind erst dabei, wenn eine Folge davon aus Jellyfin importiert wurde.

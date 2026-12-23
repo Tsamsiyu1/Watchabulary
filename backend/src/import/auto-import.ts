@@ -60,6 +60,10 @@ interface State {
 
 export interface AutoImportStatus {
   mode: AutoImportMode;
+  /** Neue Serien sind von selbst dabei */
+  allSeries: boolean;
+  /** Alle Serien aus Jellyfin und ob sie dabei sind */
+  series: { id: number; title: string; language: LearningLanguage; enabled: boolean }[];
   running: boolean;
   /** Letzte Suche seit dem Start des Servers (ISO 8601) */
   checkedAt: string | null;
@@ -76,6 +80,8 @@ export interface AutoImportDeps {
   words: Pick<WordProcessor, "processNew" | "idle">;
   /** Alles bei jeder Suche neu gelesen, der Admin kann es ändern */
   readonly mode: AutoImportMode;
+  /** media.id der Serien, die dabei sind, null = alle, auch spätere */
+  readonly selected: readonly number[] | null;
   readonly activeLanguages: readonly LearningLanguage[];
   readonly jellyfin: JellyfinClient | null;
   readonly jellyfinSession: JellyfinSession | null;
@@ -123,6 +129,8 @@ export function createAutoImport(deps: AutoImportDeps) {
       await tx.delete(serverSettings).where(eq(serverSettings.key, STATE_KEY)).run();
       await tx.insert(serverSettings).values({ key: STATE_KEY, value: state }).run();
     });
+
+  const isOn = (id: number) => deps.mode !== "off" && (deps.selected?.includes(id) ?? true);
 
   async function listSeries(): Promise<Series[]> {
     const rows = await db
@@ -259,7 +267,7 @@ export function createAutoImport(deps: AutoImportDeps) {
     if (gone.length) await saveState(state);
 
     for (const [key, episode] of keys) {
-      if (stopped || deps.mode === "off") return;
+      if (stopped || !isOn(series.id)) return;
       if (seen.has(key) || seen.has(episode.id)) continue;
       if (imported.has(key) || imported.has(episode.id)) {
         await done(key);
@@ -299,7 +307,7 @@ export function createAutoImport(deps: AutoImportDeps) {
     const state = await readState();
     await releaseWords(state);
     const { jellyfin: client, jellyfinSession: session } = deps;
-    const series = deps.mode === "off" ? [] : await listSeries();
+    const series = (await listSeries()).filter(({ id }) => isOn(id));
 
     // Abgeschaltetes und Gelöschtes vergessen: Nach dem Einschalten zählt wieder nur, was danach kommt
     const stale = Object.keys(state.series).filter((id) => !series.some((entry) => String(entry.id) === id));
@@ -354,13 +362,15 @@ export function createAutoImport(deps: AutoImportDeps) {
     async status(): Promise<AutoImportStatus> {
       const { series, heldBack } = await readState();
       const { mode } = deps;
-      const titles = mode === "off" ? [] : await listSeries();
+      const titles = await listSeries();
       return {
         mode,
+        allSeries: deps.selected === null,
+        series: titles.map(({ id, title, language }) => ({ id, title, language, enabled: deps.selected?.includes(id) ?? true })),
         running: work !== null,
         checkedAt: checkedAt === null ? null : new Date(checkedAt).toISOString(),
         error: mode === "off" ? null : error,
-        waiting: titles.flatMap(({ id, title }) =>
+        waiting: titles.filter(({ id }) => isOn(id)).flatMap(({ id, title }) =>
           Object.values(series[id]?.waiting ?? {}).map(({ season, number, name, reason, next }) => ({
             mediaId: id, title, season, number, name, reason, nextTry: new Date(next).toISOString(),
           })),

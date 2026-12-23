@@ -31,6 +31,7 @@ describe("Neue Folgen aus Jellyfin", () => {
   /** Untertitel je Folge, ohne Eintrag hat sie keine */
   let subtitles: Record<string, string>;
   let mode: AutoImportMode;
+  let selected: number[] | null;
   let providers: SubtitleProvider[];
   let time: number;
   let usage: Partial<DeeplUsage> | null;
@@ -64,6 +65,9 @@ describe("Neue Folgen aus Jellyfin", () => {
       get mode() {
         return mode;
       },
+      get selected() {
+        return selected;
+      },
       activeLanguages: ["ja", "en"],
       get jellyfin() {
         return jellyfin;
@@ -90,6 +94,7 @@ describe("Neue Folgen aus Jellyfin", () => {
     episodes = [];
     subtitles = {};
     mode = "tracks";
+    selected = null;
     providers = [];
     time = Date.UTC(2027, 0, 1);
     usage = {};
@@ -208,6 +213,25 @@ describe("Neue Folgen aus Jellyfin", () => {
     add(1, 4);
     await auto.check();
     expect(await imported()).toEqual(["Conan 1x1", "Conan 1x4"]);
+  });
+
+  it("importiert nur für angehakte Serien, ab dem Anhaken", async () => {
+    const other = await importSubtitles(db, tokenizer, null, { content: srt("猫が好き。"), media: { title: "Andere", type: "anime" }, unit: { type: "episode", season: 1, number: 1 } });
+    await setJellyfinArtwork(db, other.mediaUnitId, { mediaItemId: "e".repeat(32), seasonId: null });
+    const conan = (await db.select().from(media).where(eq(media.title, "Conan")).get())!.id;
+    selected = [conan];
+    await auto.check();
+    add(1, 3);
+    await auto.check();
+    expect((await imported()).sort()).toEqual(["Andere 1x1", "Conan 1x1", "Conan 1x3"]);
+    expect(await auto.status()).toMatchObject({ allSeries: false, series: [{ title: "Conan", enabled: true }, { title: "Andere", enabled: false }] });
+
+    selected = [conan, other.mediaId];
+    await auto.check();
+    expect(await imported()).toHaveLength(3);
+    add(1, 4);
+    await auto.check();
+    expect((await imported()).sort()).toEqual(["Andere 1x1", "Andere 1x4", "Conan 1x1", "Conan 1x3", "Conan 1x4"]);
   });
 
   it("lässt sich von einer kaputten Folge nicht aufhalten und meldet einen Ausfall einmal", async () => {
@@ -334,12 +358,17 @@ describe("Neue Folgen aus Jellyfin", () => {
       await expect.poll(async () => (await status()).running).toBe(false);
     };
 
-    expect(await status()).toEqual({ mode: "tracks", running: false, checkedAt: null, error: null, waiting: [], wordsHeldBack: false });
+    expect(await status()).toEqual({ mode: "tracks", allSeries: true, series: [{ id: expect.any(Number), title: "Conan", language: "ja", enabled: true }], running: false, checkedAt: null, error: null, waiting: [], wordsHeldBack: false });
     expect((await call("POST", "/api/admin/auto-import/check", user)).statusCode).toBe(403);
     await check();
     add(1, 3);
     await check();
     expect(await imported()).toEqual(["Conan 1x1", "Conan 1x3"]);
+
+    // Kein Haken ist etwas anderes als alle
+    expect((await call("PUT", "/api/admin/settings", admin, { autoImportSeries: [] })).json()).toMatchObject({ autoImportSeries: [] });
+    expect(await status()).toMatchObject({ allSeries: false, series: [{ enabled: false }] });
+    expect((await call("PUT", "/api/admin/settings", admin, { autoImportSeries: null })).json()).toMatchObject({ autoImportSeries: null });
 
     expect((await call("PUT", "/api/admin/settings", admin, { autoImport: "immer" })).statusCode).toBe(400);
     expect((await call("PUT", "/api/admin/settings", admin, { autoImport: "off" })).json()).toMatchObject({ autoImport: "off" });

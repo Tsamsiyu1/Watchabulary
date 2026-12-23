@@ -382,6 +382,7 @@ export interface ServerSettings {
   /** Konto einer Anmeldung von früher, die ein API-Schlüssel ablösen soll */
   jellyfinAccount: string | null;
   autoImport: AutoImportMode;
+  autoImportSeries: number[] | null;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
   jimakuConfigured: boolean;
@@ -411,6 +412,9 @@ export type AutoImportMode = "off" | "tracks" | "online";
 
 export interface AutoImportStatus {
   mode: AutoImportMode;
+  /** Neue Serien sind von selbst dabei */
+  allSeries: boolean;
+  series: { id: number; title: string; language: LearningLanguage; enabled: boolean }[];
   running: boolean;
   checkedAt: string | null;
   error: string | null;
@@ -807,7 +811,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;

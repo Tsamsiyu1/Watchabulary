@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
+import { languageNames } from "../languages";
 import { api, type AutoImportMode, type AutoImportStatus } from "../api/client";
 
 /** Neue Folgen aus Jellyfin von selbst importieren: Schalter für den Admin und was noch auf Untertitel wartet. */
@@ -61,6 +62,26 @@ const save = (event: Event) => {
   });
 };
 
+/** null = alle. Danach gleich suchen: Als neu zählt, was nach der ersten Suche dazukommt. */
+const saveSeries = (series: number[] | null) =>
+  run(async () => {
+    try {
+      await api.saveServerSettings({ autoImportSeries: series });
+      await api.checkAutoImport();
+    } finally {
+      await load();
+    }
+  });
+
+const toggleAll = (event: Event) => saveSeries((event.target as HTMLInputElement).checked ? null : []);
+
+function toggleSeries(id: number, event: Event) {
+  const enabled = (status.value?.series ?? []).filter((entry) => entry.enabled && entry.id !== id).map((entry) => entry.id);
+  return saveSeries((event.target as HTMLInputElement).checked ? [...enabled, id] : enabled);
+}
+
+const severalLanguages = computed(() => new Set(status.value?.series.map((entry) => entry.language)).size > 1);
+
 const check = () =>
   run(async () => {
     status.value = await api.checkAutoImport();
@@ -93,6 +114,22 @@ onBeforeUnmount(() => {
           Uses the subtitle plugins of Jellyfin, OpenSubtitles and Jimaku. Nobody checks the match, so the timing can be off. Replace
           wrong ones under “Subtitles &amp; books”.
         </p>
+        <fieldset v-if="status.mode !== 'off'" class="auto-import-series" :disabled="busy">
+          <legend>Series</legend>
+          <label class="check">
+            <input type="checkbox" :checked="status.allSeries" @change="toggleAll" />
+            All series, also ones added later
+          </label>
+          <ul>
+            <li v-for="entry in status.series" :key="entry.id">
+              <label class="check">
+                <input type="checkbox" :checked="entry.enabled" @change="toggleSeries(entry.id, $event)" />
+                {{ entry.title }}<template v-if="severalLanguages"> ({{ languageNames[entry.language] }})</template>
+              </label>
+            </li>
+          </ul>
+          <p v-if="!status.series.length" class="muted hint">No series from Jellyfin yet.</p>
+        </fieldset>
         <button v-if="status.mode !== 'off'" type="button" :disabled="busy || status.running" @click="check">
           {{ status.running ? "Checking …" : "Check now" }}
         </button>
