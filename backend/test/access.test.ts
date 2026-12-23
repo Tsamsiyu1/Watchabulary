@@ -41,7 +41,7 @@ const get = async (url: string, cookie = kid) => (await call("GET", url, cookie)
 const signUp = async (username: string) => cookieOf(await call("POST", "/api/auth/sign-up/email", "", { username, password: "geheim123" }));
 const titles = async (cookie = kid) => ((await get("/api/media", cookie)) as { title: string }[]).map((entry) => entry.title);
 
-const FULL: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [] };
+const FULL: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [], watchVideos: false, exportMedia: true };
 const allow = async (access: Partial<Access>, id = kidId) =>
   expect((await call("PUT", `/api/admin/users/${id}/access`, admin, { ...FULL, ...access })).statusCode).toBe(204);
 
@@ -219,17 +219,17 @@ describe("Ein gesperrter Titel", () => {
 
 describe("Neue Konten", () => {
   it("beginnen mit dem Standardzugriff, bestehende behalten ihren", async () => {
-    const access = { ...FULL, libraries: ["anime"], maxAge: 12 };
+    const access = { ...FULL, libraries: ["anime"], maxAge: 12, watchVideos: true, exportMedia: false };
     expect((await call("PUT", "/api/admin/default-access", admin, access)).json()).toEqual(access);
     const registered = await signUp("neu");
     expect(await titles(registered)).toEqual(["Offen"]);
     expect((await call("POST", "/api/admin/users", admin, { username: "angelegt", password: "geheim123" })).statusCode).toBe(201);
     const list = (await get("/api/admin/users", admin)) as { username: string; access: Access; lastLoginAt: string | null }[];
-    expect(list.map((user) => [user.username, user.access.maxAge, user.lastLoginAt !== null])).toEqual([
-      ["marcel", null, true],
-      ["kind", null, true],
-      ["neu", 12, true],
-      ["angelegt", 12, false],
+    expect(list.map((user) => [user.username, user.access.maxAge, user.access.watchVideos, user.access.exportMedia, user.lastLoginAt !== null])).toEqual([
+      ["marcel", null, false, true, true],
+      ["kind", null, false, true, true],
+      ["neu", 12, true, false, true],
+      ["angelegt", 12, true, false, false],
     ]);
   });
 });

@@ -81,7 +81,7 @@ describe("Kanji-Ansicht", () => {
 
   it("verrät keine Wörter aus Titeln, die der Nutzer nicht sehen darf", async () => {
     const { id } = (await db.select().from(media).get())!;
-    await setAccess(db, userId, { libraries: null, maxAge: null, allowUnrated: false, titles: [{ mediaId: id, allowed: false }] });
+    await setAccess(db, userId, { libraries: null, maxAge: null, allowUnrated: false, titles: [{ mediaId: id, allowed: false }], watchVideos: false, exportMedia: true });
     expect(await wordsOf("水")).toEqual([]);
     // Schon Gelerntes bleibt
     const form = (await db.select().from(wordForms).where(eq(wordForms.surface, "水")).get())!;

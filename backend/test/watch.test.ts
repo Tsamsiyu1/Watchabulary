@@ -7,6 +7,7 @@ import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
 import { createServerSettings } from "../src/server/settings.js";
+import type { Access } from "../src/users/access.js";
 import type { LearnerWord } from "../src/vocabulary/sentence-words.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
@@ -29,8 +30,11 @@ const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
 const signUp = async (username: string) => cookieOf(await call("POST", "/api/auth/sign-up/email", "", { username, password: "geheim123" }));
 const watch = (cookie: string, quality?: string) => call("POST", `/api/media-units/${unitId}/playback`, cookie, { quality });
-const allowEveryone = async (watchForEveryone = true) =>
-  expect((await call("PUT", "/api/admin/settings", admin, { watchForEveryone })).statusCode).toBe(200);
+const allow = async (access: Partial<Access> = {}, username = "berta") => {
+  const { id } = (await call("GET", "/api/admin/users", admin)).json().find((entry: { username: string }) => entry.username === username);
+  const full: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [], watchVideos: true, exportMedia: true };
+  expect((await call("PUT", `/api/admin/users/${id}/access`, admin, { ...full, ...access })).statusCode).toBe(204);
+};
 const watchable = async (cookie: string) => (await call("GET", `/api/media-units/${unitId}`, cookie)).json().watchable;
 
 beforeAll(async () => {
@@ -92,8 +96,12 @@ describe("Ganze Folgen schauen", () => {
     expect((await watch("")).statusCode).toBe(401);
     expect(fake.rawCalls).toEqual([]);
 
-    await allowEveryone();
+    await allow();
     expect(await watchable(user)).toBe(true);
+    // Nur dieses Konto, kein anderes
+    const other = await signUp("clara");
+    expect(await watchable(other)).toBe(false);
+    expect((await watch(other)).statusCode).toBe(403);
     const { id } = (await watch(user)).json();
     expect((await call("GET", `/api/jellyfin/playback/${id}/0.ts`, user)).statusCode).toBe(200);
     // Gehört dem, der sie angefordert hat
@@ -102,7 +110,7 @@ describe("Ganze Folgen schauen", () => {
     expect((await call("GET", `/api/jellyfin/videos/${EPISODE_ID}/master.m3u8`, user)).statusCode).toBe(403);
 
     // Zurückgenommen gilt es auch für laufende Videos, Szenen gehen weiter
-    await allowEveryone(false);
+    await allow({ watchVideos: false });
     expect((await call("GET", `/api/jellyfin/playback/${id}/1.ts`, user)).statusCode).toBe(403);
     const [line] = (await call("GET", `/api/media-units/${unitId}/lines`, user)).json();
     const scene = (await call("POST", `/api/jellyfin/scenes/${line.id}`, user, {})).json();
@@ -110,11 +118,9 @@ describe("Ganze Folgen schauen", () => {
   });
 
   it("hält sich an die Rechte des Nutzers, auch mitten in der Folge", async () => {
-    await allowEveryone();
+    await allow();
     const { id } = (await watch(user)).json();
-    const berta = (await call("GET", "/api/admin/users", admin)).json().find((entry: { username: string }) => entry.username === "berta");
-    const access = { libraries: [], maxAge: null, allowUnrated: false, titles: [] };
-    expect((await call("PUT", `/api/admin/users/${berta.id}/access`, admin, access)).statusCode).toBe(204);
+    await allow({ libraries: [] });
 
     expect((await call("GET", `/api/jellyfin/playback/${id}/1.ts`, user)).statusCode).toBe(403);
     expect((await watch(user)).statusCode).toBe(404);

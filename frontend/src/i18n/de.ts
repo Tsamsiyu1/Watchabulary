@@ -111,6 +111,10 @@ const texts = {
   // components/AccessEditor.vue
   Libraries: "Bibliotheken",
   "Age rating": "Altersfreigabe",
+  "Permissions": "Rechte",
+  "Watch whole episodes and movies": "Ganze Folgen und Filme ansehen",
+  "Export to Anki with sound and images": "Mit Ton und Bildern nach Anki exportieren",
+  "Scenes and the Anki export without sound and images are always available.": "Szenen und der Anki-Export ohne Ton und Bilder gehen immer.",
   "Highest age rating": "Höchste Altersfreigabe",
   "No limit": "Keine Grenze",
   "Also show titles without an age rating": "Auch Titel ohne Altersfreigabe zeigen",
@@ -295,8 +299,7 @@ const texts = {
   "Seconds before the line": "Sekunden vor der Zeile",
   "Seconds after the line": "Sekunden nach der Zeile",
   "A scene never starts before the beginning of the video or runs past its end.": "Eine Szene beginnt nie vor dem Anfang des Videos und läuft nie über sein Ende hinaus.",
-  "Everyone may watch whole episodes and movies": "Alle dürfen ganze Folgen und Filme ansehen",
-  "Otherwise only admins can, and everyone else sees just the scenes. People only ever see titles shared with them.": "Sonst dürfen das nur Admins, alle anderen sehen nur die Szenen. Alle sehen immer nur Titel, die für sie freigegeben sind.",
+  "Who can watch whole episodes and movies is set for each account under “Users”.": "Wer ganze Folgen und Filme ansehen darf, stellst du je Konto unter „Konten“ ein.",
   "Posters and episode images for uploaded subtitles.": "Poster und Folgenbilder für hochgeladene Untertitel.",
   "API key or read access token": "API-Schlüssel oder Lesezugriffs-Token",
   "Set by the environment variable TMDB_API_KEY.": "Durch die Umgebungsvariable TMDB_API_KEY festgelegt.",
@@ -1134,7 +1137,7 @@ const texts = {
   "Easiest: {link} ({percent}%)": "Am leichtesten: {link} ({percent} %)",
 
   // views/WatchView.vue
-  "Only admins can watch whole episodes on this server.": "Auf diesem Server dürfen nur Admins ganze Folgen ansehen.",
+  "Your account cannot watch whole episodes. An admin can allow it.": "Dein Konto darf keine ganzen Folgen ansehen. Ein Admin kann das erlauben.",
   "There is no video for this title.": "Zu diesem Titel gibt es kein Video.",
   Play: "Abspielen",
   "Loading video …": "Video lädt …",

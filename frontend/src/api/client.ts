@@ -462,7 +462,6 @@ export interface ServerSettings {
   sceneLeadIn: number;
   sceneLeadOut: number;
   /** Nicht nur Admins dürfen ganze Folgen und Filme schauen */
-  watchForEveryone: boolean;
   locked: string[];
 }
 
@@ -556,6 +555,10 @@ export interface Access {
   /** Mit maxAge: auch Titel ohne Altersfreigabe */
   allowUnrated: boolean;
   titles: { mediaId: number; allowed: boolean }[];
+  /** Ganze Folgen und Filme schauen, nicht nur Szenen */
+  watchVideos: boolean;
+  /** Anki-Export mit Ton und Bild */
+  exportMedia: boolean;
 }
 
 export interface AdminTitle {
@@ -893,7 +896,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut" | "watchForEveryone">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -1009,7 +1012,8 @@ export const api = {
     download(`/api/export/anki?${new URLSearchParams({ words, dayStart: learningDayStart().toISOString() })}`),
   startAnkiMediaExport: (options: { words: AnkiWords; audio: boolean; image: boolean }) =>
     request<AnkiMediaExport>("/api/export/anki/media", json("POST", { ...options, dayStart: learningDayStart().toISOString() })),
-  ankiMediaExport: async () => (await request<{ export: AnkiMediaExport | null }>("/api/export/anki/media")).export,
+  /** allowed: Dieser Nutzer darf mit Ton und Bild exportieren */
+  ankiMediaExport: () => request<{ allowed: boolean; export: AnkiMediaExport | null }>("/api/export/anki/media"),
   /** Abbrechen oder die fertige Datei löschen */
   discardAnkiMediaExport: () => request<void>("/api/export/anki/media", { method: "DELETE" }),
 

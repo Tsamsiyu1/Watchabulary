@@ -13,7 +13,7 @@ import { toLearningLanguage, type LearningLanguage } from "../languages.js";
 import type { ImportWith } from "../lib/language-tools.js";
 import { isWrittenIn } from "../lib/text-language.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
-import { isVisible } from "../users/access.js";
+import { hasPermission, isVisible } from "../users/access.js";
 import { getLearningLanguage } from "../users/settings.js";
 import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, unitsByJellyfinItem } from "../media/media.js";
 
@@ -28,8 +28,6 @@ export interface JellyfinRouteDeps {
   readonly subtitleProviders: SubtitleProvider[];
   /** Bildqualität, Vor- und Nachlauf der Szenen */
   readonly sceneSettings: SceneSettings;
-  /** Ganze Folgen und Filme auch für Nutzer ohne Admin-Rechte */
-  readonly watchForEveryone: boolean;
   /** Altersfreigabe eines gerade importierten Titels holen, scheitert nie */
   rateNewTitle: (mediaId: number) => Promise<void>;
   /** Hook für Routen, die die gemeinsame Bibliothek ändern */
@@ -131,7 +129,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     scenes.add(id, userId, playback);
   }
 
-  const mayWatch = (request: FastifyRequest) => request.isAdmin || deps.watchForEveryone;
+  const mayWatch = (request: FastifyRequest) => hasPermission(db, request.userId, "watchVideos");
 
   /** Antwort von Jellyfin an den Browser weiterreichen */
   function relay(response: Response, reply: FastifyReply, cacheControl?: string) {
@@ -380,11 +378,11 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   });
 
   /**
-   * Eine ganze Folge oder einen Film schauen. Wer keine Admin-Rechte hat, darf das nur, wenn der Admin es erlaubt,
+   * Eine ganze Folge oder einen Film schauen. Das darf nur, wem ein Admin es erlaubt hat (Access.watchVideos),
    * und nur bei Titeln, die für ihn freigegeben sind. `quality` ist die Obergrenze des Geräts.
    */
   app.post<{ Params: { id: string }; Body: { quality?: string } | null }>("/api/media-units/:id/playback", async (request, reply) => {
-    if (!mayWatch(request)) return reply.code(403).send({ error: "Only admins can watch whole episodes on this server" });
+    if (!(await mayWatch(request))) return reply.code(403).send({ error: "Your account cannot watch whole episodes" });
     const jf = session(reply);
     if (!jf) return reply;
     const unitId = Number(request.params.id);
@@ -412,7 +410,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     if (!jf) return reply;
     const scene = scenes.get(request.params.id, request.userId);
     if (!scene) return reply.code(404).send({ error: "This scene is no longer available" });
-    if (scene.mediaUnitId !== undefined && !(mayWatch(request) && (await getMediaUnit(db, scene.mediaUnitId, request.userId)))) {
+    if (scene.mediaUnitId !== undefined && !((await mayWatch(request)) && (await getMediaUnit(db, scene.mediaUnitId, request.userId)))) {
       return reply.code(403).send({ error: "This title is not shared with you" });
     }
     if (request.params.file === "scene.m3u8") {

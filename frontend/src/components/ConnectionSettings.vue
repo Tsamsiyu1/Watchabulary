@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 
 const jellyfin = reactive({ url: props.settings.jellyfinUrl ?? "", apiKey: "" });
-const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut, watchForEveryone: props.settings.watchForEveryone });
+const scenes = reactive({ videoQuality: props.settings.videoQuality, sceneLeadIn: props.settings.sceneLeadIn, sceneLeadOut: props.settings.sceneLeadOut });
 const tmdbApiKey = ref("");
 const tmdbLanguage = ref(props.settings.tmdbLanguage);
 const jimakuApiKey = ref("");
@@ -197,11 +197,7 @@ const removeOidc = () =>
           <input v-model.number="scenes.sceneLeadOut" type="number" min="0" max="10" step="0.5" required />
         </label>
         <p class="muted hint">{{ t("A scene never starts before the beginning of the video or runs past its end.") }}</p>
-        <label class="check">
-          <input v-model="scenes.watchForEveryone" type="checkbox" />
-          {{ t("Everyone may watch whole episodes and movies") }}
-        </label>
-        <p class="muted hint">{{ t("Otherwise only admins can, and everyone else sees just the scenes. People only ever see titles shared with them.") }}</p>
+        <p class="muted hint">{{ t("Who can watch whole episodes and movies is set for each account under “Users”.") }}</p>
         <button type="submit" :disabled="busy">{{ t("Save") }}</button>
       </form>
     </section>

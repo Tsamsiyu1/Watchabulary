@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
       <TextWith text="Videos are turned off on this device right now. You can change that under {link} → “Videos”."><template #link><RouterLink :to="{ name: 'account' }">{{ t("Account") }}</RouterLink></template></TextWith>
     </p>
     <p v-else-if="!unit.watchable" class="card">
-      {{ unit.jellyfinItemId ? t("Only admins can watch whole episodes on this server.") : t("There is no video for this title.") }}
+      {{ unit.jellyfinItemId ? t("Your account cannot watch whole episodes. An admin can allow it.") : t("There is no video for this title.") }}
     </p>
     <div
       v-else

@@ -15,6 +15,8 @@ const error = ref<string | null>(null);
 
 /** Export mit Ton und Bild auf dem Server, läuft weiter, auch wenn man die Seite verlässt */
 const media = ref<AnkiMediaExport | null>(null);
+/** Hat ein Admin Ton und Bild für dieses Konto erlaubt? */
+const mediaAllowed = ref(false);
 const running = computed(() => media.value?.state === "running");
 let timer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
@@ -48,7 +50,7 @@ function schedule() {
 async function refresh() {
   const wasRunning = running.value;
   try {
-    media.value = await api.ankiMediaExport();
+    ({ allowed: mediaAllowed.value, export: media.value } = await api.ankiMediaExport());
     if (wasRunning && !unmounted) {
       if (media.value?.state === "done") startDownload();
       if (!media.value) error.value = t("The export was interrupted. Please start it again.");
@@ -123,7 +125,7 @@ onUnmounted(() => {
             <option value="started">{{ t("Only words I have already studied") }}</option>
           </select>
         </label>
-        <template v-if="authConfig.jellyfin?.connected">
+        <template v-if="authConfig.jellyfin?.connected && mediaAllowed">
           <label class="check"><input v-model="audio" type="checkbox" /> {{ t("Add the sound of the example sentence") }}</label>
           <label class="check"><input v-model="image" type="checkbox" /> {{ t("Add an image of the scene") }}</label>
           <p v-if="audio || image" class="muted">
