@@ -61,7 +61,10 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
 <template>
   <div class="home">
     <section>
-      <h1>Library</h1>
+      <div class="library-head">
+        <h1>Library</h1>
+        <RouterLink v-if="media.length" :to="{ name: 'next' }" class="button">What’s next?</RouterLink>
+      </div>
       <p v-if="dictionary === 'loading'" class="card notice" role="status">
         The dictionary is being set up. You can already look around, meanings appear in a moment.
       </p>

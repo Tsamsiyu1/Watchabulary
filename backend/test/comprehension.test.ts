@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
-import { learningProgress, lemmas, users, wordForms, type LearningMode } from "../src/db/schema.js";
+import { learningProgress, lemmas, media, users, wordForms, type LearningMode } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -11,6 +11,7 @@ import { preparationCards } from "../src/study/preparation-cards.js";
 import { setNewCardsPerDay } from "../src/users/settings.js";
 import { setProgress } from "../src/users/users.js";
 import { getComprehension, PREPARATION_WORDS } from "../src/vocabulary/comprehension.js";
+import { getUpNext } from "../src/vocabulary/up-next.js";
 import { createTestDb } from "./helpers/db.js";
 
 const srt = (lines: string[]) => lines.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},900\n${text}\n`).join("\n");
@@ -104,6 +105,46 @@ describe("Verständnis einer Folge", () => {
     unit = await add(4, ["謎。"]);
     expect(await comprehension()).toEqual({ total: 0, understood: 0, percent: 0, percentWithWords: 0, words: [] });
     expect(await getNextCard(db, userId, await scope())).toBeNull();
+  });
+});
+
+describe("Was als Nächstes?", () => {
+  const addMovie = (title: string, lines: string[]) =>
+    importSubtitles(db, tokenizer, dictionary, { content: srt(lines), media: { title, type: "movie" }, unit: { type: "movie" } });
+
+  it("rechnet jede Folge wie die Folgenseite", async () => {
+    await setProgress(db, userId, "form", await form("猫"), "known");
+    await setProgress(db, userId, "form", await form("食べました"), "known");
+    await setProgress(db, userId, "form", await form("食べます"), "ignored");
+    await setProgress(db, userId, "form", await form("魚"), "learning");
+    await setProgress(db, userId, "lemma", await lemma("猫"), "ignored");
+    await setProgress(db, userId, "lemma", await lemma("魚"), "known");
+    for (const mode of ["form", "lemma"] as const) {
+      const [{ units }] = await getUpNext(db, userId, mode);
+      expect(units).toHaveLength(2);
+      for (const { id, total, understood, percent } of units) {
+        const { words: _words, percentWithWords: _with, ...single } = await getComprehension(db, userId, mode, id);
+        expect({ total, understood, percent }, mode).toEqual(single);
+      }
+    }
+  });
+
+  it("stellt das Verständlichste nach vorn und lässt Titel ohne lernbare Wörter weg", async () => {
+    await addMovie("Katzen", ["猫と猫と犬。"]);
+    await addMovie("Rätsel", ["謎。"]);
+    await setProgress(db, userId, "form", await form("猫"), "known");
+    const ranked = await getUpNext(db, userId, "form");
+    // Serie: 3 von 9 Wörtern, beide Folgen zusammen
+    expect(ranked).toMatchObject([
+      { title: "Katzen", total: 3, understood: 2, percent: 66 },
+      { title: "Serie", total: 9, understood: 3, percent: 33, units: [{ number: 1, percent: 42 }, { number: 2, percent: 0 }] },
+    ]);
+  });
+
+  it("zeigt nur Titel in der Lernsprache", async () => {
+    await addMovie("Katzen", ["猫。"]);
+    await db.update(media).set({ language: "en" }).where(eq(media.title, "Katzen")).run();
+    expect((await getUpNext(db, userId, "form")).map((entry) => entry.title)).toEqual(["Serie"]);
   });
 });
 

@@ -59,6 +59,17 @@ interface ProgressRow {
 /** Je weiter eine Form im Trainer ist, desto eher wird sie statt einer anderen vorgeschlagen */
 const formRank = (stage: Stage) => (stage === "learning" ? 2 : stage === "planned" ? 1 : 0);
 
+/** Bedingung: Das Wort (lemmas als l) zählt beim Verständnis mit. Ignorierte Wörter fallen erst mit dem Lernstand heraus. */
+export const countsForComprehension = sql`l.pos NOT IN (${sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `)})
+      AND coalesce(l.jmdict_id, '') NOT LIKE 'name:%'
+      AND ${lemmaIsLearnable(sql`l.id`)}`;
+
+/** Bedingung: Der Eintrag in learning_progress (als lp) gilt als verstanden. */
+export const isUnderstood = sql`(${stageOf(sql`lp.status`, sql`lp.card`)} = 'learned' OR (lp.status = 'learning' AND ${cardStateOf(sql`lp.card`)} = 2))`;
+
+/** Abgerundet, 100 heißt also wirklich alles */
+export const comprehensionPercent = (understood: number, total: number) => (total > 0 ? Math.floor((understood / total) * 100) : 0);
+
 /**
  * Wie viel vom Gesprochenen man versteht und welche Wörter am meisten dazu beitragen würden.
  *
@@ -76,9 +87,7 @@ async function rankWords(db: Db, userId: number, mode: LearningMode, mediaUnitId
     JOIN word_forms wf ON wf.id = o.form_id
     JOIN lemmas l ON l.id = wf.lemma_id
     WHERE s.media_unit_id = ${mediaUnitId}
-      AND l.pos NOT IN (${sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `)})
-      AND coalesce(l.jmdict_id, '') NOT LIKE 'name:%'
-      AND ${lemmaIsLearnable(sql`l.id`)}
+      AND ${countsForComprehension}
     GROUP BY wf.id, l.id
   `);
 
@@ -90,7 +99,7 @@ async function rankWords(db: Db, userId: number, mode: LearningMode, mediaUnitId
   const stage = stageOf(sql`lp.status`, sql`lp.card`);
   const progress = await db.rows<ProgressRow>(sql`
     SELECT ${target} AS target, ${lemmaId} AS "lemmaId", ${stage} AS stage,
-      CASE WHEN ${stage} = 'learned' OR (lp.status = 'learning' AND ${cardStateOf(sql`lp.card`)} = 2) THEN 1 ELSE 0 END AS understood
+      CASE WHEN ${isUnderstood} THEN 1 ELSE 0 END AS understood
     FROM ${from}
     WHERE lp.user_id = ${userId} AND ${target} IS NOT NULL
   `);
@@ -163,12 +172,11 @@ export async function getComprehension(
   if (described.length) await addMeanings(db, mode, described, await getNativeLanguage(db, userId));
   const jlpt = await jlptLevelsFor(db, described.map((word) => word.lemmaId));
 
-  const percent = (count: number) => (total > 0 ? Math.floor((count / total) * 100) : 0);
   return {
     total,
     understood,
-    percent: percent(understood),
-    percentWithWords: percent(understood + described.reduce((sum, word) => sum + word.occurrenceCount, 0)),
+    percent: comprehensionPercent(understood, total),
+    percentWithWords: comprehensionPercent(understood + described.reduce((sum, word) => sum + word.occurrenceCount, 0), total),
     words: described.map(({ lemmaId, pos: _pos, tags: _tags, baseMeanings: _base, ...word }) => ({ ...word, jlpt: jlpt.get(lemmaId) ?? null })),
   };
 }

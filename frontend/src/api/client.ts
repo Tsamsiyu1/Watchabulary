@@ -108,6 +108,15 @@ export interface Comprehension {
   words: PreparationWord[];
 }
 
+/** Folge oder Kapitel mit dem Anteil, den man schon versteht */
+export interface RankedUnit extends Pick<MediaUnit, "id" | "season" | "number" | "title" | "type">, Pick<Comprehension, "total" | "understood" | "percent"> {}
+
+/** Serie, Film oder Buch, alle Folgen zusammen */
+export interface RankedMedia extends Pick<Media, "id" | "title" | "type" | "author" | "artwork">, Pick<Comprehension, "total" | "understood" | "percent"> {
+  /** In der Reihenfolge der Serie */
+  units: RankedUnit[];
+}
+
 /** Wort in der Liste einer JLPT-Stufe, über alle Medien gezählt */
 export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime" | "firstSubtitleId"> {
   lemmaId: number;
@@ -885,6 +894,8 @@ export const api = {
   /** Alles Importierte in allen Sprachen */
   adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),
   listMedia: () => request<Media[]>("/api/media"),
+  /** Alle Titel, der verständlichste zuerst */
+  upNext: () => request<RankedMedia[]>("/api/up-next"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
   /** Wo in den Folgen die gelernten Wörter liegen */
   getMediaPositions: (id: number) => request<MediaPositions>(`/api/media/${id}/positions`),
