@@ -317,6 +317,10 @@ export interface Settings {
   /** null, solange noch nichts gewählt ist */
   nativeLanguage: NativeLanguage | null;
   learningLanguage: LearningLanguage | null;
+  /** Vom Admin freigegebene Lernsprachen */
+  activeLanguages: LearningLanguage[];
+  /** Davon die, in denen es schon etwas zu lernen gibt */
+  availableLanguages: LearningLanguage[];
   learningMode: LearningMode;
   newCardsPerDay: number;
   /** Reihenfolge neuer Karten: wie in der Serie, einfache oder häufige zuerst */
@@ -348,6 +352,7 @@ export type AnkiWords = "all" | "started";
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
 export interface ServerSettings {
   allowRegistration: boolean;
+  activeLanguages: LearningLanguage[];
   jellyfinUrl: string | null;
   jellyfinApiKeySet: boolean;
   /** Konto einer Anmeldung von früher, die ein API-Schlüssel ablösen soll */
@@ -669,7 +674,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;

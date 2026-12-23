@@ -38,6 +38,8 @@ Nach der ersten Anmeldung wählt jeder Nutzer zuerst seine eigene Sprache (Deuts
 
 - Bedeutungen und mit DeepL übersetzte Sätze erscheinen in der eigenen Sprache. Gibt es zu einem japanischen Wort keine deutsche Bedeutung, erscheint die englische. Die Oberfläche selbst ist englisch.
 - Bibliothek, Trainer, Statistik und Listen zeigen nur die Lernsprache. Beim Wechseln bleibt der Lernstand der anderen Sprache erhalten.
+- Zur Auswahl stehen nur Lernsprachen, in denen es schon etwas zu lernen gibt, also Wörter aus importierten Titeln oder eigenen Listen. Auf einem neuen Server wählt der Admin deshalb zuerst nur seine eigene Sprache und die Lernsprache nach dem ersten Import.
+- Unter „Server settings“ → „Languages“ legt ein Admin fest, welche Lernsprachen aktiv sind, mindestens eine. Wer eine abgeschaltete lernt, wählt neu. Titel und Lernstand bleiben und sind nach dem Einschalten wieder da.
 - Beim Import legt ein Admin die Sprache fest. Dieselbe Serie kann es in beiden Sprachen geben, sie sind dann zwei Werke.
 - Englische Wörter haben statt der JLPT-Stufe eine CEFR-Stufe (A1 bis C2). Übersicht, Wortlisten und „Learn“ arbeiten damit genauso. Die Listen sind CEFR-J und Octanove (siehe `backend/resources/README.md`).
 - Wer vor Version 0.9 schon ein Konto hatte, lernt unverändert Japanisch mit englischen Bedeutungen.

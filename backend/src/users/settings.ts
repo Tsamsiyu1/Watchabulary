@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningModes, users, type LearningMode, type NewCardOrder, type Theme, type ThemeColors } from "../db/schema.js";
@@ -75,8 +75,33 @@ export async function getLanguages(db: Db, userId: number): Promise<Languages> {
 export const getLearningLanguage = async (db: Db, userId: number) => (await getLanguages(db, userId)).learning;
 export const getNativeLanguage = async (db: Db, userId: number) => (await getLanguages(db, userId)).native;
 
-export async function setLanguages(db: Db, userId: number, { native, learning }: Languages) {
-  if (!canLearn(native, learning)) throw new Error("Choose a language to learn that is not your own language");
+/**
+ * Aktive Lernsprachen, in denen es für den Nutzer etwas zu lernen gibt: Wörter aus importierten Titeln oder aus seinen
+ * eigenen Listen. Nur diese bekommt er zur Auswahl.
+ */
+export async function getAvailableLanguages(db: Db, userId: number, active: readonly LearningLanguage[]): Promise<LearningLanguage[]> {
+  const available: LearningLanguage[] = [];
+  for (const language of active) {
+    const [row] = await db.rows<{ found: number }>(sql`SELECT count(*) AS found FROM (
+      SELECT 1 AS one WHERE EXISTS (
+        SELECT 1 FROM media m
+        JOIN media_units mu ON mu.media_id = m.id
+        JOIN subtitles s ON s.media_unit_id = mu.id
+        JOIN occurrences o ON o.subtitle_id = s.id
+        WHERE m.language = ${language}
+      ) OR EXISTS (
+        SELECT 1 FROM vocabulary_lists vl JOIN vocabulary_list_words lw ON lw.list_id = vl.id
+        WHERE vl.user_id = ${userId} AND vl.language = ${language}
+      )
+    ) AS words`);
+    if (Number(row.found) > 0) available.push(language);
+  }
+  return available;
+}
+
+/** Ohne Lernsprache (null) wird sie gewählt, sobald es etwas zu lernen gibt. */
+export async function setLanguages(db: Db, userId: number, { native, learning }: { native: NativeLanguage; learning: LearningLanguage | null }) {
+  if (learning && !canLearn(native, learning)) throw new Error("Choose a language to learn that is not your own language");
   await db.update(users).set({ nativeLanguage: native, learningLanguage: learning }).where(eq(users.id, userId)).run();
 }
 

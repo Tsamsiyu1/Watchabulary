@@ -9,7 +9,7 @@ import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageEr
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
-import { canLearn, nativeLanguages, toLearningLanguage } from "../languages.js";
+import { canLearn, DEFAULT_LEARNING_LANGUAGE, DEFAULT_NATIVE_LANGUAGE, LANGUAGE_NAMES, learningLanguages, nativeLanguages, toLearningLanguage } from "../languages.js";
 import { EnglishTokenizer } from "../lib/english/tokenize.js";
 import type { ImportWith, ToolsFor } from "../lib/language-tools.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
@@ -39,7 +39,7 @@ import type { ServerSettings } from "./settings.js";
 import { createPushSender, type PushSender } from "../reminders/push.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getChosenLanguages, getLanguages, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
+  getAvailableLanguages, getChosenLanguages, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
   getNewCardsPerDay,
   getTheme,
   isThemeColors,
@@ -217,12 +217,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Einstellungen ---------------------------------------------------
 
+  /** Vom Admin freigegebene Lernsprachen */
+  const activeLanguages = () => deps.settings?.values.activeLanguages ?? learningLanguages;
+
   const settingsOf = async (userId: number) => {
     // null, solange noch nichts gewählt ist. Dann fragt das Frontend gleich nach der ersten Anmeldung.
     const { native: nativeLanguage, learning: learningLanguage } = await getChosenLanguages(db, userId);
     return {
       nativeLanguage,
       learningLanguage,
+      activeLanguages: activeLanguages(),
+      availableLanguages: await getAvailableLanguages(db, userId, activeLanguages()),
       learningMode: await getLearningMode(db, userId),
       newCardsPerDay: await getNewCardsPerDay(db, userId),
       newCardOrder: await getNewCardOrder(db, userId),
@@ -233,13 +238,18 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
     const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors } = request.body ?? {};
-    const current = await getLanguages(db, request.userId);
-    const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native));
-    const learning = toLearningLanguage(request.body?.learningLanguage ?? current.learning);
-    if (!native || !learning) return reply.code(400).send({ error: "Unknown language" });
-    if (!canLearn(native, learning)) return reply.code(400).send({ error: "Choose a language to learn that is not your own language" });
+    const current = await getChosenLanguages(db, request.userId);
+    const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native ?? DEFAULT_NATIVE_LANGUAGE));
+    // null: Es gibt noch nichts zu lernen, die Sprache wird später gewählt
+    const wanted = request.body?.learningLanguage === undefined ? current.learning : request.body.learningLanguage;
+    const learning = toLearningLanguage(wanted);
+    if (!native || (wanted !== null && !learning)) return reply.code(400).send({ error: "Unknown language" });
+    if (learning && learning !== current.learning && !activeLanguages().includes(learning)) {
+      return reply.code(400).send({ error: `${LANGUAGE_NAMES[learning]} is not active on this server` });
+    }
+    if (learning && !canLearn(native, learning)) return reply.code(400).send({ error: "Choose a language to learn that is not your own language" });
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -263,7 +273,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     }
     if (request.body?.nativeLanguage !== undefined || request.body?.learningLanguage !== undefined) {
       await setLanguages(db, request.userId, { native, learning });
-      deps.dictionaryService?.installIfMissing(learning);
+      if (learning) deps.dictionaryService?.installIfMissing(learning);
       // Was in dieser Sprache gelernt wird, kann inzwischen neue Folgen haben
       if (learning !== current.learning) await syncStudies(db, { userId: request.userId });
     }
@@ -493,10 +503,18 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return reply.code(204).send();
   });
 
+  const dictionaryState = async (userId: number) => {
+    const { native, learning } = await getChosenLanguages(db, userId);
+    // Solange es noch keine Lernsprache gibt, fehlt auch kein Wörterbuch
+    if (native && !learning) return "ready";
+    if ((await toolsFor(learning ?? DEFAULT_LEARNING_LANGUAGE)).dictionary) return "ready";
+    return deps.dictionaryService?.busy ? "loading" : "missing";
+  };
+
   app.get("/api/features", async (request) => ({
     tmdb: Boolean(deps.tmdb),
     jellyfin: Boolean(deps.jellyfin),
-    dictionary: (await toolsFor(await getLearningLanguage(db, request.userId))).dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
+    dictionary: await dictionaryState(request.userId),
     translation: Boolean(deps.deepl),
     bookorbit: Boolean(deps.bookorbit),
   }));
@@ -725,7 +743,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Backup und Anki -------------------------------------------------
 
-  registerBackupRoutes(app, { db, toolsFor });
+  registerBackupRoutes(app, { db, toolsFor, activeLanguages });
 
   // --- Jellyfin -------------------------------------------------------
 

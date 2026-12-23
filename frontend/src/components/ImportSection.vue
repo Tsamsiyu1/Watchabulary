@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from "vue";
 import { api, countLabel, isBook, type BookImportResult, type ImportResult, type Media } from "../api/client";
 import { authConfig } from "../auth";
 import { languageNames, type LearningLanguage } from "../languages";
-import { learningLanguage } from "../settings";
+import { adminLanguage, hasLearningLanguage, languagesChosen, learningLanguage, refreshLanguages } from "../settings";
 import BookForm from "./BookForm.vue";
 import BookOrbitImport from "./BookOrbitImport.vue";
 import ImportForm from "./ImportForm.vue";
@@ -12,12 +12,12 @@ import JellyfinImport from "./JellyfinImport.vue";
 import LanguageTabs from "./LanguageTabs.vue";
 
 /** Import in den Server-Einstellungen: aus Jellyfin, aus BookOrbit oder als Datei. */
-const language = ref<LearningLanguage>(learningLanguage.value);
+const language = ref<LearningLanguage>(adminLanguage());
 const media = ref<Omit<Media, "progress">[]>([]);
 const titles = computed(() => media.value.filter((entry) => !isBook(entry) && entry.language === language.value).map((entry) => entry.title));
 /** Sprache des letzten Imports. Öffnen lässt sich nur, was in der eigenen Lernsprache ist. */
 const importedLanguage = ref<LearningLanguage | null>(null);
-const canOpen = computed(() => importedLanguage.value === learningLanguage.value);
+const canOpen = computed(() => hasLearningLanguage.value && importedLanguage.value === learningLanguage.value);
 const imported = ref<ImportResult | null>(null);
 const importedBook = ref<BookImportResult | null>(null);
 /** null = noch nicht bekannt */
@@ -28,6 +28,9 @@ async function loadTitles() {
   media.value = await api.adminMedia().catch(() => []);
 }
 
+/** Mit dem ersten Titel einer Sprache kann man sie auch wählen */
+const updateLanguages = () => refreshLanguages().catch(() => {});
+
 function onImported(result: ImportResult) {
   imported.value = result;
   importedLanguage.value = language.value;
@@ -35,6 +38,7 @@ function onImported(result: ImportResult) {
   // Die Meldung steht oben, das Upload-Formular weiter unten
   window.scrollTo({ top: 0, behavior: "smooth" });
   loadTitles();
+  updateLanguages();
 }
 
 function onBookImported(result: BookImportResult) {
@@ -42,6 +46,7 @@ function onBookImported(result: BookImportResult) {
   importedLanguage.value = language.value;
   imported.value = null;
   window.scrollTo({ top: 0, behavior: "smooth" });
+  updateLanguages();
 }
 
 onMounted(loadTitles);
@@ -59,11 +64,13 @@ onMounted(async () => {
     <p v-if="imported" class="success" role="status">
       Imported {{ imported.subtitleCount }} subtitle {{ imported.subtitleCount === 1 ? "line" : "lines" }}.
       <RouterLink v-if="canOpen" :to="{ name: 'episode', params: { id: imported.mediaUnitId } }">Open vocabulary</RouterLink>
+      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">Choose the language you want to learn</RouterLink>
       <template v-else>You see it when you learn {{ languageNames[importedLanguage!] }}.</template>
     </p>
     <p v-if="importedBook" class="success" role="status">
       Imported {{ importedBook.title }} ({{ countLabel(importedBook.chapterCount, "chapter") }}, {{ countLabel(importedBook.sentenceCount, "sentence") }}).
       <RouterLink v-if="canOpen" :to="{ name: 'series', params: { id: importedBook.mediaId } }">Open book</RouterLink>
+      <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">Choose the language you want to learn</RouterLink>
       <template v-else>You see it when you learn {{ languageNames[importedLanguage!] }}.</template>
     </p>
     <JellyfinImport v-if="authConfig.jellyfin?.connected" :language="language" @imported="onImported" @changed="loadTitles" />
