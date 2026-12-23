@@ -65,6 +65,7 @@ import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
+import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getPositions } from "../vocabulary/positions.js";
@@ -461,6 +462,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
     return await getSentenceWords(db, id, await getNativeLanguage(db, request.userId));
+  });
+
+  /** Satzmuster einer Untertitelzeile (〜てしまう) mit Erklärung, für die Rückseite der Lernkarte */
+  app.get<{ Params: { id: string } }>("/api/subtitles/:id/grammar", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid ID" });
+    if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
+    const { userId } = request;
+    return await getSentenceGrammar(db, deps.tokenizer, id, await getLearningLanguage(db, userId), await getNativeLanguage(db, userId));
   });
 
   app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(

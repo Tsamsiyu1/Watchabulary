@@ -1678,6 +1678,37 @@ a.button.disabled {
   font-size: 1rem;
 }
 
+.sentence-grammar {
+  margin: 1rem 0;
+}
+
+.sentence-grammar > p {
+  margin: 0 0 0.35rem;
+}
+
+.sentence-grammar details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sentence-grammar details + details {
+  margin-top: 0.4rem;
+}
+
+.sentence-grammar summary {
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+
+.sentence-grammar summary strong {
+  margin-right: 0.5rem;
+}
+
+.sentence-grammar details p {
+  margin: 0;
+  padding: 0 0.75rem 0.6rem;
+}
+
 .sentence-meanings {
   margin: 1rem 0;
 }
