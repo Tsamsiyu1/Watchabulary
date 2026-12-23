@@ -391,7 +391,45 @@ export interface AdminWord {
   occurrenceCount: number;
   /** Mindestens eine Stelle lässt sich als Video abspielen */
   hasScene: boolean;
-  example: { text: string; positionStart: number; positionEnd: number } | null;
+  example: WordPlace | null;
+  /** Von Nutzern auf der Lernkarte gemeldet, neueste zuerst */
+  reports: { id: number; user: string; note: string; createdAt: string; example: WordPlace | null }[];
+}
+
+/** Stelle eines Worts in einem Satz */
+export interface WordPlace {
+  occurrenceId: number;
+  text: string;
+  positionStart: number;
+  positionEnd: number;
+}
+
+/** Was von einer Stelle aus geändert wird: Zeichen, die davor und danach dazukommen (negativ = wegfallen) */
+export interface CorrectionStart {
+  occurrenceId?: number;
+  before: number;
+  after: number;
+  baseForm: string;
+}
+
+export interface Correction extends CorrectionStart {
+  pos: string;
+  /** Stellen, die bleiben, wie sie sind */
+  skip: number[];
+  /** Statt skip: nur diese */
+  only?: number[];
+  remember: boolean;
+}
+
+export type SourcedPlace = WordPlace & { source: string };
+export interface CorrectionPreview {
+  surface: string;
+  /** Stellen, an denen dieselben Buchstaben stehen, und alle anderen. `total` zählt auch die nicht gezeigten. */
+  matching: { total: number; places: SourcedPlace[] };
+  other: { total: number; places: SourcedPlace[] };
+  /** Wörter mit dieser Grundform, die es schon gibt */
+  existing: { id: number; pos: string; reading: string | null; removed: boolean; meanings: string[]; occurrenceCount: number }[];
+  suggestion: { pos: string | null; reading: string | null; meanings: string[] };
 }
 
 export interface WordPage {
@@ -682,6 +720,14 @@ export const api = {
     request<WordPage>(`/api/admin/words?${new URLSearchParams({ language, filter, search, offset: String(offset) })}`),
   updateWord: (id: number, change: { reading: string | null; meanings: string[] }) =>
     request<void>(`/api/admin/words/${id}`, json("PUT", change)),
+  previewCorrection: (id: number, { occurrenceId, before, after, baseForm }: CorrectionStart) =>
+    request<CorrectionPreview>(
+      `/api/admin/words/${id}/correction?${new URLSearchParams({ before: String(before), after: String(after), baseForm, ...(occurrenceId ? { occurrenceId: String(occurrenceId) } : {}) })}`,
+    ),
+  /** Beide Wörter, wie sie danach sind. `word` ist null, wenn das falsche nirgends mehr vorkommt. */
+  correctWord: (id: number, change: Correction & { reading: string | null; meanings: string[] }) =>
+    request<{ moved: number; word: AdminWord | null; target: AdminWord }>(`/api/admin/words/${id}/correction`, json("POST", change)),
+  dismissReports: (id: number) => request<void>(`/api/admin/words/${id}/reports`, { method: "DELETE" }),
   setWordsRemoved: (ids: number[], removed: boolean) =>
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
   lookupWord: (language: LearningLanguage, word: string, pos: string) =>
@@ -727,6 +773,9 @@ export const api = {
   /** Eine andere Videostelle zum Wort der Karte, reihum nach `previous` (Untertitelzeile) */
   otherScene: (progressId: number, previous?: number, scope?: StudyScope) =>
     request<ReviewExample>(`/api/review/${progressId}/scene?${reviewQuery(scope)}${previous === undefined ? "" : `&previous=${previous}`}`),
+  /** Dem Admin melden, dass mit dem Wort der Karte etwas nicht stimmt */
+  reportWord: (progressId: number, note: string, example?: ReviewExample) =>
+    request<void>(`/api/review/${progressId}/report`, json("POST", { note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

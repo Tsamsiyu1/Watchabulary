@@ -17,6 +17,7 @@ import { LANGUAGE_NAMES, type LearningLanguage } from "../languages.js";
 import type { TextAnalyzer, TextUnit } from "../lib/analyzer.js";
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import { isLineIn, isWrittenIn } from "../lib/text-language.js";
+import { applyCorrections, loadCorrections } from "../vocabulary/apply-corrections.js";
 import { syncUnit } from "../study/studies.js";
 import { cleanSubtitleText } from "../lib/subtitles/clean.js";
 import { parseSubtitles, type SubtitleFormat } from "../lib/subtitles/parse.js";
@@ -198,10 +199,11 @@ export async function writeLines(
 ): Promise<Omit<ImportSubtitlesResult, "mediaUnitId"> & { unitIds: number[] }> {
   const { language } = tokenizer;
   // 1. Tokenisieren
+  const corrections = await loadCorrections(db, language);
   const prepared: PreparedLine[] = [];
   for (const [part, lines] of parts.entries()) {
     for (const line of lines) {
-      prepared.push({ ...line, part, ...tokenizer.tokenize(line.text) });
+      prepared.push({ ...line, part, units: applyCorrections(tokenizer, line.text, tokenizer.tokenize(line.text).units, corrections) });
       if (prepared.length % LINES_AT_ONCE === 0) await new Promise((resolve) => setImmediate(resolve));
     }
   }

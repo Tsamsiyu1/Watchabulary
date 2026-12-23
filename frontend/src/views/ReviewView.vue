@@ -5,6 +5,7 @@ import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type Lin
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
+import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
 import SentenceText from "../components/SentenceText.vue";
 import { authConfig } from "../auth";
@@ -448,6 +449,8 @@ watch(
             <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
           </li>
         </ul>
+
+        <ReportWord :key="card.progressId" :progress-id="card.progressId" :example="card.examples[0]" />
       </div>
 
       <div class="flash-actions">

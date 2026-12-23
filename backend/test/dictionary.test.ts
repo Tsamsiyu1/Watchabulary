@@ -54,6 +54,7 @@ describe("pickEntry", () => {
         { language: "ger", text: "schreiben" },
         { language: "eng", text: "to write" },
       ],
+      pos: "VERB",
     });
   });
 

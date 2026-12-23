@@ -22,6 +22,8 @@ export const copiedTables: SQLiteTable[] = [
   schema.lemmaMeanings,
   schema.wordForms,
   schema.occurrences,
+  schema.wordCorrections,
+  schema.wordReports,
   schema.kanji,
   schema.lemmaKanji,
   schema.learningProgress,
