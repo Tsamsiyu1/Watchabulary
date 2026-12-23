@@ -258,7 +258,6 @@ describe("Server-Einstellungen", () => {
       videoQuality: "1080p",
       sceneLeadIn: 2,
       sceneLeadOut: 2,
-      watchForEveryone: false,
       locked: [],
     });
     expect((await call("GET", "/api/admin/settings", admin)).body).not.toContain("good-key");

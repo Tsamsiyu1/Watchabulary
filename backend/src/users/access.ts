@@ -6,7 +6,7 @@ import { DEFAULT_LEARNING_LANGUAGE } from "../languages.js";
 import { media, mediaUnits, serverSettings, subtitles, userLibraries, users, userTitles } from "../db/schema.js";
 
 /**
- * Was ein Nutzer sehen darf. Ein Titel ist sichtbar, wenn seine Bibliothek erlaubt ist und die Altersfreigabe passt.
+ * Was ein Nutzer sehen und tun darf. Ein Titel ist sichtbar, wenn seine Bibliothek erlaubt ist und die Altersfreigabe passt.
  * Einzeln erlaubte oder gesperrte Titel gehen vor. Admins dürfen immer alles sehen. Gezeigt wird davon nur, was in der
  * Lernsprache des Nutzers ist.
  */
@@ -17,6 +17,10 @@ export interface Access {
   /** Mit maxAge: auch Titel ohne Altersfreigabe */
   allowUnrated: boolean;
   titles: { mediaId: number; allowed: boolean }[];
+  /** Ganze Folgen und Filme schauen, nicht nur Szenen */
+  watchVideos: boolean;
+  /** Anki-Export mit Ton und Bild. Der ohne steht allen offen. */
+  exportMedia: boolean;
 }
 
 export const MAX_AGE = 21;
@@ -26,9 +30,12 @@ export const accessSchema = z.object({
   maxAge: z.int().min(0).max(MAX_AGE).nullable(),
   allowUnrated: z.boolean(),
   titles: z.array(z.object({ mediaId: z.int().positive(), allowed: z.boolean() })).max(10_000),
+  watchVideos: z.boolean(),
+  exportMedia: z.boolean(),
 });
 
-const FULL_ACCESS: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [] };
+/** Für neue Konten, solange kein Admin etwas eingestellt hat */
+const INITIAL_ACCESS: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [], watchVideos: false, exportMedia: true };
 
 /**
  * Lernsprache in Abfragen. NULL, wenn der Nutzer seine eigene Sprache schon gewählt hat, es aber noch nichts zu lernen
@@ -92,18 +99,33 @@ export async function canSeeSubtitle(db: Db, userId: number, subtitleId: number)
   return row !== undefined;
 }
 
+/** Hat der Nutzer dieses Recht? Admins haben alle. */
+export async function hasPermission(db: Db, userId: number, permission: "watchVideos" | "exportMedia"): Promise<boolean> {
+  const row = await db.select({ isAdmin: users.isAdmin, granted: users[permission] }).from(users).where(eq(users.id, userId)).get();
+  return row !== undefined && (row.isAdmin || row.granted);
+}
+
 /** Zugriff aller Nutzer und wie viele Titel sie damit sehen */
 export async function listAccess(db: Db): Promise<Map<number, Access & { visibleTitles: number }>> {
   const libraries = await db.select().from(userLibraries).orderBy(userLibraries.type).all();
   const titles = await db.select().from(userTitles).orderBy(userTitles.mediaId).all();
-  const rows = await db.select({ id: users.id, allLibraries: users.allLibraries, maxAge: users.maxAge, allowUnrated: users.allowUnrated }).from(users).all();
+  const rows = await db
+    .select({
+      id: users.id,
+      allLibraries: users.allLibraries,
+      maxAge: users.maxAge,
+      allowUnrated: users.allowUnrated,
+      watchVideos: users.watchVideos,
+      exportMedia: users.exportMedia,
+    })
+    .from(users)
+    .all();
   const result = new Map<number, Access & { visibleTitles: number }>();
-  for (const { id, allLibraries, maxAge, allowUnrated } of rows) {
+  for (const { id, allLibraries, ...own } of rows) {
     const [{ count }] = await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM media m WHERE ${isAllowed(id, sql`m.id`)}`);
     result.set(id, {
       libraries: allLibraries ? null : libraries.filter((row) => row.userId === id).map((row) => row.type),
-      maxAge,
-      allowUnrated,
+      ...own,
       titles: titles.filter((row) => row.userId === id).map(({ mediaId, allowed }) => ({ mediaId, allowed })),
       visibleTitles: count,
     });
@@ -116,7 +138,13 @@ export async function setAccess(db: Db, userId: number, access: Access): Promise
   return await db.transaction(async (tx) => {
     const found = await tx
       .update(users)
-      .set({ allLibraries: access.libraries === null, maxAge: access.maxAge, allowUnrated: access.allowUnrated })
+      .set({
+        allLibraries: access.libraries === null,
+        maxAge: access.maxAge,
+        allowUnrated: access.allowUnrated,
+        watchVideos: access.watchVideos,
+        exportMedia: access.exportMedia,
+      })
       .where(eq(users.id, userId))
       .returning({ id: users.id })
       .get();
@@ -147,7 +175,7 @@ const DEFAULT_ACCESS = "defaultAccess";
 /** Zugriff, den neue Konten bekommen. Bestehende ändert er nicht. */
 export async function getDefaultAccess(db: Db): Promise<Access> {
   const row = await db.select().from(serverSettings).where(eq(serverSettings.key, DEFAULT_ACCESS)).get();
-  if (!row) return FULL_ACCESS;
+  if (!row) return INITIAL_ACCESS;
   const access = accessSchema.parse(row.value);
   return { ...access, titles: await existingTitles(db, access.titles) };
 }

@@ -6,7 +6,7 @@ import { countLabel, type Access, type AdminTitle } from "../api/client";
 import { languageName } from "../languages";
 import { t } from "../i18n";
 
-/** Was ein Nutzer oder ein neues Konto sehen darf */
+/** Was ein Nutzer oder ein neues Konto sehen und tun darf */
 const props = defineProps<{ access: Access; titles: AdminTitle[]; busy: boolean }>();
 const emit = defineEmits<{ save: [access: Access] }>();
 
@@ -16,6 +16,8 @@ const form = reactive({
   libraries: props.access.libraries ?? [...libraries],
   maxAge: props.access.maxAge,
   allowUnrated: props.access.allowUnrated,
+  watchVideos: props.access.watchVideos,
+  exportMedia: props.access.exportMedia,
 });
 const ages = agesWith(props.access.maxAge);
 /** Ausnahmen: Titel → immer (true) oder nie (false) */
@@ -27,6 +29,8 @@ const access = computed<Access>(() => ({
   maxAge: form.maxAge,
   allowUnrated: form.allowUnrated,
   titles: [...exceptions].map(([mediaId, allowed]) => ({ mediaId, allowed })),
+  watchVideos: form.watchVideos,
+  exportMedia: form.exportMedia,
 }));
 const found = computed(() => {
   const wanted = search.value.trim().toLowerCase();
@@ -46,6 +50,19 @@ function choose(title: AdminTitle, event: Event) {
 
 <template>
   <form class="stack access-editor" @submit.prevent="emit('save', access)">
+    <fieldset>
+      <legend>{{ t("Permissions") }}</legend>
+      <label class="check">
+        <input v-model="form.watchVideos" type="checkbox" />
+        {{ t("Watch whole episodes and movies") }}
+      </label>
+      <label class="check">
+        <input v-model="form.exportMedia" type="checkbox" />
+        {{ t("Export to Anki with sound and images") }}
+      </label>
+      <p class="muted hint">{{ t("Scenes and the Anki export without sound and images are always available.") }}</p>
+    </fieldset>
+
     <fieldset>
       <legend>{{ t("Libraries") }}</legend>
       <label class="check">

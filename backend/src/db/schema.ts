@@ -93,6 +93,10 @@ export const users = sqliteTable("users", {
   maxAge: integer("max_age"),
   /** Mit maxAge: auch Titel ohne Altersfreigabe */
   allowUnrated: integer("allow_unrated", { mode: "boolean" }).notNull().default(false),
+  /** Darf ganze Folgen und Filme schauen, nicht nur Szenen */
+  watchVideos: integer("watch_videos", { mode: "boolean" }).notNull().default(false),
+  /** Darf den Anki-Export mit Ton und Bild nutzen */
+  exportMedia: integer("export_media", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()

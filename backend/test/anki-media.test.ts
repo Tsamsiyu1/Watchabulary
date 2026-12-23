@@ -172,7 +172,7 @@ describe("Anki-Export mit Ton und Bild", () => {
     expect(notes.get("水")).toMatchObject({ Source: "Conan · S1E1", Audio: "", Image: "" });
 
     // Jeder sieht nur seinen eigenen Export
-    expect((await call("GET", PATH, admin)).json()).toEqual({ export: null });
+    expect((await call("GET", PATH, admin)).json()).toEqual({ allowed: true, export: null });
     expect((await call("GET", `${PATH}/file`, admin)).statusCode).toBe(404);
     expect((await call("DELETE", PATH, user)).statusCode).toBe(204);
     expect((await call("GET", `${PATH}/file`, user)).statusCode).toBe(404);
@@ -195,6 +195,24 @@ describe("Anki-Export mit Ton und Bild", () => {
     const { names, notes } = unpack((await call("GET", `${PATH}/file`, user)).rawPayload);
     expect(names).toEqual({});
     expect(notes.get("猫")).toMatchObject({ Sentence: "", Audio: "", Image: "" });
+  });
+
+  it("braucht das Recht dazu, ohne Ton und Bild geht es immer", async () => {
+    const permit = (username: string, exportMedia: boolean) => db.update(users).set({ exportMedia }).where(eq(users.username, username)).run();
+    await call("POST", PATH, user, { audio: true, image: true });
+    await finished(user);
+    await permit("anna", false);
+    expect((await call("GET", PATH, user)).json()).toEqual({ allowed: false, export: null });
+    expect((await call("GET", `${PATH}/file`, user)).statusCode).toBe(403);
+    expect((await call("POST", PATH, user, { audio: true, image: true })).statusCode).toBe(403);
+    expect((await call("GET", "/api/export/anki", user)).statusCode).toBe(200);
+    await permit("anna", true);
+    expect((await call("GET", `${PATH}/file`, user)).statusCode).toBe(200);
+
+    // Admins dürfen es auch ohne eigenes Recht
+    await permit("marcel", false);
+    expect((await call("POST", PATH, admin, { audio: true, image: true })).statusCode).toBe(202);
+    await finished(admin);
   });
 
   it("meldet, wenn Jellyfin gar nichts liefert", async () => {

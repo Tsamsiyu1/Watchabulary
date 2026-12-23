@@ -115,7 +115,7 @@ Under "Account", each user can save their own learning progress as a file (`.jso
 
 "Export to Anki" writes the trainer's cards (in the learning mode you have set) as an `.apkg` file that Anki, AnkiDroid and AnkiMobile open directly: word, reading as furigana, meaning, base form, grammar, JLPT level and an example sentence with its source. Intervals and due dates are included; Anki takes them over with "Import any learning progress". A later export updates the same notes.
 
-With Jellyfin connected, you can add audio and images individually. Both are off at first:
+With Jellyfin connected, you can add audio and images individually, unless an admin has switched that off for your account. Both are off at first:
 
 - The audio is the subtitle line in the audio track of the language you are learning (MP3, mono), and the image is taken from the middle of it (JPEG, at most 640 × 360). Both are on the back of the card.
 - Example sentences with video then take priority. Words without video are included without audio and image. As everywhere, only titles your account has access to count.
@@ -409,13 +409,18 @@ Under "Server settings" → "Users" → "Accounts", each account has a row. "Edi
 - **Age rating**: only titles up to a certain age. Titles without a rating are then hidden unless you explicitly allow them.
 - **Individual titles**: "Always" or "Never" takes precedence over library and age rating. To allow only certain shows, switch off all libraries and set these shows to "Always".
 
+Two permissions are set per account in the same place. The server checks them on every request, and admins always have both:
+
+- **Watch whole episodes and movies**: off at first. Without it, only the scenes for the subtitle lines play.
+- **Export to Anki with sound and images**: on at first. The export without them is open to everyone.
+
 Admins always see everything. The server checks the permissions: a hidden title is also missing from example sentences, scenes, images, numbers and new cards (`backend/src/users/access.ts`; new queries on media need `isVisible`). Cards already started stay in the trainer, just without sentences from that title. If it is allowed again, its new words come back too.
 
 What new accounts start with is set under "Users" → "New users", whether they are created through registration, OIDC, Jellyfin or by an admin. This doesn't change existing accounts.
 
 Age ratings come from Jellyfin on import, otherwise from TMDB (first those of the country in `TMDB_LANGUAGE`, then Germany and the USA). Under "Age ratings", an admin can load them for titles already imported and change them by hand. There is no source for books.
 
-Optionally, you can connect a Jellyfin server (`JELLYFIN_URL`). An admin enters the address and an API key for it under "Server settings" → "Connections" → "Media". The key is created in the Jellyfin dashboard under "API Keys". Imports, images and scenes for all users go through it. It is valid until you delete it in Jellyfin, even for several installations at once, and sees all libraries. A sign-in with a Jellyfin account from an earlier version stays valid until a key is entered. Users without admin rights can only play the short scenes for the subtitle lines: the server only hands out the video segments that contain the scene (a few seconds more than the sentence). At first, only admins can watch whole episodes. With "Everyone may watch whole episodes and movies" (under "Media" → "Videos"), everyone may, but only for titles their account has access to. Users have no access to other videos in Jellyfin.
+Optionally, you can connect a Jellyfin server (`JELLYFIN_URL`). An admin enters the address and an API key for it under "Server settings" → "Connections" → "Media". The key is created in the Jellyfin dashboard under "API Keys". Imports, images and scenes for all users go through it. It is valid until you delete it in Jellyfin, even for several installations at once, and sees all libraries. A sign-in with a Jellyfin account from an earlier version stays valid until a key is entered. Users without admin rights can only play the short scenes for the subtitle lines: the server only hands out the video segments that contain the scene (a few seconds more than the sentence). At first, only admins can watch whole episodes. Everyone else needs the permission "Watch whole episodes and movies" on their account (see [Access per user](#access-per-user)) and only gets titles they have access to. Users have no access to other videos in Jellyfin.
 
 Jellyfin only has to be reachable by the Watchabulary server, not by the browser. Anyone with a Jellyfin account can also use it to sign in to Watchabulary (an account is created the first time).
 

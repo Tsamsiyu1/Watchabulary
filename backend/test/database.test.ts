@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { eq, getTableName, is, sql } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { config } from "../src/config.js";
 import { copiedTables, copyDatabase } from "../src/db/copy.js";
 import { createDb, runMigrations, type Db } from "../src/db/index.js";
 import * as schema from "../src/db/schema.js";
@@ -57,6 +61,26 @@ describe("Migrationen", () => {
 
   it("lassen sich zweimal ausführen", async () => {
     await runMigrations(db);
+  });
+
+  it.each([
+    [true, null, { watchVideos: true, maxAge: null }],
+    [true, 12, { watchVideos: true, maxAge: 12 }],
+    [false, 12, { watchVideos: false, maxAge: 12 }],
+    [false, null, null],
+  ])("übernehmen den alten Schalter für ganze Folgen (%s, Standard bis Alter %s)", async (watchForEveryone, maxAge, expected) => {
+    await db.insert(users).values({ username: "a" }).run();
+    await db.insert(serverSettings).values({ key: "watchForEveryone", value: watchForEveryone }).run();
+    if (maxAge) await db.insert(serverSettings).values({ key: "defaultAccess", value: { libraries: null, maxAge, allowUnrated: false, titles: [] } }).run();
+
+    const file = db.kind === "sqlite" ? "0025_user_permissions.sql" : "0015_user_permissions.sql";
+    const statements = readFileSync(join(config.migrations[db.kind], file), "utf8").split("--> statement-breakpoint");
+    // Die Spalten gibt es schon
+    for (const statement of statements.filter((text) => !text.includes("ALTER TABLE"))) await db.run(sql.raw(statement));
+
+    expect((await db.select().from(users).get())!.watchVideos).toBe(watchForEveryone);
+    const settings = await db.select().from(serverSettings).all();
+    expect(settings).toEqual(expected ? [{ key: "defaultAccess", value: { libraries: null, allowUnrated: false, titles: [], exportMedia: true, ...expected } }] : []);
   });
 });
 
