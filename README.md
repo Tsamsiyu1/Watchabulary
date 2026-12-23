@@ -409,6 +409,44 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `OPENSUBTITLES_API_KEY` | leer | Optional: API-Key von opensubtitles.com für die Untertitelsuche |
 | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | leer | Optional: Konto für ein höheres Download-Limit |
 
+### Zahlen für andere Programme (API-Token)
+
+Unter „Account“ → „API access“ schaltet jeder Nutzer ein persönliches Token ein (Standard: aus), erzeugt es neu oder schaltet es wieder ab. Damit fragen andere Programme die aktuellen Zahlen des Kontos ab:
+
+```bash
+curl -H "Authorization: Bearer wb_…" https://watchabulary.example.org/api/v1/stats
+```
+
+```json
+{
+  "username": "marcel",
+  "learningLanguage": "ja",
+  "learningMode": "form",
+  "due": { "total": 42, "new": 12, "learning": 3, "review": 27, "nextDueAt": "2026-12-23T07:10:00.000Z" },
+  "today": { "reviews": 18, "newWords": 8, "remembered": 16 },
+  "words": { "known": 310, "learning": 95 },
+  "streak": { "current": 6, "longest": 21, "learnedToday": true },
+  "total": { "reviews": 4120, "daysLearned": 58 }
+}
+```
+
+- `due` und `words` gelten für die eingestellte Lernsprache, `today`, `streak` und `total` für alle Sprachen. `due.total` ist die Zahl aus der Kopfzeile der App. Der Tag beginnt um 4 Uhr in der Zeitzone des Browsers, mit dem das Token erzeugt wurde.
+- Das Token darf nur diese eine Abfrage. Es gehört in den Header, nicht in die Adresse. Die App zeigt es nur einmal, der Server speichert nur einen Hash.
+
+In Home Assistant (`configuration.yaml`), das Token mit `Bearer ` davor in `secrets.yaml`:
+
+```yaml
+rest:
+  - resource: https://watchabulary.example.org/api/v1/stats
+    headers:
+      Authorization: !secret watchabulary_token
+    scan_interval: 300
+    sensor:
+      - name: Watchabulary due cards
+        value_template: "{{ value_json.due.total }}"
+        unit_of_measurement: cards
+```
+
 ### API
 
 | Methode | Pfad | Zweck |
@@ -433,6 +471,8 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `GET` | `/api/subtitles/:id/context` | Untertitel ±5 Sekunden um eine Stelle |
 | `PUT` | `/api/progress/:kind/:itemId` | Lernstand (`new`, `learning`, `known` für „Learned“ von Hand, `ignored`) |
 | `GET`/`PUT` | `/api/settings` | Lernmodus (`form` oder `lemma`), neue Karten pro Tag (`newCardsPerDay`) |
+| `GET` | `/api/v1/stats` | Aktuelle Zahlen des Kontos, mit API-Token statt Anmeldung (siehe „Zahlen für andere Programme“) |
+| `GET`, `POST`, `DELETE` | `/api/token` | Eigenes API-Token: Stand abfragen, (neu) erzeugen (`timeZone`), abschalten |
 | `GET` | `/api/push` | Öffentlicher Schlüssel für Push-Nachrichten |
 | `POST`, `PUT`, `DELETE` | `/api/push/device` | Erinnerung auf einem Gerät abfragen, einschalten (`endpoint`, `keys`, `time`, `timeZone`), ausschalten |
 | `POST` | `/api/push/test` | Testnachricht an ein Gerät (`endpoint`) |
@@ -488,7 +528,7 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `POST` | `/api/admin/titles/age-ratings` | Altersfreigaben aus Jellyfin und von TMDB laden (nur Admins) |
 | `POST` | `/api/admin/users/:id/password` | Neues Passwort setzen (`newPassword`), beendet alle Sitzungen (nur Admins) |
 
-Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung.
+Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung, `/api/v1/stats` stattdessen das persönliche API-Token.
 
 ## Tests
 

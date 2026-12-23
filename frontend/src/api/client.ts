@@ -625,7 +625,8 @@ const studyPath = (target: StudyTarget) =>
     ? `/api/media-units/${target.mediaUnitId}/study`
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
-const timeZoneQuery = () => new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const timeZoneQuery = () => new URLSearchParams({ timeZone: timeZone() });
 
 export const api = {
   learningStats: () =>
@@ -643,6 +644,11 @@ export const api = {
     request<{ reminder: Reminder }>("/api/push/device", json("PUT", { ...subscription.toJSON(), ...reminder })),
   deleteReminder: (endpoint: string) => request<void>("/api/push/device", json("DELETE", { endpoint })),
   testReminder: (endpoint: string) => request<void>("/api/push/test", json("POST", { endpoint })),
+
+  /** Persönliches API-Token, null = aus. Das Token selbst kommt nur beim Erzeugen. */
+  getApiToken: () => request<{ token: { createdAt: string } | null }>("/api/token"),
+  createApiToken: () => request<{ token: string; createdAt: string }>("/api/token", json("POST", { timeZone: timeZone() })),
+  deleteApiToken: () => request<void>("/api/token", { method: "DELETE" }),
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (

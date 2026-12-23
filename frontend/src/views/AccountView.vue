@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import ApiAccess from "../components/ApiAccess.vue";
 import AppearanceSettings from "../components/AppearanceSettings.vue";
 import LanguageForm from "../components/LanguageForm.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
@@ -162,6 +163,8 @@ async function linkOidc() {
     <ProgressBackup />
 
     <PhoneSettings />
+
+    <ApiAccess />
 
     <section v-if="authConfig.oidc" class="card">
       <h2>{{ authConfig.oidc.name }}</h2>
