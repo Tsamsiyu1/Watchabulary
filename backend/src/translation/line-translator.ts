@@ -105,6 +105,8 @@ export const markedKey = (start: number, end: number) => `<w>${start}:${end}</w>
 /** Als Bedeutung steht ein Wort ohne den Artikel aus dem Satz */
 const withoutArticle = (text: string) => text.replace(/^(the|an?|der|die|das|den|dem|des|ein|eine[nmrs]?)\s+(?=\S)/i, "");
 
+const randomOf = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
 interface Languages {
@@ -312,7 +314,7 @@ export function createLineTranslator(db: Db) {
       ...group,
       count: items.length,
       // Der Satz, um den es geht, steht schon auf der Karte
-      examples: index < MEANING_EXAMPLES ? [items.find((item) => item.text !== target.text) ?? items[0]] : [],
+      examples: index < MEANING_EXAMPLES ? [randomOf(items.filter((item) => item.text !== target.text)) ?? items[0]] : [],
     }));
   }
 

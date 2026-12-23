@@ -774,16 +774,22 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
     }));
 }
 
+/** So viele Sätze stehen höchstens auf der Karte */
+const EXAMPLES_SHOWN = 3;
+
+/** Zufallszahl, die für denselben Schlüssel gleich bleibt */
+const randomFrom = (key: string) => createHash("sha256").update(key).digest().readUInt32BE();
+
 /**
- * Welche von `count` Stellen bei der wievielten Wiederholung dran ist: beim ersten Mal die erste, danach eine
- * zufällige, nie zweimal hintereinander dieselbe. Aus Karte und Wiederholung berechnet, damit beim Neuladen und
+ * Welche von `count` Stellen bei der wievielten Wiederholung dran ist: eine zufällige, nie zweimal hintereinander
+ * dieselbe. Passen alle auf die Karte, ist es beim ersten Mal die erste. Aus Karte und Wiederholung berechnet, damit beim Neuladen und
  * beim Vorausladen der Szene dieselbe herauskommt.
  */
 export function placeIndex(progressId: number, reps: number, count: number): number {
-  let index = 0;
-  if (count < 2) return index;
+  if (count < 2) return 0;
+  let index = count > EXAMPLES_SHOWN ? randomFrom(`${progressId}:0`) % count : 0;
   for (let round = 1; round <= reps; round++) {
-    const other = createHash("sha256").update(`${progressId}:${round}`).digest().readUInt32BE() % (count - 1);
+    const other = randomFrom(`${progressId}:${round}`) % (count - 1);
     index = other < index ? other : other + 1;
   }
   return index;
@@ -810,9 +816,10 @@ async function findCardPlaces(db: Db, userId: number, kind: LearningMode, id: nu
 }
 
 /**
- * Bis zu drei Beispielsätze, frühe Folgen zuerst und darin kurze Sätze. Der erste davon wechselt mit jeder
- * Wiederholung, bevorzugt innerhalb der gewählten Folgen, dann derer, die der Nutzer lernt, und unter Stellen mit Video.
- * Sätze aus Büchern haben nie eins und zählen dabei so viel wie die mit Video.
+ * Bis zu drei Beispielsätze. Gibt es mehr Stellen, sind es zufällige, bei jeder Wiederholung andere. Bevorzugt werden die
+ * gewählten Folgen, dann die, die der Nutzer lernt, und Stellen mit Video. Sätze aus Büchern haben nie eins und zählen
+ * dabei so viel wie die mit Video. Bei bis zu drei Stellen stehen alle da, frühe Folgen und kurze Sätze zuerst, und nur
+ * der erste Satz wechselt.
  */
 async function findExamples(
   db: Db,
@@ -825,7 +832,8 @@ async function findExamples(
 ): Promise<Pick<ReviewCard, "examples" | "sceneCount">> {
   const places = await findCardPlaces(db, userId, kind, id, { episodes, allVideos: turn.allVideos, series: turn.series });
   const reps = Number(turn.card?.reps ?? 0);
-  if (reps > 0 || turn.video) {
+  let shown = places;
+  if (reps > 0 || turn.video || places.length > EXAMPLES_SHOWN) {
     const narrow = (list: typeof places, test: (place: (typeof places)[number]) => boolean) =>
       list.some(test) ? list.filter(test) : list;
     const studied = (list: typeof places) => narrow(list, (p) => p.studied);
@@ -833,11 +841,20 @@ async function findExamples(
     const preferred = narrow(places, (p) => p.preferred);
     // Mit allen Videos geht ein fremder Titel mit Video vor einem gelernten ohne
     const choices = turn.allVideos ? studied(playable(preferred)) : playable(studied(preferred));
-    const [chosen] = choices.slice(placeIndex(turn.progressId, reps, choices.length));
-    if (chosen) places.unshift(...places.splice(places.indexOf(chosen), 1));
+    const chosen = choices[placeIndex(turn.progressId, reps, choices.length)];
+    // Die übrigen aus derselben Auswahl, erst wenn sie nicht reicht, aus allen
+    const picked = new Set([chosen]);
+    for (const list of [choices, places]) {
+      const rest = list.filter((place) => !picked.has(place));
+      for (let n = 0; rest.length && picked.size < EXAMPLES_SHOWN; n++) {
+        const index = places.length > EXAMPLES_SHOWN ? randomFrom(`${turn.progressId}:${reps}:${n}`) % rest.length : 0;
+        picked.add(rest.splice(index, 1)[0]);
+      }
+    }
+    shown = places.length ? [...picked] : [];
   }
   return {
-    examples: places.slice(0, 3).map((place) => place.example),
+    examples: shown.slice(0, EXAMPLES_SHOWN).map((place) => place.example),
     sceneCount: places.filter((place) => place.example.jellyfinItemId !== null).length,
   };
 }

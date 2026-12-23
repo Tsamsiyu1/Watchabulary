@@ -250,7 +250,7 @@ describe("Übersetzung auf der Lernkarte", () => {
     // Je Bedeutung ein Satz, möglichst nicht der, der schon auf der Karte steht
     expect((await get(url)).json()).toMatchObject([
       { meaning: "cat", inDictionary: true, count: 2, examples: [{ text: "猫が好き。", sentence: "I like cats." }] },
-      { meaning: "the wheelbarrow", inDictionary: false, count: 2, examples: [{ text: "猫を押す。" }] },
+      { meaning: "the wheelbarrow", inDictionary: false, count: 2, examples: [{ text: expect.stringMatching(/^猫を(押す|運ぶ)。$/) }] },
     ]);
     expect(api.calls).toHaveLength(calls);
     expect((await get(url, {})).statusCode).toBe(401);

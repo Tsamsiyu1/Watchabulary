@@ -210,7 +210,7 @@ describe("Vokabeltrainer", () => {
     expect(await getUpcomingExample(db, userId + 1, second.progressId, scope())).toBeNull();
   });
 
-  it("wechselt die Stelle mit jeder Wiederholung, zuerst kommt die früheste", async () => {
+  it("zeigt bei mehr als drei Stellen drei zufällige, mit jeder Wiederholung andere", async () => {
     const more = await importSubtitles(db, tokenizer, dictionary, {
       content: srt(["大きい猫がいます。", "猫と猫と犬。"]),
       media: { title: "Test", type: "anime" },
@@ -218,6 +218,7 @@ describe("Vokabeltrainer", () => {
     });
     await setProgress(db, userId, "form", await formId("猫"), "learning");
     const texts: string[] = [];
+    const others: string[] = [];
     let now = start;
     for (let i = 0; i < 25; i++) {
       const card = (await getNextCard(db, userId, scope({ now })))!;
@@ -225,10 +226,11 @@ describe("Vokabeltrainer", () => {
       expect((await getNextCard(db, userId, scope({ now })))!.examples).toEqual(card.examples);
       expect(new Set(card.examples.map((example) => example.subtitleId)).size).toBe(3);
       texts.push(card.examples[0].text);
+      others.push(card.examples.slice(1).map((example) => example.text).join());
       now = new Date((await answerCard(db, userId, card.progressId, ratings.again, now)).dueAt);
     }
-    expect(texts[0]).toBe("猫を見ました。");
     expect(new Set(texts).size).toBe(4);
+    expect(new Set(others).size).toBeGreaterThan(3);
     for (let i = 1; i < texts.length; i++) expect(texts[i]).not.toBe(texts[i - 1]);
 
     // Nur gewählte Folgen, und Stellen mit Video gehen vor
@@ -314,7 +316,9 @@ describe("Vokabeltrainer", () => {
   });
 
   it("verteilt die Stellen gleichmäßig", () => {
-    expect([placeIndex(1, 9, 0), placeIndex(1, 9, 1), placeIndex(1, 0, 5)]).toEqual([0, 0, 0]);
+    expect([placeIndex(1, 9, 0), placeIndex(1, 9, 1), placeIndex(1, 0, 3)]).toEqual([0, 0, 0]);
+    // Mehr als drei Stellen: schon beim ersten Mal eine zufällige
+    expect(new Set(Array.from({ length: 100 }, (_, id) => placeIndex(id, 0, 5))).size).toBe(5);
     const hits = [0, 0, 0];
     for (let id = 1; id <= 300; id++) hits[placeIndex(id, 4, 3)]++;
     for (const count of hits) expect(count).toBeGreaterThan(60);
@@ -445,10 +449,11 @@ describe("Vokabeltrainer", () => {
     // Eine einzelne Folge hat ihre eigene Reihenfolge
     expect((await getNextCard(db, userId, scope({ mediaUnitId: later })))?.examples[0].source).toBe("Neu · S1E2");
     const order = await studied("form");
-    expect(order.slice(0, 4)).toEqual(["馬 Neu · S1E1", "猫 Neu · S1E1", "大きな Neu · S1E1", "鳥 Neu · S1E1"]);
+    // 猫 hat mehr als drei Stellen, sein Satz ist zufällig
+    expect(order.slice(0, 4)).toEqual(["馬 Neu · S1E1", expect.stringMatching(/^猫 /), "大きな Neu · S1E1", "鳥 Neu · S1E1"]);
     expect(order).toContain("魚 Neu · S1E2");
     expect(order.at(-1)).toBe("牛 Andere · S1E1");
-    expect((await studied("lemma")).slice(0, 2)).toEqual(["馬 Neu · S1E1", "猫 Neu · S1E1"]);
+    expect((await studied("lemma")).slice(0, 2)).toEqual(["馬 Neu · S1E1", expect.stringMatching(/^猫 /)]);
   });
 
   it("lässt Wörter ohne Bedeutung draußen, bis sie eine bekommen", async () => {
