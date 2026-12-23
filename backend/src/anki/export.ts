@@ -25,7 +25,20 @@ export interface AnkiExportOptions {
   /** Beginn des heutigen Lerntags beim Nutzer */
   dayStart: Date;
   now?: Date;
+  /** Beispielsätze mit Video vorziehen, für Ton und Bild */
+  preferVideo?: boolean;
 }
+
+/** Stelle im Video, an der der Beispielsatz gesprochen wird */
+export interface ExampleScene {
+  subtitleId: number;
+  itemId: string;
+  mediaSourceId: string | null;
+  startTime: number;
+  endTime: number;
+}
+
+export type ExportedNote = AnkiNote & { scene: ExampleScene | null };
 
 const DAY_MS = 86_400_000;
 
@@ -35,7 +48,7 @@ export async function exportToAnki(db: Db, tokenizer: TextAnalyzer, userId: numb
   return notes.length ? buildAnkiPackage(notes, { ...options, language: tokenizer.language }) : null;
 }
 
-export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number, { mode, words, dayStart }: AnkiExportOptions): Promise<AnkiNote[]> {
+export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number, { mode, words, dayStart, preferVideo = false }: AnkiExportOptions): Promise<ExportedNote[]> {
   const { language } = tokenizer;
   const native = await getNativeLanguage(db, userId);
   const target = mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
@@ -58,7 +71,7 @@ export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number,
     .all();
   if (rows.length === 0) return [];
 
-  const examples = await firstExamples(db, userId, mode);
+  const examples = await firstExamples(db, userId, mode, preferVideo);
   const levels = new Map(
     (await db.rows<{ id: number; level: number }>(sql`SELECT lemma_id AS id, level FROM lemma_jlpt WHERE level IS NOT NULL`)).map((row) => [row.id, row.level]),
   );
@@ -75,7 +88,7 @@ export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number,
     else meanings.set(lemmaId, [row]);
   }
 
-  const notes: AnkiNote[] = [];
+  const notes: ExportedNote[] = [];
   for (const [index, { progress, lemma, form }] of rows.entries()) {
     // Bei tausenden Sätzen zwischendurch andere Anfragen bedienen
     if (index % 100 === 99) await new Promise<void>((resolve) => setImmediate(resolve));
@@ -106,9 +119,12 @@ export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number,
         "Sentence furigana": example ? ankiText(example.text, { bold, furigana: sentence }) : "",
         Source: example ? escapeHtml(example.source) : "",
         Level: level ? levelName(language, level) : "",
+        Audio: "",
+        Image: "",
       },
       tags: ["watchabulary", ...(level ? [`${language === "en" ? "cefr" : "jlpt"}-${levelName(language, level).toLowerCase()}`] : [])],
       schedule: scheduleOf(progress.card, dayStart),
+      scene: example?.scene ?? null,
     });
   }
   return notes;
@@ -138,18 +154,23 @@ interface Example {
   start: number;
   end: number;
   source: string;
+  scene: ExampleScene | null;
 }
 
-/** Je Wort im Trainer ein Satz: aus der frühesten Folge, darin der kürzeste. */
-async function firstExamples(db: Db, userId: number, mode: LearningMode): Promise<Map<number, Example>> {
+/** Je Wort im Trainer ein Satz: aus der frühesten Folge, darin der kürzeste. Nur aus Titeln, die das Konto sehen darf. */
+async function firstExamples(db: Db, userId: number, mode: LearningMode, preferVideo: boolean): Promise<Map<number, Example>> {
   const word = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const target = mode === "form" ? sql`form_id` : sql`lemma_id`;
-  const rows = await db.rows<Omit<Example, "source"> & SourceUnit & { id: number; title: string }>(sql`
-    SELECT id, text, position_start AS start, position_end AS "end", title, "unitType", "unitTitle", season, number FROM (
+  const rows = await db.rows<
+    Omit<Example, "source" | "scene"> & SourceUnit & Omit<ExampleScene, "itemId"> & { itemId: string | null; id: number; title: string }
+  >(sql`
+    SELECT id, text, position_start AS start, position_end AS "end", title, "unitType", "unitTitle", season, number,
+      "subtitleId", "itemId", "mediaSourceId", "startTime", "endTime" FROM (
       SELECT ${word} AS id, s.text, o.position_start, o.position_end, m.title, mu.type AS "unitType", mu.title AS "unitTitle", mu.season, mu.number,
+        s.id AS "subtitleId", mu.jellyfin_item_id AS "itemId", mu.jellyfin_media_source_id AS "mediaSourceId", s.start_time AS "startTime", s.end_time AS "endTime",
         row_number() OVER (
           PARTITION BY ${word}
-          ORDER BY mu.media_id, coalesce(nullif(mu.season, 0), 9000), coalesce(mu.number, 0), length(s.text), o.id
+          ORDER BY ${preferVideo ? sql`CASE WHEN mu.jellyfin_item_id IS NULL THEN 1 ELSE 0 END, ` : sql``}mu.media_id, coalesce(nullif(mu.season, 0), 9000), coalesce(mu.number, 0), length(s.text), o.id
         ) AS place
       FROM occurrences o
       JOIN word_forms wf ON wf.id = o.form_id
@@ -160,5 +181,14 @@ async function firstExamples(db: Db, userId: number, mode: LearningMode): Promis
         AND ${isVisible(userId, sql`mu.media_id`)}
     ) places WHERE place = 1
   `);
-  return new Map(rows.map(({ id, title, unitType, unitTitle, season, number, ...example }) => [id, { ...example, source: sourceLabel(title, { unitType, unitTitle, season, number }) }]));
+  return new Map(
+    rows.map(({ id, title, unitType, unitTitle, season, number, subtitleId, itemId, mediaSourceId, startTime, endTime, ...example }) => [
+      id,
+      {
+        ...example,
+        source: sourceLabel(title, { unitType, unitTitle, season, number }),
+        scene: itemId ? { subtitleId, itemId, mediaSourceId, startTime, endTime } : null,
+      },
+    ]),
+  );
 }

@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import ApiAccess from "../components/ApiAccess.vue";
 import AppearanceSettings from "../components/AppearanceSettings.vue";
 import LanguageForm from "../components/LanguageForm.vue";
+import AnkiExport from "../components/AnkiExport.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
 import { languageNames, levelTest } from "../languages";
@@ -161,6 +162,7 @@ async function linkOidc() {
     <AppearanceSettings />
 
     <ProgressBackup />
+    <AnkiExport />
 
     <PhoneSettings />
 

@@ -874,7 +874,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Backup und Anki -------------------------------------------------
 
-  registerBackupRoutes(app, { db, toolsFor, activeLanguages });
+  registerBackupRoutes(app, {
+    db,
+    toolsFor,
+    activeLanguages,
+    get jellyfin() {
+      return deps.jellyfin ?? null;
+    },
+    get jellyfinSession() {
+      return deps.jellyfinSession ?? null;
+    },
+  });
 
   // --- Jellyfin -------------------------------------------------------
 

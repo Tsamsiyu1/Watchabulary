@@ -1,14 +1,14 @@
 import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
-import { crc32, deflateRawSync } from "node:zlib";
 
 import type { LearningLanguage } from "../languages.js";
+import { zipWriter } from "./zip.js";
 
 /**
  * Baut eine Datei, die Anki direkt öffnet (.apkg): ein ZIP mit einer SQLite-Datenbank im Schema 11. Das ist das
  * ältere Format, das jede Anki-Version samt AnkiDroid und AnkiMobile einliest.
  */
-export const ankiFields = ["Word", "Reading", "Meaning", "Base form", "Grammar", "Sentence", "Sentence furigana", "Source", "Level"] as const;
+export const ankiFields = ["Word", "Reading", "Meaning", "Base form", "Grammar", "Sentence", "Sentence furigana", "Source", "Level", "Audio", "Image"] as const;
 export type AnkiField = (typeof ankiFields)[number];
 
 export interface AnkiNote {
@@ -21,7 +21,8 @@ export interface AnkiNote {
   schedule: { due: number; interval: number; reps: number; lapses: number } | null;
 }
 
-// Feste IDs: Daran erkennt Anki beim nächsten Import Stapel und Notiztyp wieder. Der Notiztyp darf sich nur mit neuer ID ändern.
+// Feste IDs: Daran erkennt Anki beim nächsten Import Stapel und Notiztyp wieder. Auch mit neuen Feldern behält der Notiztyp seine ID,
+// nur dann kann Anki vorhandene Notizen umstellen („Merge notetypes“). Jede solche Änderung kostet Nutzer aber diesen Schritt.
 const PACKAGES: Record<LearningLanguage, { modelId: number; deckId: number; name: string; levelField: string }> = {
   ja: { modelId: 1_766_400_000_001, deckId: 1_766_400_000_002, name: "Watchabulary", levelField: "JLPT" },
   en: { modelId: 1_766_400_000_003, deckId: 1_766_400_000_004, name: "Watchabulary English", levelField: "CEFR" },
@@ -41,13 +42,17 @@ const back = (lang: LearningLanguage, levelField: string) => `<div class="word" 
 {{#Grammar}}<div>{{Grammar}}</div>{{/Grammar}}
 {{#${levelField}}}<div>${levelField} {{${levelField}}}</div>{{/${levelField}}}
 {{#Source}}<div>{{Source}}</div>{{/Source}}
-</div>`;
+</div>
+{{#Image}}<div class="image">{{Image}}</div>{{/Image}}
+{{Audio}}`;
 const CSS = `.card { font-family: sans-serif; font-size: 20px; text-align: center; }
 .word { font-size: 44px; margin: 0.4em 0; }
 .sentence { font-size: 24px; margin: 0.6em 0; }
 .sentence b { color: #d97706; }
 .meaning { margin: 0.6em 0; }
-.details { font-size: 15px; opacity: 0.7; }`;
+.details { font-size: 15px; opacity: 0.7; }
+.image { margin: 0.8em 0; }
+.image img { max-width: 100%; border-radius: 8px; }`;
 
 const SCHEMA = `
 CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null,
@@ -127,11 +132,21 @@ const deckOptions = {
   lapse: { delays: [10], leechAction: 0, leechFails: 8, minInt: 1, mult: 0 },
 };
 
-/** `dayStart`: Beginn des heutigen Lerntags beim Nutzer */
-export function buildAnkiPackage(
-  notes: AnkiNote[],
-  { language, dayStart, now = new Date() }: { language: LearningLanguage; dayStart: Date; now?: Date },
-): Buffer {
+export interface CollectionOptions {
+  language: LearningLanguage;
+  /** Beginn des heutigen Lerntags beim Nutzer */
+  dayStart: Date;
+  now?: Date;
+}
+
+/** Fertige Datei ohne Ton und Bild. Mit beidem entsteht sie Stück für Stück in media-export.ts. */
+export function buildAnkiPackage(notes: AnkiNote[], options: CollectionOptions): Buffer {
+  const zip = zipWriter();
+  return Buffer.concat([zip.entry("collection.anki2", buildCollection(notes, options)), zip.entry("media", Buffer.from("{}")), zip.end()]);
+}
+
+/** Die Datenbank mit Notizen, Karten und Stapel */
+export function buildCollection(notes: AnkiNote[], { language, dayStart, now = new Date() }: CollectionOptions): Buffer {
   const { modelId, deckId, name: deckName } = PACKAGES[language];
   const db = new Database(":memory:");
   try {
@@ -172,42 +187,8 @@ export function buildAnkiPackage(
         }
       }
     })();
-    return zip({ "collection.anki2": db.serialize(), media: Buffer.from("{}") });
+    return db.serialize();
   } finally {
     db.close();
   }
-}
-
-/** Kleinstes gültiges ZIP, mehr als zwei Dateien ohne Sonderzeichen im Namen braucht es hier nicht. */
-function zip(files: Record<string, Buffer>): Buffer {
-  const local: Buffer[] = [];
-  const central: Buffer[] = [];
-  let offset = 0;
-  for (const [name, content] of Object.entries(files)) {
-    const data = deflateRawSync(content);
-    // Ab der benötigten Version für beide Verzeichnisse gleich. Datum: 1.1.1980
-    const shared = Buffer.alloc(26);
-    shared.writeUInt16LE(20, 0);
-    shared.writeUInt16LE(8, 4);
-    shared.writeUInt16LE(0x21, 8);
-    shared.writeUInt32LE(crc32(content), 10);
-    shared.writeUInt32LE(data.length, 14);
-    shared.writeUInt32LE(content.length, 18);
-    shared.writeUInt16LE(name.length, 22);
-
-    const start = Buffer.concat([Buffer.from("PK\x03\x04"), shared, Buffer.from(name), data]);
-    const rest = Buffer.alloc(14);
-    rest.writeUInt32LE(offset, 10);
-    central.push(Buffer.concat([Buffer.from("PK\x01\x02\x14\x00", "latin1"), shared, rest, Buffer.from(name)]));
-    local.push(start);
-    offset += start.length;
-  }
-  const directory = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06", "latin1");
-  end.writeUInt16LE(central.length, 8);
-  end.writeUInt16LE(central.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...local, directory, end]);
 }
