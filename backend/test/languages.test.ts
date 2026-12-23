@@ -30,6 +30,7 @@ const deepl: DeeplClient = {
     translations.push({ text, from, to });
     return `${to}(${text})`;
   },
+  translateMany: async (texts, languages) => await Promise.all(texts.map((text) => deepl.translate(text, "", languages))),
   usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }),
 };
 

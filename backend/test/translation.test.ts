@@ -97,12 +97,38 @@ describe("DeepL-Client", () => {
     expect(await client.translate("犬", "", JA_EN)).toBe("EN(犬).");
   });
 
-  it("wiederholt bei zu vielen Anfragen einmal", async () => {
-    const busy = fakeDeepl((_call, count) => (count === 1 ? status(429) : undefined));
+  it("wiederholt bei zu vielen Anfragen, aber nicht endlos", async () => {
+    const busy = fakeDeepl((_call, count) => (count < 4 ? status(429) : undefined));
     expect(await createDeeplClient({ apiKey: "k:fx", fetch: busy.fetch, retryDelayMs: 0 }).translate("犬", "", JA_EN)).toBe("EN(犬).");
     const always = fakeDeepl(() => status(529));
     await expect(createDeeplClient({ apiKey: "k:fx", fetch: always.fetch, retryDelayMs: 0 }).translate("犬", "", JA_EN)).rejects.toThrow(/Too many/);
-    expect(always.calls).toHaveLength(2);
+    expect(always.calls).toHaveLength(4);
+  });
+
+  it("übersetzt mehrere Texte mit einer Anfrage und ohne Kontext", async () => {
+    const all = (texts: string[]) => Response.json({ translations: texts.map((text) => ({ text: text === "leer" ? "" : `EN(${text})` })) });
+    const api = fakeDeepl((call) => all(call.body!.text));
+    expect(await createDeeplClient({ apiKey: "k:fx", fetch: api.fetch }).translateMany(["犬", "leer", "猫"], JA_EN)).toEqual(["EN(犬)", null, "EN(猫)"]);
+    expect(api.calls).toHaveLength(1);
+    expect(api.calls[0].body).not.toHaveProperty("context");
+
+    // Ein Text, den DeepL ablehnt, hält die anderen nicht auf
+    const picky = fakeDeepl((call) => (call.body!.text.includes("kaputt") ? status(400) : all(call.body!.text)));
+    expect(await createDeeplClient({ apiKey: "k:fx", fetch: picky.fetch }).translateMany(["犬", "鳥", "kaputt", "猫"], JA_EN)).toEqual(["EN(犬)", "EN(鳥)", null, "EN(猫)"]);
+  });
+
+  it("wartet im Hintergrund auch Serverfehler ab, bis es abgebrochen wird", async () => {
+    const api = fakeDeepl((_call, count) => (count === 1 ? status(503) : count < 6 ? status(429) : undefined));
+    let waits = 0;
+    const client = createDeeplClient({ apiKey: "k:fx", fetch: api.fetch, retryDelayMs: 0 });
+    expect(await client.translateMany(["犬"], JA_EN, { patience: { onWait: () => waits++ } })).toEqual(["EN(犬)."]);
+    expect(waits).toBe(5);
+
+    const stop = new AbortController();
+    const slow = createDeeplClient({ apiKey: "k:fx", fetch: fakeDeepl(() => status(429)).fetch, retryDelayMs: 60_000 });
+    const running = slow.translateMany(["犬"], JA_EN, { patience: { signal: stop.signal } });
+    stop.abort();
+    await expect(running).rejects.toThrow();
   });
 });
 

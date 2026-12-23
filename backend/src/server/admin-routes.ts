@@ -127,7 +127,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     run(reply, async () => {
       const language = await processingLanguage(request.body, request.userId);
       if (!(await toolsFor(language)).dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
-      if (!deps.words.processAll(language)) return reply.code(409).send({ error: "Words are already being processed" });
+      if (!(await deps.words.processAll(language))) return reply.code(409).send({ error: "Words are already being processed" });
       return reply.code(202).send(await deps.words.status(language));
     }),
   );

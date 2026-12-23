@@ -83,6 +83,8 @@ export interface AppDependencies {
   englishDictionary?: Dictionary | null;
   /** Optional: Installation und Stand der Wörterbücher für die Server-Einstellungen */
   dictionaryService?: DictionaryService;
+  /** Pause, bevor offene Wörter wieder zu DeepL gehen (für Tests) */
+  wordRetryMs?: number;
   /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
   staticDir?: string;
   /** Better Auth, siehe auth/auth.ts */
@@ -156,13 +158,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return deps.deepl ?? null;
     },
     dictionaryService: deps.dictionaryService,
+    retryAfterMs: deps.wordRetryMs,
   });
   const importWith: ImportWith = async (language, action) => {
     const tools = await toolsFor(language);
     const lastWord = await words.lastWord();
     const result = await action(tools);
     // Ohne Wörterbuch fehlt fast jede Bedeutung, das wäre für DeepL viel zu viel
-    if (tools.dictionary) words.processNew(language, lastWord);
+    if (tools.dictionary) await words.processNew(language, lastWord);
     else deps.dictionaryService?.complete(language);
     return result;
   };
@@ -804,6 +807,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   });
 
+  app.addHook("onReady", () => words.resume());
   app.addHook("onClose", () => words.close());
 
   // --- Administration -------------------------------------------------
