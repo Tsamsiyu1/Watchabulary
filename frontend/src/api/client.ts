@@ -674,6 +674,16 @@ export interface SentenceWord {
   functionWord: boolean;
 }
 
+/** Ein Satzmuster wie 〜てしまう im Satz der Lernkarte, erklärt in der eigenen Sprache */
+export interface SentencePattern {
+  id: string;
+  label: string;
+  /** Wie es im Satz steht */
+  text: string;
+  meaning: string;
+  explanation: string;
+}
+
 /** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
 export interface SceneRequest {
   itemId: string;
@@ -796,6 +806,7 @@ export const api = {
     request<SentenceMeaning[]>(`/api/subtitles/${example.subtitleId}/meanings?start=${example.positionStart}`),
   /** Alle Wörter eines Satzes mit Bedeutungen in der eigenen Sprache */
   sentenceWords: (subtitleId: number) => request<SentenceWord[]>(`/api/subtitles/${subtitleId}/words`),
+  sentenceGrammar: (subtitleId: number) => request<SentencePattern[]>(`/api/subtitles/${subtitleId}/grammar`),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
   createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
     request<{ id: number }>("/api/admin/users", json("POST", user)),

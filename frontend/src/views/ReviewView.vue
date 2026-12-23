@@ -8,6 +8,7 @@ import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
 import MeaningList from "../components/MeaningList.vue";
+import SentenceGrammar from "../components/SentenceGrammar.vue";
 import SentenceLookup from "../components/SentenceLookup.vue";
 import SentenceMeanings from "../components/SentenceMeanings.vue";
 import SentenceText from "../components/SentenceText.vue";
@@ -442,6 +443,8 @@ watch(
         <p v-else-if="translationError" class="muted hint">No translation of the sentence: {{ translationError }}</p>
         <MeaningList v-if="card.meanings.length" :meanings="card.meanings" :fits="translation?.fits ?? null" />
         <p v-else class="muted">No meaning in the dictionary.</p>
+
+        <SentenceGrammar v-if="card.examples[0]" :subtitle-id="card.examples[0].subtitleId" />
 
         <p v-for="entry in card.listNotes" :key="entry.list" class="flash-list-note">
           <span class="muted">{{ entry.list }}</span>
