@@ -14,8 +14,11 @@ const LINES_BEFORE = 3;
 const LINES_AFTER = 2;
 /** So viele verschiedene Sätze übersetzt der Vorschlag für ein Wort ohne Bedeutung */
 const SENTENCES_FOR_WORD = 3;
-/** So viele Sätze zeigt die Karte je Bedeutung */
-const EXAMPLES_PER_MEANING = 2;
+/**
+ * Für so viele Bedeutungen zeigt die Karte einen Satz, die häufigsten zuerst. Mit dem Satz oben sind es höchstens drei,
+ * weitere Bedeutungen stehen ohne Satz da.
+ */
+const MEANING_EXAMPLES = 2;
 /** Häufige Wörter stehen in sehr vielen Zeilen, so weit wird gesucht */
 const MAX_LINES = 500;
 
@@ -101,6 +104,8 @@ export const markedKey = (start: number, end: number) => `<w>${start}:${end}</w>
 
 /** Als Bedeutung steht ein Wort ohne den Artikel aus dem Satz */
 const withoutArticle = (text: string) => text.replace(/^(the|an?|der|die|das|den|dem|des|ein|eine[nmrs]?)\s+(?=\S)/i, "");
+
+const randomOf = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
@@ -250,8 +255,9 @@ export function createLineTranslator(db: Db) {
    */
   async function meanings(subtitleId: number, start: number, native: NativeLanguage, userId: number): Promise<SentenceMeaning[]> {
     const target = await db
-      .select({ id: lemmas.id, language: lemmas.language })
+      .select({ id: lemmas.id, language: lemmas.language, text: subtitles.text })
       .from(occurrences)
+      .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
       .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
       .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
       .where(and(eq(occurrences.subtitleId, subtitleId), eq(occurrences.positionStart, start)))
@@ -304,10 +310,11 @@ export function createLineTranslator(db: Db) {
       .where(and(eq(lemmaMeanings.lemmaId, target.id), eq(lemmaMeanings.language, MEANING_LANGUAGES[to])))
       .orderBy(asc(lemmaMeanings.position))
       .all();
-    return groupByMeaning([...examples.values()], known.map((row) => row.meaning), to).map(({ items, ...group }) => ({
+    return groupByMeaning([...examples.values()], known.map((row) => row.meaning), to).map(({ items, ...group }, index) => ({
       ...group,
       count: items.length,
-      examples: items.slice(0, EXAMPLES_PER_MEANING),
+      // Der Satz, um den es geht, steht schon auf der Karte
+      examples: index < MEANING_EXAMPLES ? [randomOf(items.filter((item) => item.text !== target.text)) ?? items[0]] : [],
     }));
   }
 

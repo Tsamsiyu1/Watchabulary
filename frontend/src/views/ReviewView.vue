@@ -449,17 +449,18 @@ watch(
           <span v-if="entry.note">{{ entry.note }}</span>
         </p>
 
-        <SentenceMeanings v-if="canTranslate && card.examples.length" :examples="card.examples" />
-
-        <ul v-if="card.examples.length > 1" class="flash-examples">
-          <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
-            <SentenceLookup :example="example" :can-translate="canTranslate" />
-            <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
-              {{ example.source }} · {{ positionLabel(example.unitType, example.startTime) }}
-            </RouterLink>
-            <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
-          </li>
-        </ul>
+        <!-- Mit dem Satz oben höchstens drei: nach Bedeutung, wenn es mehrere gibt, sonst die übrigen Beispiele -->
+        <SentenceMeanings :examples="card.examples" :can-translate="canTranslate">
+          <ul v-if="card.examples.length > 1" class="flash-examples">
+            <li v-for="example in card.examples.slice(1)" :key="example.subtitleId">
+              <SentenceLookup :example="example" :can-translate="canTranslate" />
+              <RouterLink :to="{ name: 'episode', params: { id: example.mediaUnitId } }" class="muted source">
+                {{ example.source }} · {{ positionLabel(example.unitType, example.startTime) }}
+              </RouterLink>
+              <button v-if="canPlay && example.jellyfinItemId" type="button" class="play" title="Watch scene" @click="play(example)">▶</button>
+            </li>
+          </ul>
+        </SentenceMeanings>
 
         <ReportWord :key="card.progressId" :progress-id="card.progressId" :word="card.text" :example="card.examples[0]" />
       </div>

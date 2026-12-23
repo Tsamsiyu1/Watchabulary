@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
@@ -6,7 +6,7 @@ import { jlptWords, learningProgress, lemmas, mediaUnits, users, wordForms, type
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { addToDeck, answerCard, getNextCard, getReviewCounts, getUpcomingExample, ratings } from "../src/review/review.js";
+import { addToDeck, answerCard, getNextCard, getOtherScene, getReviewCounts, getUpcomingExample, ratings } from "../src/review/review.js";
 import { jlptCards, type JlptChoice } from "../src/study/jlpt-cards.js";
 import { startStudy } from "../src/study/studies.js";
 import { setNewCardsPerDay } from "../src/users/settings.js";
@@ -127,6 +127,37 @@ describe("JLPT-Modus", () => {
     const predicted = await getUpcomingExample(db, userId, current.progressId, await scope(5));
     await answerCard(db, userId, current.progressId, ratings.easy, now);
     expect((await getNextCard(db, userId, await scope(5)))!.examples[0]).toEqual(predicted);
+  });
+
+  it("zeigt mit allen Videos auch Szenen aus Titeln, die der Nutzer nicht lernt, gelernte zuerst", async () => {
+    await db.update(mediaUnits).set({ jellyfinItemId: "item" }).where(eq(mediaUnits.id, second)).run();
+    await startStudy(db, userId, { mediaUnitId: first });
+    const cards = await scope(5);
+    const { id } = (await db.select().from(learningProgress).where(and(eq(learningProgress.userId, userId), eq(learningProgress.formId, await formId("猫")))).get())!;
+    const only = { ...cards, cards: [id], allVideos: true };
+    // Zwei lernt er nicht, aber nur dort gibt es ein Video
+    const card = (await getNextCard(db, userId, only))!;
+    expect(card).toMatchObject({ sceneCount: 1, examples: [{ source: "Zwei · S1E1", jellyfinItemId: "item" }, { source: "Eins · S1E1" }] });
+    expect((await getNextCard(db, userId, { ...only, allVideos: false }))!.sceneCount).toBe(0);
+
+    await db.update(mediaUnits).set({ jellyfinItemId: "studied" }).where(eq(mediaUnits.id, first)).run();
+    const both = (await getNextCard(db, userId, only))!;
+    expect(both).toMatchObject({ sceneCount: 2, examples: [{ jellyfinItemId: "studied" }, { jellyfinItemId: "item" }] });
+    expect(await getOtherScene(db, userId, id, { allVideos: true }, both.examples[0].subtitleId)).toMatchObject({ jellyfinItemId: "item" });
+    expect(await getOtherScene(db, userId, id, {}, both.examples[0].subtitleId)).toBeNull();
+  });
+
+  it("findet auch Wörter, die erst in späten Folgen vorkommen, in deren Reihenfolge", async () => {
+    for (let number = 2; number <= 24; number++) {
+      await importSubtitles(db, tokenizer, dictionary, {
+        content: srt([number === 23 ? "鳥だ。" : number === 24 ? "馬と鳥だ。" : "はい。"]),
+        media: { title: "Zwei", type: "anime" },
+        unit: { type: "episode", season: 1, number },
+      });
+    }
+    await db.delete(jlptWords).where(ne(jlptWords.jmdictId, "鳥")).run();
+    const card = (await getNextCard(db, userId, await scope(5)))!;
+    expect(card).toMatchObject({ text: "鳥", examples: [{ source: "Zwei · S1E23" }, { source: "Zwei · S1E24" }] });
   });
 
   it("zeigt entfernte Wörter nicht", async () => {

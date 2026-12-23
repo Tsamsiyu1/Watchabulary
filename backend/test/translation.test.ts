@@ -247,9 +247,10 @@ describe("Übersetzung auf der Lernkarte", () => {
     // Der letzte Satz bleibt unübersetzt und zählt deshalb nicht
     for (const line of lines.filter(({ text }) => text.startsWith("猫") && text !== "猫だ。")) await get(`/api/subtitles/${line.id}/translation?start=0&end=1`);
     const calls = api.calls.length;
+    // Je Bedeutung ein Satz, möglichst nicht der, der schon auf der Karte steht
     expect((await get(url)).json()).toMatchObject([
-      { meaning: "cat", inDictionary: true, count: 2, examples: [{ text: "猫がいた。", sentence: "The cat was here." }, { text: "猫が好き。" }] },
-      { meaning: "the wheelbarrow", inDictionary: false, count: 2, examples: [{ text: "猫を押す。" }, { text: "猫を運ぶ。" }] },
+      { meaning: "cat", inDictionary: true, count: 2, examples: [{ text: "猫が好き。", sentence: "I like cats." }] },
+      { meaning: "the wheelbarrow", inDictionary: false, count: 2, examples: [{ text: expect.stringMatching(/^猫を(押す|運ぶ)。$/) }] },
     ]);
     expect(api.calls).toHaveLength(calls);
     expect((await get(url, {})).statusCode).toBe(401);

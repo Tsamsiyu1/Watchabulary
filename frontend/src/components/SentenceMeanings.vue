@@ -5,14 +5,15 @@ import { api, type ReviewExample, type SentenceMeaning } from "../api/client";
 import { learningLanguage, nativeLanguage } from "../settings";
 import TranslatedSentence from "./TranslatedSentence.vue";
 
-/** Heißt das Wort in den Beispielsätzen Verschiedenes, stehen hier die Bedeutungen mit ihren Sätzen. */
-const props = defineProps<{ examples: ReviewExample[] }>();
+/** Heißt das Wort in den Beispielsätzen Verschiedenes, stehen hier die Bedeutungen mit ihren Sätzen, sonst der Slot. */
+const props = defineProps<{ examples: ReviewExample[]; canTranslate: boolean }>();
 
 const groups = ref<SentenceMeaning[]>([]);
 watch(
-  () => props.examples,
-  async (examples) => {
+  () => [props.examples, props.canTranslate] as const,
+  async ([examples, canTranslate]) => {
     groups.value = [];
+    if (!canTranslate || !examples.length) return;
     // Erst alle Beispiele der Karte übersetzen, danach kennt der Server ihre Bedeutungen. Ohne DeepL-Antwort fehlt nur dieser Satz.
     await Promise.allSettled(examples.map((example) => api.translateLine(example)));
     const found = await api.sentenceMeanings(examples[0]).catch(() => []);
@@ -41,4 +42,5 @@ watch(
       </li>
     </ul>
   </section>
+  <slot v-else />
 </template>

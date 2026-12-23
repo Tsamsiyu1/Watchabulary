@@ -4,7 +4,8 @@ import { mediaUnits } from "../db/schema.js";
 
 /**
  * Bedingung auf media_units: Der Nutzer lernt die Folge oder den Film mit „+ Study“. Videos zeigt die App nur aus
- * solchen, damit niemand Szenen aus etwas sieht, das er noch nicht schauen will.
+ * solchen, damit niemand Szenen aus etwas sieht, das er noch nicht schauen will. Ausnahme ist
+ * der JLPT-Modus (ReviewScope.allVideos).
  */
 export const isStudied = (userId: number): SQL => sql`EXISTS (
   SELECT 1 FROM studies AS study
