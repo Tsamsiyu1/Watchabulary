@@ -163,7 +163,7 @@ Beim Lernen einzelner Formen wird die Bedeutung passend gebeugt: してくれま
 
 Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint, und jede Zeile nur einmal (Tabelle `line_translations`).
 
-Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor, der Beispielsatz geht als Kontext mit. Auch diese Übersetzung wird gespeichert und kostet nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor und zeigt den Beispielsatz übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
 
 Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
@@ -457,7 +457,7 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
-| `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen (nur Admins) |
+| `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen, mit übersetztem Beispielsatz (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
 | `GET` | `/api/admin/version` | Laufende Version, im Docker-Image auch der Commit (nur Admins) |

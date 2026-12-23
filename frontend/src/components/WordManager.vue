@@ -42,6 +42,8 @@ const lookupError = ref<string | null>(null);
 const canTranslate = ref(false);
 /** Wort, das DeepL gerade übersetzt */
 const translating = ref<number | null>(null);
+/** Übersetzte Beispielsätze je Wort */
+const sentences = reactive(new Map<number, string>());
 
 const number = (value: number) => value.toLocaleString("en-US");
 const words = computed(() => page.value?.words ?? []);
@@ -143,12 +145,13 @@ async function lookup(word: AdminWord) {
   }
 }
 
-/** Öffnet das Formular mit der Übersetzung. Gespeichert wird sie erst, wenn der Admin sie bestätigt. */
+/** Übersetzt auch den Beispielsatz und öffnet das Formular mit der Bedeutung. Gespeichert wird sie erst, wenn der Admin sie bestätigt. */
 const translate = (word: AdminWord) =>
   run(async () => {
     translating.value = word.id;
     try {
-      const { meaning } = await api.translateWord(word.id);
+      const { meaning, sentence } = await api.translateWord(word.id);
+      sentences.set(word.id, sentence);
       if (editing.value !== word.id) edit(word);
       form.meanings = meaning;
     } finally {
@@ -246,12 +249,13 @@ onMounted(async () => {
             <p v-if="word.example" class="muted" lang="ja">
               {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
             </p>
+            <p v-if="sentences.has(word.id)" lang="en">{{ sentences.get(word.id) }}</p>
           </div>
           <div class="user-actions">
             <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
               ▶ Scene
             </button>
-            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate with DeepL" @click="translate(word)">
+            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate the word and its sentence with DeepL" @click="translate(word)">
               {{ translating === word.id ? "Translating …" : "Translate" }}
             </button>
             <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">

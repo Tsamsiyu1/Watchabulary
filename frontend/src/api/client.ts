@@ -668,7 +668,7 @@ export const api = {
   lookupWord: (word: string, pos: string) =>
     request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ word, pos })}`),
   /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */
-  translateWord: (id: number) => request<{ meaning: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
+  translateWord: (id: number) => request<{ meaning: string; sentence: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
   installDictionary: () => request<DictionaryStatus>("/api/admin/dictionary/install", { method: "POST" }),
   setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),
