@@ -124,6 +124,26 @@ export interface JlptVocabularyItem extends Omit<VocabularyItem, "firstStartTime
   hasScene: boolean;
 }
 
+/** Ein Kanji mit den eigenen Wörtern, in denen es vorkommt */
+export interface KanjiDetails {
+  character: string;
+  meanings: string[];
+  /** Ein Punkt trennt die Okurigana ab: た.べる */
+  on: string[];
+  kun: string[];
+  strokeCount: number | null;
+  /** 1 bis 6 Grundschule, 8 übrige Jōyō-Kanji, 9 und 10 Kanji für Namen */
+  grade: number | null;
+  frequency: number | null;
+  /** Das Kanji allein als Wort */
+  word: { reading: string | null; meanings: string[] } | null;
+  /** Striche in Schreibreihenfolge als SVG-Pfade, 109 × 109 */
+  strokes: string[] | null;
+  words: JlptVocabularyItem[];
+  /** false, solange Lesungen und Bedeutungen noch nicht geladen sind */
+  installed: boolean;
+}
+
 /** Folge, aus der ein Wort einer Vokabelliste stammt */
 export interface WordSource {
   title: string;
@@ -406,6 +426,8 @@ export interface ServerSettings {
   jellyfinApiKeySet: boolean;
   /** Konto einer Anmeldung von früher, die ein API-Schlüssel ablösen soll */
   jellyfinAccount: string | null;
+  autoImport: AutoImportMode;
+  autoImportSeries: number[] | null;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
   jimakuConfigured: boolean;
@@ -427,7 +449,26 @@ export interface ServerSettings {
   /** Sekunden, die eine Szene vor und nach ihrer Untertitelzeile läuft */
   sceneLeadIn: number;
   sceneLeadOut: number;
+  /** Nicht nur Admins dürfen ganze Folgen und Filme schauen */
+  watchForEveryone: boolean;
   locked: string[];
+}
+
+/** Neue Folgen aus Jellyfin: gar nicht, nur mit vorhandenen Untertiteln oder auch mit welchen aus dem Netz */
+export type AutoImportMode = "off" | "tracks" | "online";
+
+export interface AutoImportStatus {
+  mode: AutoImportMode;
+  /** Neue Serien sind von selbst dabei */
+  allSeries: boolean;
+  series: { id: number; title: string; language: LearningLanguage; enabled: boolean }[];
+  running: boolean;
+  checkedAt: string | null;
+  error: string | null;
+  /** Neue Folgen, für die es noch keine Untertitel gibt */
+  waiting: { mediaId: number; title: string; season: number | null; number: number; name: string; reason: string; nextTry: string }[];
+  /** Neue Wörter warten, weil das DeepL-Kontingent knapp ist */
+  wordsHeldBack: boolean;
 }
 
 export type VideoQuality = "480p" | "720p" | "1080p" | "original";
@@ -691,8 +732,12 @@ export interface SentenceMeaning {
   examples: TranslatedExample[];
 }
 
-/** Ein Wort im Satz der Lernkarte */
+/** Ein Wort im Satz der Lernkarte oder im Untertitel */
 export interface SentenceWord {
+  /** Was davon gelernt wird, je nach Lernmodus die Form oder die Grundform */
+  kind: LearningMode;
+  id: number;
+  stage: Stage;
   /** UTF-16-Offsets im Satz */
   start: number;
   end: number;
@@ -740,6 +785,18 @@ export interface PreparedScene {
   start: number;
   end: number;
 }
+
+/** Ganze Folge oder Film, bereit zum Schauen */
+export interface PreparedEpisode {
+  id: string;
+  /** Sekunden */
+  duration: number;
+  /** Mehr gibt der Admin nicht frei */
+  maxQuality: VideoQuality;
+}
+
+/** Untertitelzeile im Player */
+export type SubtitleLine = ContextLine & Pick<ReviewExample, "furigana">;
 
 /** Lädt die Liste als Datei herunter */
 export const listExportUrl = (id: number) => `/api/lists/${id}/export`;
@@ -801,6 +858,10 @@ export const api = {
     request<LearningStats>(`/api/stats?${timeZoneQuery()}`),
   getSettings: () => request<Settings>("/api/settings"),
   prepareScene: (subtitleId: number) => request<PreparedScene>(`/api/jellyfin/scenes/${subtitleId}`, { method: "POST" }),
+  /** Eine ganze Folge schauen, `quality` ist die Obergrenze dieses Geräts */
+  prepareEpisode: (unitId: number, quality?: VideoQuality) =>
+    request<PreparedEpisode>(`/api/media-units/${unitId}/playback`, json("POST", { quality })),
+  getLines: (unitId: number) => request<SubtitleLine[]>(`/api/media-units/${unitId}/lines`),
   /** Jellyfin soll aufhören, das Video umzuwandeln */
   stopJellyfinPlayback: (id: string) => request<void>(`/api/jellyfin/playback/${id}`, { method: "DELETE", keepalive: true }),
   saveSettings: (settings: Partial<Settings>) => request<Settings>("/api/settings", json("PUT", settings)),
@@ -820,7 +881,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut" | "watchForEveryone">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -833,6 +894,8 @@ export const api = {
       bookorbitApiKey?: string | null;
     },
   ) => request<ServerSettings>("/api/admin/settings", json("PUT", patch)),
+  autoImport: () => request<AutoImportStatus>("/api/admin/auto-import"),
+  checkAutoImport: () => request<AutoImportStatus>("/api/admin/auto-import/check", { method: "POST" }),
   deeplUsage: () => request<DeeplUsage>("/api/admin/deepl/usage"),
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>
@@ -947,6 +1010,7 @@ export const api = {
   getUnitPositions: (id: number) => request<WordPositions>(`/api/media-units/${id}/positions`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
   jlptVocabulary: (level: number) => request<{ mode: LearningMode; items: JlptVocabularyItem[] }>(`/api/jlpt/${level}/vocabulary`),
+  kanji: (character: string) => request<KanjiDetails>(`/api/kanji/${encodeURIComponent(character)}`),
   lists: () => request<VocabularyListSummary[]>("/api/lists"),
   getList: (id: number) => request<VocabularyListSummary & { mode: LearningMode; items: ListVocabularyItem[] }>(`/api/lists/${id}`),
   createList: (details: Partial<ListDetails> & { name: string }) => request<{ id: number }>("/api/lists", json("POST", details)),
@@ -973,7 +1037,8 @@ export const api = {
   overallProgress: () => request<OverallProgress>("/api/progress"),
   /** Löscht ein ganzes Werk, z. B. ein Buch mit allen Kapiteln */
   deleteMedia: (id: number) => request<void>(`/api/media/${id}`, { method: "DELETE" }),
-  getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string }>(`/api/media-units/${id}`),
+  /** watchable: Dieser Nutzer darf die ganze Folge schauen */
+  getMediaUnit: (id: number) => request<MediaUnit & { mediaTitle: string; watchable: boolean }>(`/api/media-units/${id}`),
   deleteMediaUnit: (id: number) => request<void>(`/api/media-units/${id}`, { method: "DELETE" }),
 
   /** Wie viel man von einer Folge versteht und welche Wörter vorher am meisten bringen */

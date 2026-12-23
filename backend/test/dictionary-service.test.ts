@@ -38,6 +38,18 @@ const names = {
   ],
 };
 
+const kanji = {
+  characters: [
+    {
+      literal: "犬",
+      misc: { grade: 1, strokeCounts: [4], frequency: 1326 },
+      readingMeaning: {
+        groups: [{ readings: [{ type: "pinyin", value: "quan3" }, { type: "ja_on", value: "ケン" }, { type: "ja_kun", value: "いぬ" }], meanings: [{ lang: "en", value: "dog" }, { lang: "fr", value: "chien" }] }],
+      },
+    },
+  ],
+};
+
 /** TAR mit einer Datei, davor ein Kopfeintrag, wie ihn manche Programme schreiben. */
 function tgz(content: object): Buffer {
   const entry = (name: string, type: string, body: Buffer) => {
@@ -54,10 +66,11 @@ function tgz(content: object): Buffer {
 const BASE = "https://github.com/scriptin/jmdict-simplified/releases/download/1/";
 let damaged = false;
 let offline = false;
+let withKanji = true;
 const fakeFetch = (async (input: string | URL | Request) => {
   if (offline) throw new TypeError("fetch failed");
   const url = String(input);
-  const files = { "jmdict-all-1.json.tgz": tgz(words), "jmnedict-all-1.json.tgz": tgz(names) };
+  const files = { "jmdict-all-1.json.tgz": tgz(words), "jmnedict-all-1.json.tgz": tgz(names), ...(withKanji ? { "kanjidic2-all-1.json.tgz": tgz(kanji) } : {}) };
   if (url.startsWith("https://api.github.com/")) {
     const assets = Object.entries(files).map(([name, data]) => ({
       name,
@@ -67,7 +80,7 @@ const fakeFetch = (async (input: string | URL | Request) => {
     }));
     return Response.json({ tag_name: "1", assets });
   }
-  return new Response(new Uint8Array(files[url.replace(BASE, "") as keyof typeof files]));
+  return new Response(new Uint8Array(files[url.replace(BASE, "") as keyof typeof files]!));
 }) as typeof fetch;
 
 let tokenizer: Tokenizer;
@@ -81,6 +94,8 @@ const create = () =>
     db,
     jmdict: { dbPath: join(dir, "db"), jsonPath: join(dir, "jmdict-all.json") },
     jmnedict: { dbPath: join(dir, "names"), jsonPath: join(dir, "jmnedict-all.json") },
+    kanjidic: { dataPath: join(dir, "kanjidic.json"), jsonPath: join(dir, "kanjidic2-all.json") },
+    kanjidicMinEntries: 1,
     languages: ["eng"],
     fetch: fakeFetch,
   });
@@ -99,6 +114,7 @@ afterAll(() => tokenizer.close());
 beforeEach(async () => {
   damaged = false;
   offline = false;
+  withKanji = true;
   dir = mkdtempSync(join(tmpdir(), "dictionary-"));
   db = await createTestDb();
   const result = await importSubtitles(db, tokenizer, null, {
@@ -188,6 +204,38 @@ describe("Wörterbuch des Servers", () => {
     await service.idle();
     expect(await service.status()).toMatchObject({ languages: { ja: { installed: false } }, running: null, error: expect.stringContaining("damaged") });
     expect(existsSync(join(dir, "db"))).toBe(false);
+  });
+
+  it("lädt die Kanji-Daten mit und holt sie nach, wenn das Wörterbuch älter ist", async () => {
+    withKanji = false;
+    service.install("ja");
+    await service.idle();
+    // Ohne Kanji-Daten geht das Wörterbuch trotzdem
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: true, words: { withoutMeaning: 0 } } }, error: expect.stringContaining("kanji") });
+    expect(service.kanjidic).toBeNull();
+    await service.close();
+
+    offline = true;
+    service = create();
+    await service.start();
+    await service.idle();
+    expect(await service.status()).toMatchObject({ languages: { ja: { installed: true } }, error: null });
+    await service.close();
+
+    offline = false;
+    withKanji = true;
+    service = create();
+    await service.start();
+    await service.idle();
+    expect(service.kanjidic?.get("犬")).toEqual({ on: ["ケン"], kun: ["いぬ"], meanings: { de: [], en: ["dog"] }, strokeCount: 4, grade: 1, frequency: 1326 });
+    await service.close();
+
+    // Danach liegen sie auf der Platte
+    offline = true;
+    service = create();
+    await service.start();
+    await service.idle();
+    expect(service.kanjidic?.has("犬")).toBe(true);
   });
 
   it("nutzt eine von Hand abgelegte Datei", async () => {

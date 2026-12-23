@@ -5,16 +5,17 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookH
 
 import type { Db } from "../db/index.js";
 import { media, mediaUnits, subtitles } from "../db/schema.js";
-import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
+import { importJellyfinItem, subtitleQueryFor } from "../import/import-jellyfin.js";
+import { ImportConflictError, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
-import { createScenePlaybacks, cutScene, newPlaybackId, qualityQuery, type SceneSettings } from "../jellyfin/scene.js";
+import { createScenePlaybacks, cutScene, lowerQuality, newPlaybackId, qualityQuery, videoQualities, type SceneSettings, type ScenePlayback, type VideoQuality } from "../jellyfin/scene.js";
 import { toLearningLanguage, type LearningLanguage } from "../languages.js";
 import type { ImportWith } from "../lib/language-tools.js";
 import { isWrittenIn } from "../lib/text-language.js";
-import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
+import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
 import { isVisible } from "../users/access.js";
 import { getLearningLanguage } from "../users/settings.js";
-import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
+import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
   db: Db;
@@ -27,6 +28,8 @@ export interface JellyfinRouteDeps {
   readonly subtitleProviders: SubtitleProvider[];
   /** Bildqualität, Vor- und Nachlauf der Szenen */
   readonly sceneSettings: SceneSettings;
+  /** Ganze Folgen und Filme auch für Nutzer ohne Admin-Rechte */
+  readonly watchForEveryone: boolean;
   /** Altersfreigabe eines gerade importierten Titels holen, scheitert nie */
   rateNewTitle: (mediaId: number) => Promise<void>;
   /** Hook für Routen, die die gemeinsame Bibliothek ändern */
@@ -70,7 +73,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   const audioTracks = new Map<string, number | null>();
 
   /** Einstellungen für die Umwandlung im Browser, die legt der Server fest */
-  function playbackQuery(userId: number, options: { mediaSourceId: string; playSessionId: string; audio: number | null }) {
+  function playbackQuery(userId: number, options: { mediaSourceId: string; playSessionId: string; audio: number | null; quality?: VideoQuality }) {
     const query = new URLSearchParams({
       MediaSourceId: options.mediaSourceId,
       DeviceId: `watchabulary-${userId}`,
@@ -79,13 +82,56 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       AudioCodec: "aac",
       TranscodingMaxAudioChannels: "2",
       SegmentContainer: "ts",
-      ...qualityQuery(deps.sceneSettings.videoQuality),
+      ...qualityQuery(options.quality ?? deps.sceneSettings.videoQuality),
       BreakOnNonKeyFrames: "true",
       SubtitleMethod: "Drop",
     });
     if (options.audio !== null) query.set("AudioStreamIndex", String(options.audio));
     return query;
   }
+
+  /**
+   * Playlist des ganzen Videos mit der Tonspur in der Lernsprache. null, wenn Jellyfin keine Datei dazu hat. Die ID
+   * wird auch die der Wiedergabe.
+   */
+  async function loadPlaylist(
+    jf: { client: JellyfinClient; session: JellyfinSession },
+    userId: number,
+    id: string,
+    video: { itemId: string; mediaSourceId: string | null; language: LearningLanguage; quality?: VideoQuality },
+  ): Promise<string | null> {
+    const { itemId, mediaSourceId, language } = video;
+    const trackKey = `${itemId}:${mediaSourceId ?? ""}:${language}`;
+    if (!audioTracks.has(trackKey)) {
+      const sources = await jf.client.mediaSources(jf.session, itemId, language);
+      const source = sources.find((s) => s.id === mediaSourceId) ?? sources[0];
+      if (!source) return null;
+      audioTracks.set(trackKey, source.audioIndex);
+    }
+
+    const query = playbackQuery(userId, {
+      mediaSourceId: mediaSourceId ?? itemId,
+      playSessionId: id,
+      audio: audioTracks.get(trackKey) ?? null,
+      quality: video.quality,
+    });
+    const load = async (path: string) => {
+      const response = await jf.client.fetchRaw(jf.session, `/Videos/${itemId}/${path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new JellyfinError(`Jellyfin could not prepare the video (${response.status})`);
+      return await response.text();
+    };
+    const variant = (await load(`master.m3u8?${query}`)).split(/\r?\n/).find((text) => text && !text.startsWith("#"));
+    if (!variant || !/^main\.m3u8(\?|$)/.test(variant)) throw new JellyfinError("Unexpected response from Jellyfin");
+    return await load(variant);
+  }
+
+  /** Merkt sich einen Ausschnitt für den Nutzer. Danach gibt der Server genau dessen Stücke heraus. */
+  function share(id: string, userId: number, playback: ScenePlayback) {
+    if (!playback.segments.every((uri) => VIDEO_PATH.test(uri.split("?")[0]))) throw new JellyfinError("Unexpected response from Jellyfin");
+    scenes.add(id, userId, playback);
+  }
+
+  const mayWatch = (request: FastifyRequest) => request.isAdmin || deps.watchForEveryone;
 
   /** Antwort von Jellyfin an den Browser weiterreichen */
   function relay(response: Response, reply: FastifyReply, cacheControl?: string) {
@@ -159,27 +205,9 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
       const provider = deps.subtitleProviders.find((p) => p.name.toLowerCase() === source);
       if (!provider?.languages.includes(language)) return { results: [], providers: null, configured: false };
 
-      const query = async (): Promise<SubtitleQuery | null> => {
-        const item = await jf.client.item(jf.session, itemId);
-        if (!item) return null;
-        const isEpisode = item.type === "Episode";
-        const work = isEpisode ? item.seriesId && (await jf.client.item(jf.session, item.seriesId)) : item;
-        return {
-          language,
-          type: isEpisode ? "episode" : "movie",
-          title: (isEpisode ? item.seriesName : item.name) ?? "",
-          originalTitle: (work && work.originalTitle) || null,
-          imdbId: (work && work.imdbId) || null,
-          tmdbId: (work && work.tmdbId) || null,
-          anilistId: (work && work.anilistId) || null,
-          year: isEpisode ? null : item.year,
-          season: item.season,
-          episode: item.episode,
-        };
-      };
-
-      const wanted = await query();
-      return { results: wanted ? await provider.search(wanted) : [], providers: null, configured: true };
+      const item = await jf.client.item(jf.session, itemId);
+      const results = item ? await provider.search(await subtitleQueryFor(jf.client, jf.session, item, language)) : [];
+      return { results, providers: null, configured: true };
     },
   );
 
@@ -253,21 +281,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     const isMovie = item.type === "Movie";
 
     try {
-      const result = await importWith(language, ({ tokenizer, dictionary }) => importSubtitles(db, tokenizer, dictionary, {
+      const result = await importJellyfinItem(db, importWith, {
+        item,
+        source,
         content,
+        language,
         media: { title: isMovie ? item.name : item.seriesName || item.name, type: isMovie ? "movie" : type },
-        unit: {
-          type: isMovie ? "movie" : "episode",
-          season: isMovie ? null : item.season,
-          number: isMovie ? null : item.episode,
-          title: isMovie ? null : item.name,
-        },
         replace,
-      }));
-      await linkMediaUnitToJellyfin(db, result.mediaUnitId, item.id, source.id);
-      await setJellyfinArtwork(db, result.mediaUnitId, {
-        mediaItemId: isMovie ? item.id : item.seriesId,
-        seasonId: isMovie ? null : item.seasonId,
       });
       await deps.rateNewTitle(result.mediaId);
       return reply.code(201).send(result);
@@ -349,43 +369,52 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
           .get()
       : undefined;
     if (!line?.itemId) return reply.code(404).send({ error: "There is no video for this line" });
-    const { itemId, language } = line;
-
-    const trackKey = `${itemId}:${line.mediaSourceId ?? ""}:${language}`;
-    if (!audioTracks.has(trackKey)) {
-      const sources = await jf.client.mediaSources(jf.session, itemId, language);
-      const source = sources.find((s) => s.id === line.mediaSourceId) ?? sources[0];
-      if (!source) return reply.code(404).send({ error: "This episode has no video file in Jellyfin" });
-      audioTracks.set(trackKey, source.audioIndex);
-    }
-
     const id = newPlaybackId();
-    const query = playbackQuery(request.userId, {
-      mediaSourceId: line.mediaSourceId ?? itemId,
-      playSessionId: id,
-      audio: audioTracks.get(trackKey) ?? null,
-    });
-    const load = async (path: string) => {
-      const response = await jf.client.fetchRaw(jf.session, `/Videos/${itemId}/${path}`, { signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new JellyfinError(`Jellyfin could not prepare the video (${response.status})`);
-      return await response.text();
-    };
-    const variant = (await load(`master.m3u8?${query}`)).split(/\r?\n/).find((text) => text && !text.startsWith("#"));
-    if (!variant || !/^main\.m3u8(\?|$)/.test(variant)) throw new JellyfinError("Unexpected response from Jellyfin");
-    const clip = cutScene(await load(variant), line.startTime, line.endTime, deps.sceneSettings);
+    const { itemId, mediaSourceId, language } = line;
+    const playlist = await loadPlaylist(jf, request.userId, id, { itemId, mediaSourceId, language });
+    if (playlist === null) return reply.code(404).send({ error: "This episode has no video file in Jellyfin" });
+    const clip = cutScene(playlist, line.startTime, line.endTime, deps.sceneSettings);
     if (!clip) return reply.code(404).send({ error: "This line is outside the video" });
-    if (!clip.segments.every((uri) => VIDEO_PATH.test(uri.split("?")[0]))) throw new JellyfinError("Unexpected response from Jellyfin");
-
-    scenes.add(id, request.userId, { ...clip, itemId });
+    share(id, request.userId, { ...clip, itemId });
     return reply.code(201).send({ id, offset: clip.offset, start: clip.start, end: clip.end });
   });
 
-  /** Playlist (scene.m3u8) und Videostücke (0.ts, 1.ts, …) einer vorbereiteten Szene */
+  /**
+   * Eine ganze Folge oder einen Film schauen. Wer keine Admin-Rechte hat, darf das nur, wenn der Admin es erlaubt,
+   * und nur bei Titeln, die für ihn freigegeben sind. `quality` ist die Obergrenze des Geräts.
+   */
+  app.post<{ Params: { id: string }; Body: { quality?: string } | null }>("/api/media-units/:id/playback", async (request, reply) => {
+    if (!mayWatch(request)) return reply.code(403).send({ error: "Only admins can watch whole episodes on this server" });
+    const jf = session(reply);
+    if (!jf) return reply;
+    const unitId = Number(request.params.id);
+    const unit = Number.isInteger(unitId) ? await getMediaUnit(db, unitId, request.userId) : null;
+    if (!unit?.jellyfinItemId) return reply.code(404).send({ error: "There is no video for this title" });
+    const allowed = deps.sceneSettings.videoQuality;
+    const wanted = videoQualities.find((quality) => quality === request.body?.quality) ?? allowed;
+
+    const id = newPlaybackId();
+    const playlist = await loadPlaylist(jf, request.userId, id, {
+      itemId: unit.jellyfinItemId,
+      mediaSourceId: unit.jellyfinMediaSourceId,
+      language: unit.mediaLanguage,
+      quality: lowerQuality(wanted, allowed),
+    });
+    const clip = playlist && cutScene(playlist, 0, Number.POSITIVE_INFINITY);
+    if (!clip) return reply.code(404).send({ error: "This title has no video file in Jellyfin" });
+    share(id, request.userId, { ...clip, itemId: unit.jellyfinItemId, mediaUnitId: unit.id });
+    return reply.code(201).send({ id, duration: clip.end, maxQuality: allowed });
+  });
+
+  /** Playlist (scene.m3u8) und Videostücke (0.ts, 1.ts, …) einer vorbereiteten Szene oder Folge */
   app.get<{ Params: { id: string; file: string } }>("/api/jellyfin/playback/:id/:file", async (request, reply) => {
     const jf = session(reply);
     if (!jf) return reply;
     const scene = scenes.get(request.params.id, request.userId);
     if (!scene) return reply.code(404).send({ error: "This scene is no longer available" });
+    if (scene.mediaUnitId !== undefined && !(mayWatch(request) && (await getMediaUnit(db, scene.mediaUnitId, request.userId)))) {
+      return reply.code(403).send({ error: "This title is not shared with you" });
+    }
     if (request.params.file === "scene.m3u8") {
       return reply.header("content-type", "application/vnd.apple.mpegurl").header("cache-control", "no-store").send(scene.playlist);
     }

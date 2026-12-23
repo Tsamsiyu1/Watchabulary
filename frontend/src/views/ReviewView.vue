@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest, type TypedResult } from "../api/client";
 import JlptBadge from "../components/JlptBadge.vue";
 import FuriganaText from "../components/FuriganaText.vue";
+import KanjiLinks from "../components/KanjiLinks.vue";
 import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
@@ -497,6 +498,7 @@ watch(
         <MeaningList v-if="card.meanings.length" :meanings="card.meanings" :fits="translation?.fits ?? null" />
         <p v-else class="muted">No meaning in the dictionary.</p>
 
+        <KanjiLinks :text="card.baseForm" />
         <SentenceGrammar v-if="card.examples[0]" :subtitle-id="card.examples[0].subtitleId" />
 
         <p v-for="entry in card.listNotes" :key="entry.list" class="flash-list-note">

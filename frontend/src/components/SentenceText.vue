@@ -8,10 +8,12 @@ import FuriganaText from "./FuriganaText.vue";
 
 /**
  * Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an
- * seiner Stelle. Die Wörter in `words` lassen sich anklicken.
+ * seiner Stelle. Die Wörter in `words` lassen sich anklicken. Ohne Position (im Player) ist nichts hervorgehoben.
  */
-const props = defineProps<{ example: ReviewExample; wordOnly?: boolean; gap?: boolean; words?: SentenceWord[]; selected?: SentenceWord | null }>();
+const props = defineProps<{ example: Example; wordOnly?: boolean; gap?: boolean; words?: SentenceWord[]; selected?: SentenceWord | null }>();
 const emit = defineEmits<{ select: [word: SentenceWord] }>();
+
+type Example = Pick<ReviewExample, "text" | "furigana"> & Partial<Pick<ReviewExample, "positionStart" | "positionEnd">>;
 
 interface Piece {
   text: string;
@@ -42,12 +44,12 @@ function pieces(from: number, to: number): Piece[] {
 }
 
 const segments = computed<Segment[]>(() => {
-  const { text, positionStart, positionEnd } = props.example;
+  const { text, positionStart = -1, positionEnd = -1 } = props.example;
   if (props.wordOnly) return [{ start: positionStart, pieces: pieces(positionStart, positionEnd), marked: true, word: null }];
 
   // Das Wort der Karte bleibt auch dann hervorgehoben, wenn es nicht unter den anklickbaren ist
   const ranges: { start: number; end: number; word: SentenceWord | null }[] = (props.words ?? []).map((word) => ({ start: word.start, end: word.end, word }));
-  if (!ranges.some((range) => range.start < positionEnd && range.end > positionStart)) ranges.push({ start: positionStart, end: positionEnd, word: null });
+  if (positionStart >= 0 && !ranges.some((range) => range.start < positionEnd && range.end > positionStart)) ranges.push({ start: positionStart, end: positionEnd, word: null });
   ranges.sort((a, b) => a.start - b.start);
 
   const result: Segment[] = [];

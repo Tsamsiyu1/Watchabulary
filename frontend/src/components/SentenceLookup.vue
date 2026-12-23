@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
-import { api, type LineTranslation, type ReviewExample, type SentenceWord } from "../api/client";
-import { nativeLanguage } from "../settings";
-import FuriganaText from "./FuriganaText.vue";
-import MeaningList from "./MeaningList.vue";
+import { api, type ReviewExample, type SentenceWord } from "../api/client";
 import SentenceText from "./SentenceText.vue";
+import WordInfo from "./WordInfo.vue";
 
 /** Beispielsatz, in dem man jedes Wort anklicken kann. Was es bedeutet, steht dann direkt darunter. */
 const props = defineProps<{
@@ -16,7 +14,6 @@ const props = defineProps<{
 
 const words = ref<SentenceWord[]>([]);
 const selected = ref<SentenceWord | null>(null);
-const translation = ref<LineTranslation | null>(null);
 const error = ref<string | null>(null);
 
 watch(
@@ -36,32 +33,15 @@ watch(
 );
 
 /** Noch einmal auf dasselbe Wort schließt es wieder. */
-async function select(word: SentenceWord) {
-  translation.value = null;
+function select(word: SentenceWord) {
   selected.value = selected.value === word ? null : word;
-  // Einzelne Partikel und Artikel lassen sich nicht sinnvoll übersetzen
-  if (!selected.value || !props.canTranslate || word.functionWord) return;
-  const { subtitleId } = props.example;
-  // Die Übersetzung ist eine Zugabe, ohne sie bleiben die Bedeutungen aus dem Wörterbuch
-  const result = await api.translateLine({ subtitleId, positionStart: word.start, positionEnd: word.end }).catch(() => null);
-  if (selected.value === word) translation.value = result;
 }
 </script>
 
 <template>
   <div>
     <SentenceText :example="example" :words="words" :selected="selected" @select="select" />
-    <div v-if="selected" class="word-info" aria-live="polite">
-      <p class="word-info-head">
-        <FuriganaText class="word-info-word" :text="selected.baseForm" :reading="selected.reading" />
-        <span v-if="selected.grammar" class="muted">{{ selected.grammar }}</span>
-        <button type="button" class="word-info-close" aria-label="Close" @click="selected = null">×</button>
-      </p>
-      <p v-if="translation" :lang="nativeLanguage"><span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong></p>
-      <MeaningList v-if="selected.meanings.length" :meanings="selected.meanings" :fits="translation?.fits ?? null" />
-      <p v-else-if="!translation" class="muted">No meaning in the dictionary.</p>
-      <p v-if="selected.baseMeanings.length" class="muted">Base form: {{ selected.baseMeanings.slice(0, 3).join("; ") }}</p>
-    </div>
+    <WordInfo v-if="selected" :word="selected" :subtitle-id="example.subtitleId" :can-translate="canTranslate" @close="selected = null" />
     <p v-if="error" class="muted hint">Could not load the words of this sentence: {{ error }}</p>
   </div>
 </template>

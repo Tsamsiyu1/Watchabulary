@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+
+import { api, type KanjiDetails } from "../api/client";
+import { currentUser } from "../auth";
+import { closeKanji, kanjiTrail, previousKanji } from "../kanji";
+import { stageLabels } from "../stages";
+import { nativeLanguage } from "../settings";
+import FuriganaText from "./FuriganaText.vue";
+import KanjiLinks from "./KanjiLinks.vue";
+import ModalDialog from "./ModalDialog.vue";
+import StrokeOrder from "./StrokeOrder.vue";
+
+/** Ein Kanji mit Bedeutungen, Lesungen, Strichfolge und den eigenen Wörtern damit. Liegt über der Seite, damit eine Lernkarte offen bleibt. */
+const props = defineProps<{ character: string }>();
+
+const details = ref<KanjiDetails | null>(null);
+const error = ref<string | null>(null);
+const top = ref<HTMLElement>();
+
+/** So viele Wörter stehen gleich da, bei häufigen Kanji sind es sonst sehr viele */
+const FIRST = 20;
+const showAll = ref(false);
+
+watch(
+  () => props.character,
+  async (character) => {
+    details.value = null;
+    error.value = null;
+    showAll.value = false;
+    top.value?.scrollIntoView({ block: "end" });
+    try {
+      const found = await api.kanji(character);
+      if (props.character === character) details.value = found;
+    } catch (e) {
+      if (props.character === character) error.value = e instanceof Error ? e.message : String(e);
+    }
+  },
+  { immediate: true },
+);
+
+const previous = computed(() => kanjiTrail.value.at(-2));
+const words = computed(() => (showAll.value ? details.value?.words : details.value?.words.slice(0, FIRST)) ?? []);
+
+/** た.べる: Was nach dem Punkt kommt, steht in Kana hinter dem Kanji */
+const readings = (list: string[]) => list.map((reading) => ({ stem: reading.split(".")[0], ending: reading.split(".")[1] ?? "" }));
+
+const facts = computed(() => {
+  if (!details.value) return [];
+  const { strokeCount, grade, frequency } = details.value;
+  return [
+    strokeCount && `${strokeCount} ${strokeCount === 1 ? "stroke" : "strokes"}`,
+    grade && (grade <= 6 ? `Taught in grade ${grade}` : grade === 8 ? "Taught in secondary school" : "Used in names"),
+    frequency && `No. ${frequency} in newspapers`,
+  ].filter(Boolean);
+});
+</script>
+
+<template>
+  <ModalDialog :title="`Kanji ${character}`" @close="closeKanji">
+    <div ref="top" class="kanji-top">
+      <button v-if="previous" type="button" class="link" @click="previousKanji">← <span lang="ja">{{ previous }}</span></button>
+    </div>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-else-if="!details" class="muted">Loading …</p>
+    <template v-else>
+      <div class="kanji-head">
+        <StrokeOrder v-if="details.strokes" :key="character" :character="character" :strokes="details.strokes" />
+        <p v-else class="kanji-large" lang="ja">{{ character }}</p>
+
+        <div class="kanji-facts">
+          <p v-if="details.meanings.length" class="kanji-meanings">{{ details.meanings.join(", ") }}</p>
+          <p v-if="!details.installed" class="muted">
+            Readings and meanings are not loaded yet.
+            <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'dictionary' } }" class="text-link">Update the Japanese dictionary</RouterLink>
+            <template v-else>An admin can load them by updating the Japanese dictionary.</template>
+          </p>
+          <dl v-if="details.on.length || details.kun.length || details.word">
+            <template v-if="details.on.length">
+              <dt title="Reading from Chinese, mostly in compounds">On</dt>
+              <dd lang="ja">{{ details.on.join("、") }}</dd>
+            </template>
+            <template v-if="details.kun.length">
+              <dt title="Japanese reading, mostly when the kanji stands alone or with kana">Kun</dt>
+              <dd lang="ja">
+                <template v-for="(reading, i) in readings(details.kun)" :key="i">{{ i ? "、" : "" }}{{ reading.stem }}<span class="muted">{{ reading.ending }}</span></template>
+              </dd>
+            </template>
+            <template v-if="details.word">
+              <dt title="The kanji alone, as a word">As a word</dt>
+              <dd>
+                <span v-if="details.word.reading" lang="ja">{{ details.word.reading }}</span>
+                {{ details.word.meanings.slice(0, 5).join("; ") }}
+              </dd>
+            </template>
+          </dl>
+          <p class="muted">{{ facts.join(" · ") }}</p>
+        </div>
+      </div>
+
+      <h3>Your words with <span lang="ja">{{ character }}</span> ({{ details.words.length }})</h3>
+      <p v-if="!details.words.length" class="muted">No words with this kanji in your media or lists yet.</p>
+      <ul v-else class="kanji-words">
+        <li v-for="word in words" :key="word.lemmaId">
+          <FuriganaText class="word" :text="word.baseForm" :reading="word.reading" />
+          <span class="kanji-word-meaning" :lang="nativeLanguage">{{ (word.baseMeanings.length ? word.baseMeanings : word.meanings).slice(0, 3).join("; ") }}</span>
+          <KanjiLinks :text="word.baseForm" :except="character" />
+          <span :class="['badge', `badge-${word.stage}`]">{{ stageLabels[word.stage] }}</span>
+        </li>
+      </ul>
+      <button v-if="details.words.length > words.length" type="button" @click="showAll = true">Show all {{ details.words.length }}</button>
+
+      <p class="muted hint kanji-sources">
+        Readings and meanings:
+        <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" target="_blank" rel="noopener noreferrer">KANJIDIC2</a> and JMdict by the
+        <a href="https://www.edrdg.org/edrdg/licence.html" target="_blank" rel="noopener noreferrer">EDRDG</a>
+        (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>).
+        Stroke order: <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener noreferrer">KanjiVG</a> by Ulrich Apel
+        (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>).
+      </p>
+    </template>
+  </ModalDialog>
+</template>
