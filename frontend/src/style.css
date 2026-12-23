@@ -1925,6 +1925,32 @@ kbd {
   accent-color: var(--accent);
 }
 
+.deepl-usage {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.deepl-usage p,
+.deepl-usage h3 {
+  margin: 0;
+}
+
+.deepl-usage-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.deepl-usage-head button {
+  margin-left: auto;
+}
+
+.deepl-quota progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
 .notice {
   margin-bottom: 1rem;
 }

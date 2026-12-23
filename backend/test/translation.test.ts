@@ -60,6 +60,32 @@ describe("DeepL-Client", () => {
     await expect(rejected.usage()).rejects.toThrow("DeepL rejected the API key");
   });
 
+  it("meldet den Verbrauch passend zum Tarif", async () => {
+    const usage = (apiKey: string, answer: object) =>
+      createDeeplClient({ apiKey, fetch: fakeDeepl(() => Response.json(answer)).fetch }).usage();
+    const none = 1_000_000_000_000;
+
+    expect(await usage("k:fx", { character_count: 1_000_005, character_limit: 1_000_000 })).toEqual({
+      plan: "free",
+      used: 1_000_005,
+      limit: 1_000_000,
+      key: null,
+      left: 0,
+      periodEnd: null,
+    });
+    const paid = { character_count: 900, character_limit: none, api_key_character_count: 60, api_key_character_limit: none, end_time: "2027-01-13T09:00:00Z" };
+    expect(await usage("k", paid)).toEqual({ plan: "paid", used: 900, limit: null, key: null, left: null, periodEnd: "2027-01-13T09:00:00Z" });
+    // Es zählt, was zuerst aufgebraucht ist: das Limit des Kontos oder das des Schlüssels
+    expect(await usage("k", { ...paid, character_limit: 1000, api_key_character_limit: 100 })).toMatchObject({ limit: 1000, key: { used: 60, limit: 100 }, left: 40 });
+    expect(await usage("k", { ...paid, character_limit: 1000, api_key_character_limit: 500 })).toMatchObject({ left: 100 });
+    expect(await usage("k", { ...paid, api_key_character_limit: 0 })).toMatchObject({ limit: null, left: 0 });
+  });
+
+  it("erkennt den kostenlosen Tarif auch ohne „:fx“ am Schlüssel", async () => {
+    const api = fakeDeepl(({ url }) => (url.host === "api.deepl.com" ? status(403) : Response.json({ character_count: 1, character_limit: 10 })));
+    expect(await createDeeplClient({ apiKey: "k", fetch: api.fetch }).usage()).toMatchObject({ plan: "free", left: 9 });
+  });
+
   it("fragt nach aufgebrauchtem Kontingent eine Stunde lang nicht mehr", async () => {
     let now = 0;
     const api = fakeDeepl((_call, count) => (count === 1 ? status(456) : undefined));

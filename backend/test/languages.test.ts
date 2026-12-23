@@ -30,7 +30,7 @@ const deepl: DeeplClient = {
     translations.push({ text, from, to });
     return `${to}(${text})`;
   },
-  usage: async () => ({ used: 0, limit: 1 }),
+  usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }),
 };
 
 let tokenizer: Tokenizer;

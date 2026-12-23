@@ -84,13 +84,13 @@ onBeforeUnmount(() => {
         <template v-if="!status.estimate.words">Every word has a meaning, so nothing needs to be translated.</template>
         <template v-else-if="canTranslate">
           DeepL then translates {{ words(status.estimate.words) }} without a meaning together with their sentence,
-          <strong>up to {{ number(status.estimate.characters) }} characters</strong><template v-if="status.usage">
-            of the {{ number(Math.max(0, status.usage.limit - status.usage.used)) }} you have left</template>.
+          <strong>up to {{ number(status.estimate.characters) }} characters</strong><template v-if="status.usage && status.usage.left !== null">
+            of the {{ number(status.usage.left) }} you have left</template>.
           If both agree, the meaning is saved. Otherwise the word stays under “Needs attention”.
         </template>
         <template v-else>Set up DeepL to also translate {{ words(status.estimate.words) }} without a meaning.</template>
       </p>
-      <p v-if="canTranslate && status.usage && status.estimate.characters > status.usage.limit - status.usage.used" class="error">
+      <p v-if="canTranslate && status.usage && status.usage.left !== null && status.estimate.characters > status.usage.left" class="error">
         That is more than your quota. It stops when the quota is used up, and you can continue later.
       </p>
       <div class="user-actions">

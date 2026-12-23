@@ -181,7 +181,7 @@ Für Englisch kommen die deutschen Bedeutungen aus [WikDict](https://www.wikdict
 
 Beim Lernen einzelner japanischer Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
 
-Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. DeepL übersetzt dafür den ganzen Satz mit markiertem Wort, so stammen beide aus derselben Übersetzung. Passende Bedeutungen aus dem Wörterbuch sind mit „fits here“ markiert. Passt keine, steht ein Hinweis da, wobei der Vergleich Synonyme nicht erkennt und eine Bedeutung in der eigenen Sprache braucht. Heißt das Wort in mehreren Sätzen Verschiedenes, fasst die Karte die schon übersetzten Sätze je Bedeutung zusammen. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint oder man ein Wort im Satz anklickt, und alles nur einmal (Tabelle `line_translations`).
+Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos mit begrenzter Zeichenzahl, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. DeepL übersetzt dafür den ganzen Satz mit markiertem Wort, so stammen beide aus derselben Übersetzung. Passende Bedeutungen aus dem Wörterbuch sind mit „fits here“ markiert. Passt keine, steht ein Hinweis da, wobei der Vergleich Synonyme nicht erkennt und eine Bedeutung in der eigenen Sprache braucht. Heißt das Wort in mehreren Sätzen Verschiedenes, fasst die Karte die schon übersetzten Sätze je Bedeutung zusammen. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint oder man ein Wort im Satz anklickt, und alles nur einmal (Tabelle `line_translations`). Neben dem Schlüssel steht der aktuelle Verbrauch mit dem Limit des eigenen Tarifs, bei bezahlten Tarifen auch das Limit des Schlüssels und das Ende des Abrechnungszeitraums, soweit DeepL beides meldet.
 
 Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ Bedeutungen aus bis zu drei verschiedenen Sätzen vor, gleiche zusammengefasst, und zeigt diese Sätze übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal.
 
@@ -540,6 +540,7 @@ rest:
 | `GET` | `/api/admin/words/processing?language=` | Stand der Verarbeitung aller Wörter und geschätzter Verbrauch bei DeepL (nur Admins) |
 | `POST` | `/api/admin/words/processing` | Alle Wörter einer Sprache neu verarbeiten (nur Admins) |
 | `POST` | `/api/admin/words/:id/translation` | Bedeutungen von DeepL vorschlagen lassen, mit übersetzten Beispielsätzen (nur Admins) |
+| `GET` | `/api/admin/deepl/usage` | Tarif, Verbrauch und Limit bei DeepL (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
 | `GET` | `/api/admin/version` | Laufende Version, im Docker-Image auch der Commit (nur Admins) |
