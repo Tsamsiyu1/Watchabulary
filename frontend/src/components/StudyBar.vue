@@ -46,6 +46,7 @@ watch(() => [props.mediaId, props.season, learningMode.value, props.progress], l
     </div>
     <div class="deck-actions">
       <StudyButton :target="scope" :name="name" :state="state" :included-by="includedBy" :book="kind === 'book'" @changed="$emit('changed')" />
+      <RouterLink v-if="counts?.brushUp" :to="{ name: 'brush-up', query }" class="button">{{ t("Brush up") }}</RouterLink>
       <RouterLink :to="{ name: 'review', query }" class="button primary" :class="{ disabled: !due }">{{ t(reviewLabels[kind]) }}</RouterLink>
     </div>
   </div>

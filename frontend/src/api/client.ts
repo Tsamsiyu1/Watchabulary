@@ -300,6 +300,8 @@ export interface ReviewCounts {
   review: number;
   /** Fertig geübte Wörter für eine Prüfung, 0, solange es zu wenige sind */
   exam: number;
+  /** Fertig geübte Wörter, die sich auffrischen lassen, obwohl sie nicht fällig sind */
+  brushUp: number;
   nextDueAt: string | null;
   /** Uhrzeit des Servers */
   now: string;
@@ -1007,6 +1009,8 @@ export const api = {
   newWords: (scope?: StudyScope) => request<NewWord[]>(`/api/review/new-words?${reviewQuery(scope)}`),
   exam: (scope?: StudyScope) => request<ExamTask[]>(`/api/exam?${reviewQuery(scope)}`),
   finishExamWord: (progressId: number, passed: boolean) => request<void>(`/api/exam/${progressId}`, json("POST", { passed })),
+  brushUp: (scope?: StudyScope) => request<ExamTask[]>(`/api/brush-up?${reviewQuery(scope)}`),
+  finishBrushUpWord: (progressId: number, passed: boolean) => request<void>(`/api/brush-up/${progressId}`, json("POST", { passed })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

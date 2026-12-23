@@ -409,8 +409,8 @@ const texts = {
   "Start exam": "Prüfung starten",
 
   // components/ExamSettings.vue
-  Exam: "Prüfung",
-  "Which tasks you want in an exam. At least one stays selected.": "Welche Aufgaben du in der Prüfung möchtest. Mindestens eine bleibt ausgewählt.",
+  "Exam and brushing up": "Prüfung und Auffrischen",
+  "Which tasks you want in an exam and when brushing up. At least one stays selected.": "Welche Aufgaben du in der Prüfung und beim Auffrischen möchtest. Mindestens eine bleibt ausgewählt.",
   "Type the missing word into the sentence": "Das fehlende Wort in den Satz tippen",
   "Multiple choice": "Multiple Choice",
   "Pick the meaning or the missing word out of four answers": "Die Bedeutung oder das fehlende Wort aus vier Antworten wählen",
@@ -950,6 +950,13 @@ const texts = {
   "{learned} of {total} learned": "{learned} von {total} gelernt",
 
   // views/ExamView.vue
+  Exam: "Prüfung",
+  "Brush up": "Auffrischen",
+  "Right answers leave your schedule as it is.": "Richtige Antworten ändern deinen Lernplan nicht.",
+  "These words come back in the review in about 10 minutes.": "Diese Wörter kommen in etwa 10 Minuten beim Wiederholen wieder.",
+  "Keep brushing up": "Weiter auffrischen",
+  "Nothing to brush up right now": "Gerade gibt es nichts aufzufrischen",
+  "Here you can repeat words that are past the learning steps. Words that are due come up in the review first.": "Hier kannst du Wörter wiederholen, die die Lernschritte hinter sich haben. Fällige Wörter kommen zuerst beim Wiederholen dran.",
   "{position} of {total}": "{position} von {total}",
   "Show result": "Ergebnis zeigen",
   "Exam finished": "Prüfung beendet",
@@ -977,6 +984,7 @@ const texts = {
   "of all words learned": "aller Wörter gelernt",
   "A learned word counts in every episode, movie and book it appears in.": "Ein gelerntes Wort zählt in jeder Folge, jedem Film und jedem Buch, in dem es vorkommt.",
   "Start review": "Wiederholen starten",
+  "Brush up learned words": "Gelernte Wörter auffrischen",
   "Nothing due right now.": "Gerade ist nichts fällig.",
   "You have reviewed today": "Du hast heute schon wiederholt",
   "Review today to keep it": "Wiederhole heute, damit es weitergeht",

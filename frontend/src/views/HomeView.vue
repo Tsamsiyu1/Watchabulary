@@ -190,6 +190,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
         </RouterLink>
         <p v-else class="muted">{{ t("Nothing due right now.") }}</p>
         <ExamOffer v-if="dueCounts.exam" :words="dueCounts.exam" />
+        <RouterLink v-if="dueCounts.brushUp" :to="{ name: 'brush-up' }" class="button">{{ t("Brush up learned words") }}</RouterLink>
         <RouterLink v-if="streak" :to="{ name: 'stats' }" class="streak-link">
           <template v-if="streak.current">
             <strong>{{ t("{n}-day streak|{n}-day streak", { n: streak.current }) }}</strong>

@@ -91,9 +91,12 @@ Words with the status "Learning" end up in the trainer. The easiest way is "+ St
   - Order, daily limit and the selected episode, show, list or level apply as for single cards. Due reviews come first.
 - The exam comes on top of reviewing (`backend/src/review/exam.ts`). Once at least 5 words are past the learning steps and not due, the home page and the trainer offer an exam on exactly those words, limited to the same episode, show, list or level as the review.
   - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word into the sentence (same rules as "Fill the gap"), the rest by choosing the meaning of a word or the word missing from a sentence out of four.
-  - Under "Account" → "Exam", everyone can choose the tasks: "Fill the gap", "Multiple choice" or both (the default). With only one of them, the whole exam consists of it.
+  - Under "Account" → "Exam and brushing up", everyone can choose the tasks: "Fill the gap", "Multiple choice" or both (the default). With only one of them, the whole exam consists of it.
   - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos and other words that fit.
   - At the end you see the score and the words you got wrong. Each word is saved as you go on, so if you stop halfway, the rest stay for the next exam.
+- "Brush up" (also in `backend/src/review/exam.ts`) repeats learned words at any time, even when nothing is due: from the home page, the trainer, a show, season, book, episode, list or level. It uses the same tasks as the exam, up to 20 words per round, as often as you like.
+  - It covers all words past the learning steps that are not due, starting with those most likely forgotten: the ones for which the largest part of the wait until the next review has passed. Words you have just brushed up go to the back, so the next round brings others.
+  - A right answer changes nothing about the schedule, it is only noted when the word was last seen. A wrong one counts as "Again", as in the exam.
 - Every rating is stored in `review_logs`, so that the FSRS parameters can later be optimized for your own history.
 
 ## On your phone
@@ -590,6 +593,8 @@ rest:
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Only the counters |
 | `GET` | `/api/exam?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Exam on words past the learning steps: tasks with card, options and the right answer, empty with fewer than 5 words |
 | `POST` | `/api/exam/:progressId` | Save the result of a word in the exam (`passed`) |
+| `GET` | `/api/brush-up?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Learned words to brush up, as the same tasks, those most likely forgotten first |
+| `POST` | `/api/brush-up/:progressId` | Save the result of a word when brushing up (`passed`) |
 | `POST` | `/api/review/:progressId` | Rate a card (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET`, `POST` | `/api/lists` | List your own vocabulary lists with progress / create one (`name`, `description`, `author`) |
 | `GET`, `PUT`, `DELETE` | `/api/lists/:id` | Read, change or delete a list with its words |

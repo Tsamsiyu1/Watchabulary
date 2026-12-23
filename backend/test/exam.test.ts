@@ -9,7 +9,7 @@ import type { TextAnalyzer } from "../src/lib/analyzer.js";
 import { EnglishTokenizer } from "../src/lib/english/tokenize.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
-import { EXAM_MAX_WORDS, finishExamWord, getExam } from "../src/review/exam.js";
+import { EXAM_MAX_WORDS, finishBrushUpWord, finishExamWord, getBrushUp, getExam } from "../src/review/exam.js";
 import { answerCard, EXAM_MIN_WORDS, getReviewCounts, ratings } from "../src/review/review.js";
 import { buildApp } from "../src/server/app.js";
 import { getExamTasks, setExamTasks, setLanguages } from "../src/users/settings.js";
@@ -206,5 +206,87 @@ describe("Prüfung", () => {
     expect((await send(progressId, { passed: true })).statusCode).toBe(204);
     expect((await app.inject({ url: "/api/exam", headers: { cookie } })).json()).toEqual([]);
     expect((await app.inject({ url: "/api/exam" })).statusCode).toBe(401);
+  });
+});
+
+describe("Auffrischen", () => {
+  const wordsOf = async (extra = {}) => (await getBrushUp(db, userId, scope(extra))).map((task) => task.card.text).sort();
+
+  it("geht schon ab einem Wort und auch mit geprüften, aber nicht mit fälligen oder angefangenen", async () => {
+    const [id] = await practise([WORDS[0]]);
+    await practise([WORDS[1]], { rating: ratings.again });
+    await finishExamWord(db, userId, id, true, later);
+    expect(await wordsOf()).toEqual([WORDS[0]]);
+    expect(await getReviewCounts(db, userId, scope())).toMatchObject({ exam: 0, brushUp: 1 });
+    const nextYear = scope({ now: new Date("2028-01-04T08:00:00Z") });
+    expect(await getBrushUp(db, userId, nextYear)).toEqual([]);
+    expect(await getReviewCounts(db, userId, nextYear)).toMatchObject({ brushUp: 0 });
+  });
+
+  it("ändert bei einer richtigen Antwort nichts am Lernplan", async () => {
+    const [id] = await practise([WORDS[0]]);
+    const before = await progressOf(id);
+    expect(await finishBrushUpWord(db, userId, id, true, later)).toBe(true);
+    expect(await progressOf(id)).toEqual({ ...before, lastSeenAt: later });
+    expect(await db.select().from(reviewLogs).all()).toHaveLength(1);
+  });
+
+  it("zieht ein vergessenes Wort nach vorne, ohne von vorne anzufangen", async () => {
+    const [id] = await practise([WORDS[0]]);
+    await finishBrushUpWord(db, userId, id, false, later);
+    const wrong = await progressOf(id);
+    expect(wrong).toMatchObject({ wrongCount: 1, status: "learning", card: { state: 3, reps: 2 } });
+    expect(wrong.nextReviewAt!.getTime() - later.getTime()).toBeLessThanOrEqual(20 * 60_000);
+    expect(await wordsOf()).toEqual([]);
+  });
+
+  it("nimmt zuerst, was am ehesten vergessen ist, und in der nächsten Runde andere Wörter", async () => {
+    await practise(WORDS.slice(0, -1));
+    // „Good“ nach den Lernschritten wartet viel kürzer als „Easy“, nach derselben Zeit ist davon also mehr vergessen
+    const [short] = await practise(WORDS.slice(-1), { rating: ratings.again });
+    for (const minutes of [2, 13, 24]) await answerCard(db, userId, short, ratings.good, new Date(start.getTime() + minutes * 60_000));
+    const { card, nextReviewAt } = await progressOf(short);
+    expect(card).toMatchObject({ state: 2 });
+    const now = new Date(nextReviewAt!.getTime() - 60_000);
+
+    const first = await getBrushUp(db, userId, scope({ now }));
+    expect(first).toHaveLength(EXAM_MAX_WORDS);
+    expect(first.map((task) => task.card.progressId)).toContain(short);
+    for (const task of first) await finishBrushUpWord(db, userId, task.card.progressId, true, now);
+    const second = await getBrushUp(db, userId, scope({ now }));
+    const seen = new Set(first.map((task) => task.card.text));
+    expect(second.filter((task) => !seen.has(task.card.text))).toHaveLength(WORDS.length - EXAM_MAX_WORDS);
+  });
+
+  it("beschränkt sich auf die gewählte Folge", async () => {
+    const other = await importLines(["桜が咲く。"], tokenizer, "Andere");
+    await practise([...WORDS.slice(0, 3), "桜"]);
+    expect(await wordsOf({ mediaUnitId: other })).toEqual(["桜"]);
+    expect(await wordsOf()).toHaveLength(4);
+  });
+
+  it("stellt einen Lückentext, wenn es für die Auswahl keine falschen Antworten gibt", async () => {
+    await practise([WORDS[0]]);
+    await setExamTasks(db, userId, ["choice"]);
+    expect((await getBrushUp(db, userId, scope())).map((task) => task.kind)).toEqual(["gap"]);
+  });
+
+  it("läuft über die API und nur mit eigenen Karten", async () => {
+    const app: FastifyInstance = await buildApp({ db, tokenizer, dictionary, auth: testAuth({ db }) });
+    const signUp = async (username: string) =>
+      cookieOf(await app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers: { origin: ORIGIN }, payload: { username, password: "geheim123" } }));
+    const cookie = await signUp("anna");
+    const stranger = await signUp("berta");
+    const anna = (await db.select().from(users).where(eq(users.username, "anna")).get())!.id;
+    await setLanguages(db, anna, { native: "en", learning: "ja" });
+    const [id] = await practise(WORDS.slice(0, 2), { user: anna, at: new Date(Date.now() - 60_000) });
+    const send = (as: string) => app.inject({ method: "POST", url: `/api/brush-up/${id}`, headers: { cookie: as, origin: ORIGIN }, payload: { passed: true } });
+
+    expect((await app.inject({ url: "/api/brush-up", headers: { cookie } })).json()).toHaveLength(2);
+    expect((await send(stranger)).statusCode).toBe(404);
+    expect((await send(cookie)).statusCode).toBe(204);
+    // Anders als nach der Prüfung bleibt das Wort dabei
+    expect((await app.inject({ url: "/api/brush-up", headers: { cookie } })).json()).toHaveLength(2);
+    expect((await app.inject({ url: "/api/brush-up" })).statusCode).toBe(401);
   });
 });

@@ -131,6 +131,8 @@ export interface ReviewCounts {
   review: number;
   /** Fertig geübte Wörter, die noch in keiner Prüfung gewusst wurden. 0, solange es für eine Prüfung zu wenige sind. */
   exam: number;
+  /** Fertig geübte Wörter, die nicht fällig sind und sich trotzdem auffrischen lassen (exam.ts) */
+  brushUp: number;
   /** Wann die nächste Karte fällig wird, wenn gerade nichts ansteht */
   nextDueAt: string | null;
   /** Uhrzeit des Servers, für `ahead` */
@@ -217,11 +219,8 @@ const dueSoon = (now: Date) =>
     or(eq(cardStateOf(learningProgress.card), 1), eq(cardStateOf(learningProgress.card), 3)),
   );
 
-/**
- * Karten für die Prüfung: Die Lernschritte sind geschafft, gerade ist keine Wiederholung fällig, und das Wort wurde seit
- * dem letzten „Again“ noch in keiner Prüfung gewusst.
- */
-export function examFilter(db: Db, userId: number, scope: ReviewScope, now: Date): SQL | undefined {
+/** Karten zum Auffrischen: Die Lernschritte sind geschafft, und gerade ist keine Wiederholung fällig. */
+export function brushUpFilter(db: Db, userId: number, scope: ReviewScope, now: Date): SQL | undefined {
   // Bei der Vorbereitung auf eine Folge fallen gelernte Wörter aus `cards` heraus, dann zählen alle aus der Folge
   const cards = scope.cardsInOrder ? undefined : scope.cards;
   return and(
@@ -229,9 +228,12 @@ export function examFilter(db: Db, userId: number, scope: ReviewScope, now: Date
     eq(learningProgress.status, "learning"),
     eq(cardStateOf(learningProgress.card), 2),
     gt(learningProgress.nextReviewAt, now),
-    isNull(learningProgress.examPassedAt),
   );
 }
+
+/** Karten für die Prüfung: wie zum Auffrischen, aber nur Wörter, die seit dem letzten „Again“ in keiner Prüfung gewusst wurden */
+export const examFilter = (db: Db, userId: number, scope: ReviewScope, now: Date): SQL | undefined =>
+  and(brushUpFilter(db, userId, scope, now), isNull(learningProgress.examPassedAt));
 
 export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope): Promise<ReviewCounts> {
   const now = scope.now ?? new Date();
@@ -264,12 +266,9 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     .where(and(filter, dueSoon(now), gt(learningProgress.nextReviewAt, now)))
     .get();
 
-  const exam =
-    (await db
-      .select({ count: sql<number>`count(*)` })
-      .from(learningProgress)
-      .where(examFilter(db, userId, scope, now))
-      .get())?.count ?? 0;
+  const countCards = async (where: SQL | undefined) =>
+    (await db.select({ count: sql<number>`count(*)` }).from(learningProgress).where(where).get())?.count ?? 0;
+  const exam = await countCards(examFilter(db, userId, scope, now));
 
   const newToday = Math.min(newAvailable, await newCardsLeftToday(db, userId, scope.dayStart));
   return {
@@ -279,6 +278,7 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     learningSoon: soon?.count ?? 0,
     review: due.filter((d) => cardState(d.card) === 2).length,
     exam: exam >= EXAM_MIN_WORDS ? exam : 0,
+    brushUp: await countCards(brushUpFilter(db, userId, scope, now)),
     nextDueAt: next?.at ? next.at.toISOString() : null,
     now: now.toISOString(),
   };

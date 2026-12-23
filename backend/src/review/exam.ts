@@ -9,16 +9,19 @@ import { getExamTasks, getNativeLanguage } from "../users/settings.js";
 import { isEnglish } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { cardStateOf, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
-import { answerCard, describeCards, EXAM_MIN_WORDS, examFilter, ratings, type ReviewCard, type ReviewScope } from "./review.js";
+import { answerCard, brushUpFilter, describeCards, EXAM_MIN_WORDS, examFilter, ratings, type ReviewCard, type ReviewScope } from "./review.js";
 
 /**
  * Prüfung über Wörter, deren Lernschritte geschafft sind. Jedes kommt einmal dran, die zuletzt geübten zuerst.
  *
  * Gewusst: Der Lernplan bleibt, wie er ist, und das Wort kommt in keine weitere Prüfung. Nicht gewusst: wie „Again“ im
  * Trainer, das Wort geht zurück in die Lernschritte und danach wieder in eine Prüfung.
+ *
+ * Dazu das Auffrischen: dieselben Aufgaben, aber jederzeit und beliebig oft, auch über Wörter, die schon geprüft sind.
+ * Gewusst ändert am Lernplan nichts, nicht gewusst zählt wie in der Prüfung.
  */
 
-/** So viele Wörter hat eine Prüfung höchstens */
+/** So viele Wörter haben eine Prüfung und eine Runde Auffrischen höchstens */
 export const EXAM_MAX_WORDS = 20;
 const OPTIONS = 4;
 /** So viele andere begonnene Wörter stehen als falsche Antworten zur Auswahl */
@@ -148,17 +151,56 @@ export async function getExam(db: Db, userId: number, scope: ReviewScope): Promi
     .limit(EXAM_MAX_WORDS)
     .all();
   if (ready.length < EXAM_MIN_WORDS) return [];
-  const cards = await describeCards(db, userId, shuffle(ready.map((row) => row.id)), { ...scope, now });
+  return await createTasks(db, userId, ready.map((row) => row.id), { ...scope, now });
+}
+
+/** Aufgaben zu diesen Karten, gemischt und in den Arten, die der Nutzer möchte */
+async function createTasks(db: Db, userId: number, ids: number[], scope: ReviewScope): Promise<ExamTask[]> {
+  const cards = await describeCards(db, userId, shuffle(ids), scope);
   const decoys = await findDecoys(db, userId, scope.mode);
   const types = await getExamTasks(db, userId);
   const kinds = kindsFor(types);
   const tasks = cards.map((card, index) => createTask(kinds[index % kinds.length], card, decoys));
   // Ohne falsche Antworten zur Auswahl wird aus einer Aufgabe ein Lückentext, auch wenn der nicht gewünscht ist
-  return types.includes("gap") ? tasks : tasks.filter((task) => task.kind !== "gap");
+  const choices = tasks.filter((task) => task.kind !== "gap");
+  return types.includes("gap") || !choices.length ? tasks : choices;
 }
 
-/** Übernimmt das Ergebnis für ein Wort. false, wenn es die Karte nicht gibt. */
-export async function finishExamWord(db: Db, userId: number, progressId: number, passed: boolean, now = new Date()): Promise<boolean> {
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Wörter zum Auffrischen, zuerst die, die am ehesten vergessen sind: Je größer der Teil der Wartezeit bis zur nächsten
+ * Abfrage, der seit dem letzten Mal vergangen ist, desto unsicherer ist das Wort. Als letztes Mal zählt auch das
+ * Auffrischen selbst, so bringt die nächste Runde andere Wörter.
+ */
+export async function getBrushUp(db: Db, userId: number, scope: ReviewScope): Promise<ExamTask[]> {
+  const now = scope.now ?? new Date();
+  const rows = await db
+    .select({ id: learningProgress.id, card: learningProgress.card, lastSeenAt: learningProgress.lastSeenAt })
+    .from(learningProgress)
+    .where(brushUpFilter(db, userId, scope, now))
+    .orderBy(asc(learningProgress.id))
+    .all();
+  const waited = ({ card, lastSeenAt }: (typeof rows)[number]) =>
+    (now.getTime() - (lastSeenAt?.getTime() ?? 0)) / DAY_MS / Math.max(Number(card?.scheduledDays ?? 0), 1);
+  const ids = rows
+    .map((row) => ({ id: row.id, waited: waited(row) }))
+    .sort((a, b) => b.waited - a.waited)
+    .slice(0, EXAM_MAX_WORDS)
+    .map(({ id }) => id);
+  return ids.length ? await createTasks(db, userId, ids, { ...scope, now }) : [];
+}
+
+/** Übernimmt das Ergebnis für ein Wort in der Prüfung. false, wenn es die Karte nicht gibt. */
+export const finishExamWord = (db: Db, userId: number, progressId: number, passed: boolean, now = new Date()) =>
+  finishWord(db, userId, progressId, passed ? { examPassedAt: now } : null, now);
+
+/** Dasselbe beim Auffrischen. Gewusst wird nur vermerkt, dass das Wort dran war, der Lernplan bleibt. */
+export const finishBrushUpWord = (db: Db, userId: number, progressId: number, passed: boolean, now = new Date()) =>
+  finishWord(db, userId, progressId, passed ? { lastSeenAt: now } : null, now);
+
+/** passed: was sich bei einem gewussten Wort ändert, null = nicht gewusst */
+async function finishWord(db: Db, userId: number, progressId: number, passed: { examPassedAt: Date } | { lastSeenAt: Date } | null, now: Date): Promise<boolean> {
   const own = and(eq(learningProgress.id, progressId), eq(learningProgress.userId, userId));
   const progress = await db.select({ id: learningProgress.id }).from(learningProgress).where(own).get();
   if (!progress) return false;
@@ -169,7 +211,7 @@ export async function finishExamWord(db: Db, userId: number, progressId: number,
     .where(and(own, eq(learningProgress.status, "learning"), eq(cardStateOf(learningProgress.card), 2)))
     .get();
   if (!open) return true;
-  if (passed) await db.update(learningProgress).set({ examPassedAt: now }).where(own).run();
+  if (passed) await db.update(learningProgress).set(passed).where(own).run();
   else await answerCard(db, userId, progressId, ratings.again, now);
   return true;
 }
