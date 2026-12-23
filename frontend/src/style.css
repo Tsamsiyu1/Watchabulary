@@ -898,6 +898,11 @@ mark {
   border-radius: 8px;
 }
 
+.success-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .account .card > .success,
 .account .card > .error {
   margin-top: 0.75rem;

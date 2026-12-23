@@ -49,8 +49,9 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,パンを食べました。
 /**
  * Jellyfin-Attrappe: akzeptiert anna / jellypass, kennt eine Serie mit einer
  * Folge und merkt sich alle rohen Anfragen (für den Video-Proxy).
+ * `clip` ist die Antwort auf /Videos/{id}/stream.mkv, null = Fehler.
  */
-export function createFakeJellyfin() {
+export function createFakeJellyfin({ clip = null }: { clip?: Buffer | null } = {}) {
   const rawCalls: { path: string; token: string; method: string }[] = [];
   const client: JellyfinClient = {
     url: "https://jellyfin.test",
@@ -98,8 +99,9 @@ export function createFakeJellyfin() {
         const parts = Array.from({ length: 20 }, (_, i) => `#EXTINF:3.000000,\nhls1/main/${i}.ts?DeviceId=x&runtimeTicks=${i * 30_000_000}`);
         return new Response(["#EXTM3U", ...parts, "#EXT-X-ENDLIST", ""].join("\n"));
       }
+      if (path.includes("stream.mkv")) return clip ? new Response(new Uint8Array(clip)) : new Response(null, { status: 500 });
       return new Response("segment", { headers: { "content-type": "video/mp2t" } });
     },
   };
-  return { client, rawCalls };
+  return { client, rawCalls, setClip: (value: Buffer | null) => (clip = value) };
 }

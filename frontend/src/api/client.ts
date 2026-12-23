@@ -367,6 +367,20 @@ export interface RestoreResult {
 /** all: alles im Trainer, started: nur schon abgefragte Wörter */
 export type AnkiWords = "all" | "started";
 
+/** Anki-Export mit Ton und Bild, läuft auf dem Server im Hintergrund */
+export interface AnkiMediaExport {
+  state: "running" | "done" | "failed";
+  /** Szenen */
+  done: number;
+  total: number;
+  /** Szenen, zu denen Jellyfin nichts geliefert hat */
+  missing: number;
+  words: number;
+  withoutVideo: number;
+  bytes: number;
+  error: string | null;
+}
+
 /** Vom Admin änderbare Einstellungen, "locked" = per Umgebungsvariable gesetzt */
 export interface ServerSettings {
   allowRegistration: boolean;
@@ -703,6 +717,9 @@ export interface PreparedScene {
 /** Lädt die Liste als Datei herunter */
 export const listExportUrl = (id: number) => `/api/lists/${id}/export`;
 
+/** Fertiger Anki-Export mit Ton und Bild. Als Adresse, weil die Datei zu groß für den Speicher sein kann */
+export const ankiMediaFileUrl = "/api/export/anki/media/file";
+
 export const bookOrbitCoverUrl = (id: number) => `/api/bookorbit/books/${id}/cover`;
 
 export const jellyfinImageUrl = (itemId: string) => `/api/jellyfin/items/${itemId}/image`;
@@ -883,6 +900,11 @@ export const api = {
   /** Stapel für Anki (.apkg) */
   exportAnki: (words: AnkiWords) =>
     download(`/api/export/anki?${new URLSearchParams({ words, dayStart: learningDayStart().toISOString() })}`),
+  startAnkiMediaExport: (options: { words: AnkiWords; audio: boolean; image: boolean }) =>
+    request<AnkiMediaExport>("/api/export/anki/media", json("POST", { ...options, dayStart: learningDayStart().toISOString() })),
+  ankiMediaExport: async () => (await request<{ export: AnkiMediaExport | null }>("/api/export/anki/media")).export,
+  /** Abbrechen oder die fertige Datei löschen */
+  discardAnkiMediaExport: () => request<void>("/api/export/anki/media", { method: "DELETE" }),
 
   /** Alles Importierte in allen Sprachen */
   adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
-import { api, type AnkiWords, type RestoreMode, type RestoreResult } from "../api/client";
+import { api, type RestoreMode, type RestoreResult } from "../api/client";
+import { saveFile, today } from "../save-file";
 import { loadSettings } from "../settings";
 
-const busy = ref<"backup" | "restore" | "anki" | null>(null);
+const busy = ref<"backup" | "restore" | null>(null);
 const message = ref<string | null>(null);
 const error = ref<string | null>(null);
 
@@ -12,7 +13,6 @@ const mode = ref<RestoreMode>("merge");
 const file = ref<File | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const confirmed = ref(false);
-const words = ref<AnkiWords>("all");
 
 async function run(what: NonNullable<typeof busy.value>, action: () => Promise<string | null>) {
   busy.value = what;
@@ -27,26 +27,9 @@ async function run(what: NonNullable<typeof busy.value>, action: () => Promise<s
   }
 }
 
-/** Datum in Ortszeit für den Dateinamen */
-const today = () => new Date().toLocaleDateString("sv-SE");
-
-function saveFile(content: Blob, name: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(content);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
-
 const downloadBackup = () =>
   run("backup", async () => {
     saveFile(await api.downloadBackup(), `watchabulary-backup-${today()}.json.gz`);
-    return null;
-  });
-
-const exportAnki = () =>
-  run("anki", async () => {
-    saveFile(await api.exportAnki(words.value), `watchabulary-${today()}.apkg`);
     return null;
   });
 
@@ -102,24 +85,6 @@ const restore = () =>
         Delete my current progress and vocabulary lists. This cannot be undone.
       </label>
       <button type="submit" :disabled="busy !== null || !file">{{ busy === "restore" ? "Restoring …" : "Restore" }}</button>
-    </form>
-  </section>
-
-  <section class="card">
-    <h2>Anki</h2>
-    <p class="muted">
-      Your trainer as an Anki deck, with reading, meaning and an example sentence. To keep the review dates, tick “Import any learning progress”
-      when importing in Anki. Exporting again later updates the same cards.
-    </p>
-    <form class="stack" @submit.prevent="exportAnki">
-      <label>
-        Words
-        <select v-model="words">
-          <option value="all">All words in the trainer</option>
-          <option value="started">Only words I have already studied</option>
-        </select>
-      </label>
-      <button type="submit" :disabled="busy !== null">{{ busy === "anki" ? "Preparing …" : "Export to Anki" }}</button>
     </form>
   </section>
 </template>

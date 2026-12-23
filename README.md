@@ -94,7 +94,15 @@ Unter „Account“ sichert jeder Nutzer seinen eigenen Lernstand als Datei (`.j
 - Hat ein Admin ein falsch erkanntes Wort seit dem Backup berichtigt und die Korrektur gemerkt, landet der Lernstand gleich beim richtigen Wort. Die Korrekturen selbst gelten für den ganzen Server und stehen nicht im Backup eines Nutzers, ebenso wenig wie gemeldete Wörter, API-Token und Geräte für Erinnerungen.
 - Eine neue Spalte zum Lernstand gehört auch nach `backend/src/backup/`. Können ältere Versionen die Datei dann nicht mehr lesen, dort `BACKUP_VERSION` erhöhen.
 
-„Export to Anki“ schreibt die Karten des Trainers (im eingestellten Lernmodus) als `.apkg`, das Anki, AnkiDroid und AnkiMobile direkt öffnen: Wort, Lesung als Furigana, Bedeutung, Grundform, Grammatik, JLPT-Stufe und ein Beispielsatz mit Fundstelle. Abstand und Fälligkeit sind enthalten, Anki übernimmt sie mit „Import any learning progress“. Ein späterer Export aktualisiert dieselben Notizen. Ton und Bild sind nicht dabei.
+„Export to Anki“ schreibt die Karten des Trainers (im eingestellten Lernmodus) als `.apkg`, das Anki, AnkiDroid und AnkiMobile direkt öffnen: Wort, Lesung als Furigana, Bedeutung, Grundform, Grammatik, JLPT-Stufe und ein Beispielsatz mit Fundstelle. Abstand und Fälligkeit sind enthalten, Anki übernimmt sie mit „Import any learning progress“. Ein späterer Export aktualisiert dieselben Notizen.
+
+Mit verbundenem Jellyfin lassen sich Ton und Bild einzeln dazunehmen, beides ist zuerst aus:
+
+- Der Ton ist die Untertitelzeile in der Tonspur der Lernsprache (MP3, mono), das Bild stammt aus ihrer Mitte (JPEG, höchstens 640 × 360). Beides steht auf der Rückseite der Karte.
+- Beispielsätze mit Video gehen dann vor. Wörter ohne Video kommen ohne Ton und Bild mit. Wie überall zählen nur Titel, die für das Konto freigegeben sind.
+- Jede Szene dauert etwa eine Sekunde, denn umwandeln muss sie Jellyfin. Der Export läuft deshalb im Hintergrund weiter, höchstens zwei Szenen gleichzeitig, und die fertige Datei liegt zwölf Stunden im temporären Ordner des Servers bereit. Ein Neustart bricht ihn ab.
+- Ein späterer Export ohne Ton und Bild leert die beiden Felder in Anki wieder.
+- Der Notiztyp hat dafür zwei Felder mehr als in älteren Exporten. Wer schon einen importiert hat, wählt in Anki beim nächsten Import einmal „Merge notetypes“ und bei „Update notes“ „Always“, sonst lässt Anki die vorhandenen Karten unverändert. Der Lernstand in Anki bleibt.
 
 ## Dashboard und Lernfortschritt
 
@@ -518,6 +526,10 @@ rest:
 | `GET` | `/api/backup` | Eigenen Lernstand als Datei sichern |
 | `POST` | `/api/backup/restore?mode=merge\|replace` | Backup wiederherstellen (multipart: `file`) |
 | `GET` | `/api/export/anki?words=all\|started&dayStart=` | Karten des Trainers als Anki-Stapel (`.apkg`) |
+| `POST` | `/api/export/anki/media` | Denselben Export mit Ton und Bild starten: `words`, `dayStart`, `audio`, `image` |
+| `GET` | `/api/export/anki/media` | Fortschritt des eigenen Exports |
+| `GET` | `/api/export/anki/media/file` | Fertige Datei |
+| `DELETE` | `/api/export/anki/media` | Export abbrechen oder die Datei löschen |
 | `GET` | `/api/subtitles/:id/words` | Alle Wörter einer Untertitelzeile mit Stelle, Grundform, Lesung und Bedeutungen in der eigenen Sprache |
 | `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL, mit den passenden Bedeutungen |
 | `GET` | `/api/subtitles/:id/meanings?start=` | Was das Wort dort in den schon übersetzten Sätzen heißt, nach Bedeutung zusammengefasst |
