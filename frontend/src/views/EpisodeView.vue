@@ -7,6 +7,7 @@ import ProgressBar from "../components/ProgressBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import VocabularyList from "../components/VocabularyList.vue";
 import { currentUser } from "../auth";
+import { useUnitPositions } from "../positions";
 import { videosAllowed } from "../videos";
 import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
@@ -14,6 +15,10 @@ import { learningMode, refreshDueCounts } from "../settings";
 const props = defineProps<{ id: number }>();
 
 const unit = ref<(MediaUnit & { mediaTitle: string }) | null>(null);
+const positions = useUnitPositions(
+  () => unit.value?.id ?? props.id,
+  () => unit.value?.progress,
+);
 const items = ref<VocabularyItem[]>([]);
 const loading = ref(true);
 
@@ -82,7 +87,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <template v-if="unit.progress">
           <strong>{{ unit.progress.percent }}%</strong>
           <span class="muted">{{ unit.progress.learned }} of {{ unit.progress.total - unit.progress.ignored }} learned</span>
-          <ProgressBar :progress="unit.progress" />
+          <ProgressBar :progress="unit.progress" :positions="positions" />
         </template>
       </div>
     </div>

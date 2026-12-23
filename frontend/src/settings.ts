@@ -26,6 +26,8 @@ export const newCardsPerDay = ref(20);
 export const newCardOrder = ref<NewCardOrder>("appearance");
 /** Video über die ganze Breite der Lernkarte */
 export const largePlayer = ref(false);
+/** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen */
+export const progressPositions = ref(true);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 
@@ -70,6 +72,7 @@ export async function loadSettings() {
   newCardsPerDay.value = settings.newCardsPerDay;
   newCardOrder.value = settings.newCardOrder;
   largePlayer.value = settings.largePlayer;
+  progressPositions.value = settings.progressPositions;
   useTheme(settings.theme, settings.themeColors);
   await refreshDueCounts();
 }
@@ -95,6 +98,10 @@ export async function saveLanguages(values: { nativeLanguage: NativeLanguage; le
 export async function saveLearningMode(mode: LearningMode) {
   learningMode.value = (await api.saveSettings({ learningMode: mode })).learningMode;
   await refreshDueCounts();
+}
+
+export async function saveProgressPositions(value: boolean) {
+  progressPositions.value = (await api.saveSettings({ progressPositions: value })).progressPositions;
 }
 
 export async function saveTrainerSettings(values: { newCardsPerDay: number; newCardOrder: NewCardOrder; largePlayer: boolean }) {

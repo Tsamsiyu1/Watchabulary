@@ -106,6 +106,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
                 :title="entry.title"
                 :subtitle="`${entry.units.length} ${entry.units.length === 1 ? 'episode' : 'episodes'}`"
                 :progress="entry.progress"
+                :media-id="entry.id"
               />
             </RouterLink>
             <StudyButton
@@ -127,6 +128,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
                 :title="entry.title"
                 :subtitle="`${entry.progress.learned} / ${entry.progress.total - entry.progress.ignored} ${vocabWord}`"
                 :progress="entry.progress"
+                :media-id="entry.id"
               />
             </RouterLink>
             <StudyButton
@@ -148,6 +150,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
                 :title="entry.title"
                 :subtitle="[entry.author, countLabel(entry.units.length, 'chapter')].filter(Boolean).join(' · ')"
                 :progress="entry.progress"
+                :media-id="entry.id"
               />
             </RouterLink>
             <StudyButton

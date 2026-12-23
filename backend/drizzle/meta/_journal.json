@@ -169,6 +169,13 @@
       "when": 1798016698421,
       "tag": "0023_word_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798029497107,
+      "tag": "0024_progress_positions",
+      "breakpoints": true
     }
   ]
 }

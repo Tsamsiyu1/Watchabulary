@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import type { VocabularyProgress } from "../api/client";
+import type { VocabularyProgress, WordPositions } from "../api/client";
+import { useMediaPositions, useSeen } from "../positions";
 import ProgressBar from "./ProgressBar.vue";
 
 const props = defineProps<{
@@ -9,9 +10,20 @@ const props = defineProps<{
   title: string;
   subtitle?: string;
   progress?: VocabularyProgress;
+  /** Wo die gelernten Wörter liegen, falls schon geladen */
+  positions?: WordPositions | null;
+  /** Ganzes Werk: Die Stellen lädt das Poster selbst, sobald es zu sehen ist */
+  mediaId?: number;
   /** poster = 2:3 (Serie, Film, Staffel), thumb = 16:9 (Folge) */
   shape?: "poster" | "thumb";
 }>();
+
+const frame = ref<HTMLElement | null>(null);
+const seen = useSeen(frame);
+const own = useMediaPositions(
+  () => props.mediaId,
+  () => (seen.value && props.mediaId !== undefined ? props.progress : undefined),
+);
 
 // Bild nicht ladbar (z. B. Jellyfin offline) → Platzhalter
 const failed = ref(false);
@@ -27,13 +39,13 @@ const hue = computed(() => [...props.title].reduce((sum, ch) => sum + ch.codePoi
 
 <template>
   <figure :class="['media-poster', shape ?? 'poster']">
-    <div class="poster-frame">
+    <div ref="frame" class="poster-frame">
       <img v-if="src && !failed" :src="src" :alt="title" loading="lazy" @error="failed = true" />
       <div v-else class="poster-placeholder" :style="{ '--hue': hue }">
         <span>{{ initials }}</span>
       </div>
       <span v-if="progress" class="poster-percent">{{ progress.percent }}%</span>
-      <ProgressBar v-if="progress" :progress="progress" compact class="poster-progress" />
+      <ProgressBar v-if="progress" :progress="progress" :positions="positions ?? own?.media" compact class="poster-progress" />
     </div>
     <figcaption>
       <strong>{{ title }}</strong>

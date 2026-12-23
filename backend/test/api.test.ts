@@ -103,6 +103,13 @@ describe("API", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("nennt die Stellen der Wörter in einer Folge", async () => {
+    const response = await app.inject(`/api/media-units/${unitId}/positions`);
+    expect(response.json().learned).toMatch(/^[-0]{100}$/);
+    expect((await app.inject("/api/media-units/9999/positions")).statusCode).toBe(404);
+    expect((await app.inject("/api/media/9999/positions")).statusCode).toBe(404);
+  });
+
   it("nennt das Verständnis einer Folge und fragt die nützlichsten Wörter ab", async () => {
     const response = await app.inject(`/api/media-units/${unitId}/comprehension`);
     // パン und 食べる je zweimal, 昨日 hat keine Bedeutung
@@ -122,7 +129,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null });
+    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -140,6 +147,8 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "random" } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newCardOrder: "common" } })).json()).toMatchObject({ newCardOrder: "common" });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: 1 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { progressPositions: 0 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { progressPositions: false } })).json()).toMatchObject({ progressPositions: false });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
   });
 

@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "progress_positions" boolean DEFAULT true NOT NULL;
