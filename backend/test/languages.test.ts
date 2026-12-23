@@ -11,6 +11,7 @@ import { WIKDICT_URL } from "../src/dictionary/wikdict.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
+import { createServerSettings } from "../src/server/settings.js";
 import type { DeeplClient } from "../src/translation/deepl.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
@@ -44,7 +45,7 @@ const call = (method: Method, url: string, payload?: object, cookie = admin) =>
   app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
 const get = async (url: string, cookie = admin) => (await call("GET", url, undefined, cookie)).json();
 const signUp = async (username: string) => cookieOf(await call("POST", "/api/auth/sign-up/email", { username, password: "geheim123" }, ""));
-const choose = (nativeLanguage: string, learningLanguage: string, cookie = admin) =>
+const choose = (nativeLanguage: string, learningLanguage: string | null, cookie = admin) =>
   call("PUT", "/api/settings", { nativeLanguage, learningLanguage }, cookie);
 
 function upload(url: string, text: string, fields: Record<string, string>, method: "POST" | "PUT" = "POST") {
@@ -90,6 +91,7 @@ beforeEach(async () => {
     dictionaryService: service,
     deepl,
     auth: testAuth({ db }),
+    settings: await createServerSettings(db),
   });
   admin = await signUp("marcel");
 });
@@ -119,6 +121,66 @@ describe("Sprachen wählen", () => {
     await service.idle();
     expect(await get("/api/features")).toMatchObject({ dictionary: "ready" });
     expect(await get("/api/admin/dictionary")).toMatchObject({ running: null, error: null, languages: { en: { installed: true, words: { total: 3, withoutMeaning: 0 } } } });
+  });
+});
+
+describe("Aktive Sprachen", () => {
+  const activate = (...activeLanguages: string[]) => call("PUT", "/api/admin/settings", { activeLanguages });
+
+  it("bietet nur Sprachen an, in denen es Wörter gibt", async () => {
+    expect(await get("/api/settings")).toMatchObject({ activeLanguages: ["ja", "en"], availableLanguages: [] });
+    // Neuer Server: Der Admin wählt nur seine eigene Sprache und importiert dann etwas
+    expect((await choose("de", null)).json()).toMatchObject({ nativeLanguage: "de", learningLanguage: null });
+    expect(await get("/api/features")).toMatchObject({ dictionary: "ready" });
+    expect((await importEnglish()).statusCode).toBe(201);
+    expect(await get("/api/settings")).toMatchObject({ learningLanguage: null, availableLanguages: ["en"] });
+    expect(await get("/api/media")).toEqual([]);
+    await importJapanese();
+    expect((await get("/api/settings")).availableLanguages).toEqual(["ja", "en"]);
+    // Der Import hat das Wörterbuch schon geladen
+    await service.idle();
+    await choose("de", "en");
+    expect(await get("/api/features")).toMatchObject({ dictionary: "ready" });
+    expect(await get("/api/media")).toHaveLength(1);
+  });
+
+  it("zählt auch Wörter aus eigenen Listen, aber nicht aus fremden", async () => {
+    await choose("de", "en");
+    await service.idle();
+    const list = (await call("POST", "/api/lists", { name: "Tiere" })).json().id;
+    expect((await get("/api/settings")).availableLanguages).toEqual([]);
+    await call("POST", `/api/lists/${list}/words`, { word: "dogs" });
+    expect((await get("/api/settings")).availableLanguages).toEqual(["en"]);
+    expect((await get("/api/settings", await signUp("anna"))).availableLanguages).toEqual([]);
+  });
+
+  it("blendet eine abgeschaltete Sprache aus und behält den Lernstand", async () => {
+    await choose("de", "en");
+    await service.idle();
+    const unit = (await importEnglish()).json().mediaUnitId;
+    await importJapanese();
+    await call("PUT", `/api/media-units/${unit}/study`);
+    expect((await get("/api/review/counts")).new).toBe(3);
+
+    expect((await activate("ja")).json()).toMatchObject({ activeLanguages: ["ja"] });
+    expect(await get("/api/settings")).toMatchObject({ nativeLanguage: "de", learningLanguage: null, activeLanguages: ["ja"], availableLanguages: ["ja"] });
+    expect(await get("/api/media")).toEqual([]);
+    expect((await get("/api/review/next")).card).toBeNull();
+    const refused = await choose("de", "en");
+    expect([refused.statusCode, refused.json().error]).toEqual([400, "English is not active on this server"]);
+    expect((await get("/api/admin/media"))).toHaveLength(2);
+
+    await activate("en", "ja", "en");
+    expect((await get("/api/settings")).activeLanguages).toEqual(["ja", "en"]);
+    await choose("de", "en");
+    expect((await get("/api/review/counts")).new).toBe(3);
+  });
+
+  it("lässt mindestens eine Sprache aktiv, und nur Admins ändern das", async () => {
+    expect((await activate()).json().error).toBe("At least one language must stay active");
+    expect((await activate("xx")).statusCode).toBe(400);
+    expect((await call("PUT", "/api/admin/settings", { activeLanguages: ["ja"] }, await signUp("anna"))).statusCode).toBe(403);
+    expect((await get("/api/settings")).activeLanguages).toEqual(["ja", "en"]);
   });
 });
 
@@ -256,6 +318,10 @@ describe("Medien und Wörter je Sprache", () => {
     const toolsFor = async (language: string) => ({ tokenizer: language === "en" ? await EnglishTokenizer.create() : tokenizer, dictionary: null });
     const result = await restoreBackup(db, 1, backup, { toolsFor, replace: true, trusted: false });
     expect(result).toMatchObject({ restored: 6, skipped: 0, missingMedia: [] });
+    // Eine abgeschaltete Lernsprache kommt auch über ein Backup nicht zurück
+    await call("PUT", "/api/admin/settings", { activeLanguages: ["en"] });
+    await restoreBackup(db, 1, backup, { toolsFor, replace: true, trusted: false, activeLanguages: ["en"] });
+    expect((await get("/api/settings")).learningLanguage).toBeNull();
   });
 });
 

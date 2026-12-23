@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { learningProgress, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../db/schema.js";
 import { chunks, insertLemma, selectLemmas } from "../import/import-subtitles.js";
-import { learningLanguages } from "../languages.js";
+import { learningLanguages, type LearningLanguage } from "../languages.js";
 import type { TextAnalyzer } from "../lib/analyzer.js";
 import type { DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { ToolsFor } from "../lib/language-tools.js";
@@ -20,6 +20,8 @@ export interface RestoreOptions {
    * steht. Bei allen anderen muss die eigene Textanalyse es bestätigen, und die Bedeutung kommt aus dem Wörterbuch.
    */
   trusted: boolean;
+  /** Lernsprachen, die auf diesem Server aktiv sind. Ohne Angabe alle. */
+  activeLanguages?: readonly LearningLanguage[];
 }
 
 export interface RestoreResult {
@@ -69,7 +71,12 @@ export async function restoreBackup(db: Db, userId: number, backup: Backup, opti
       await tx.delete(learningProgress).where(eq(learningProgress.userId, userId)).run();
       await tx.delete(studies).where(eq(studies.userId, userId)).run();
     }
-    if (options.replace || isFresh) await tx.update(users).set(backup.settings).where(eq(users.id, userId)).run();
+    if (options.replace || isFresh) {
+      const { nativeLanguage, learningLanguage, ...settings } = backup.settings;
+      // Eine hier abgeschaltete Lernsprache bleibt weg, dann gilt weiter die bisherige Auswahl
+      const known = learningLanguage && (options.activeLanguages ?? learningLanguages).includes(learningLanguage);
+      await tx.update(users).set({ ...settings, ...(known && { nativeLanguage, learningLanguage }) }).where(eq(users.id, userId)).run();
+    }
 
     // Zuerst die Serien: Sie nehmen alle ihre Wörter neu auf, danach gilt für jedes der Stand aus dem Backup
     const missingMedia = await restoreStudies(tx, userId, backup.studies);

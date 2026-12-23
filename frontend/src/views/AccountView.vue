@@ -8,7 +8,7 @@ import LanguageForm from "../components/LanguageForm.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
 import { languageNames, levelTest } from "../languages";
-import { largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
+import { hasLearningLanguage, largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
 import { useSignOut } from "../sign-out";
 
 import {
@@ -107,8 +107,8 @@ async function linkOidc() {
 
     <section class="card">
       <h2>Languages</h2>
-      <p class="muted">You only see titles and words in the language you learn. Your progress in the other one is kept.</p>
-      <LanguageForm @saved="message = `You are learning ${languageNames[learningLanguage]} now.`" />
+      <p class="muted">You only see titles and words in the language you learn. If you switch, your progress is kept.</p>
+      <LanguageForm @saved="message = hasLearningLanguage ? `You are learning ${languageNames[learningLanguage]} now.` : 'Language saved.'" />
     </section>
 
     <section v-if="authConfig.passwordLogin" class="card">

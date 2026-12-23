@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { api, type DictionaryStatus } from "../api/client";
 import { languageNames, type LearningLanguage } from "../languages";
-import { refreshDueCounts } from "../settings";
+import { activeLanguages, refreshDueCounts } from "../settings";
 
 /** Wörterbücher installieren, je Lernsprache eins. Der Server arbeitet im Hintergrund, die Seite fragt den Stand ab. */
 const status = ref<DictionaryStatus | null>(null);
@@ -17,7 +17,7 @@ const dictionaries: { language: LearningLanguage; source: string; size: string }
   { language: "en", source: "WikDict, German", size: "about 23 MB" },
 ];
 const rows = computed(() =>
-  status.value ? dictionaries.map((entry) => ({ ...entry, ...status.value!.languages[entry.language] })) : [],
+  status.value ? dictionaries.filter((entry) => activeLanguages.value.includes(entry.language)).map((entry) => ({ ...entry, ...status.value!.languages[entry.language] })) : [],
 );
 
 async function load() {
@@ -56,7 +56,7 @@ onBeforeUnmount(() => {
     <h2>Dictionaries</h2>
     <p class="muted">
       Meanings come from free dictionaries. Words without a meaning cannot be learned. A dictionary is downloaded as soon as someone
-      chooses to learn its language.
+      learns its language or a title in it is imported.
     </p>
     <template v-if="status">
       <div v-for="row in rows" :key="row.language" class="dictionary-row">

@@ -5,17 +5,19 @@ import { createBackup } from "../backup/create.js";
 import { BackupError, MAX_BACKUP_BYTES, packBackup, unpackBackup } from "../backup/file.js";
 import { restoreBackup } from "../backup/restore.js";
 import type { Db } from "../db/index.js";
+import type { LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
 import { getLearningLanguage, getLearningMode } from "../users/settings.js";
 
 export interface BackupRouteDependencies {
   db: Db;
   toolsFor: ToolsFor;
+  activeLanguages: () => readonly LearningLanguage[];
 }
 
 /** Eigenen Lernstand sichern, wiederherstellen und nach Anki mitnehmen. */
 export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDependencies) {
-  const { db, toolsFor } = deps;
+  const { db, toolsFor, activeLanguages } = deps;
 
   app.get("/api/backup", async (request, reply) => {
     const file = await packBackup(await createBackup(db, request.userId));
@@ -34,6 +36,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
         toolsFor,
         replace: mode === "replace",
         trusted: request.isAdmin,
+        activeLanguages: activeLanguages(),
       });
     } catch (error) {
       if (error instanceof BackupError) return reply.code(422).send({ error: error.message });
