@@ -315,7 +315,24 @@ describe("Hörverständnis", () => {
   const kinds = (tasks: { kind: string }[]) => tasks.map(({ kind }) => kind).sort();
   const choose = (...types: ExamTaskType[]) => setExamTasks(db, userId, types);
 
-  it("mischt alle Lernmethoden, zeigt beim Satz die Übersetzungen und übersetzt jeden nur einmal", async () => {
+  it("mischt auch die Aufgaben mit Video gleichmäßig dazu", async () => {
+    await withVideo();
+    await practise(WORDS.slice(0, 12));
+    const sentences = {
+      saved: async (ids: number[]) => new Map(ids.map((id) => [id, `Satz${id} hat${id} Inhalt${id}`])),
+      translate: async () => null,
+      others: async () => [],
+    };
+    const exam = async (audio: boolean) => kinds(await getExam(db, userId, scope(), { audio, sentences }));
+    expect(await exam(true)).toEqual(["gap", "gap", "listenSentence", "listenSentence", "listenWord", "listenWord", "meaning", "watchSentence", "watchSentence", "watchWord", "watchWord", "word"]);
+    await choose("watchWord", "watchSentence");
+    expect(await exam(true)).toEqual([...Array(6).fill("watchSentence"), ...Array(6).fill("watchWord")]);
+    expect((await createBackup(db, userId)).version).toBe(4);
+    expect(await exam(false)).toEqual([...Array(6).fill("gap"), ...Array(6).fill("meaning")]);
+  });
+
+  it("mischt Lesen und Hören, zeigt beim Satz die Übersetzungen und übersetzt jeden nur einmal", async () => {
+    await choose("gap", "choice", "listenWord", "listenSentence");
     await withVideo();
     await practise(WORDS.slice(0, 16));
     const { listening, requests } = translations();
@@ -350,6 +367,7 @@ describe("Hörverständnis", () => {
       translate: async ({ subtitleId }: { subtitleId: number }) => `Satz${subtitleId} hat${subtitleId} Inhalt${subtitleId}`,
       others: async () => [],
     };
+    await choose("gap", "choice", "listenWord", "listenSentence");
     const tasks = await getExam(db, userId, scope(), { audio: true, sentences });
     const heard = tasks.filter(({ kind }) => kind === "listenSentence");
     expect(heard).toHaveLength(2);

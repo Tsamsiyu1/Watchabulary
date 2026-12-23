@@ -49,7 +49,7 @@ export function taskOf({ kind, word: { card, tasks } }: RoundStep): ExamTask | n
 export const roundRating = (mistake: boolean): Rating => (mistake ? "again" : "hard");
 
 /** Ob zu diesem Schritt eine Szene zu hören ist */
-const plays = (kind: RoundStep["kind"]) => kind === "intro" || kind === "listenWord" || kind === "listenSentence";
+const plays = (kind: RoundStep["kind"]) => ["intro", "listenWord", "listenSentence", "watchWord", "watchSentence"].includes(kind);
 
 /** Szene, die als nächste gebraucht wird, zum Vorausladen */
 export const upcomingScene = (steps: { kind: RoundStep["kind"]; card: ExamTask["card"] }[]): SceneRequest | null =>

@@ -11,8 +11,8 @@ import { progressStatuses } from "../users/users.js";
  * IDs, damit sich ein Backup auch auf einem anderen Server wiederherstellen lässt.
  */
 export const BACKUP_FORMAT = "watchabulary-backup";
-/** Erhöhen, wenn ältere Versionen der App die Datei nicht mehr lesen könnten. Seit 2 gibt es andere Sprachen als Japanisch, seit 3 das Hörverständnis als Lernmethode. */
-export const BACKUP_VERSION = 3;
+/** Erhöhen, wenn ältere Versionen der App die Datei nicht mehr lesen könnten. Seit 2 gibt es andere Sprachen als Japanisch, seit 3 das Hörverständnis als Lernmethode, seit 4 auch mit Video. */
+export const BACKUP_VERSION = 4;
 
 const integer = z.int().min(0).max(2_147_483_647);
 const date = z.iso.datetime();
@@ -97,7 +97,7 @@ const list = z.object({
 
 export const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  version: z.union([z.literal(1), z.literal(2), z.literal(BACKUP_VERSION)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(BACKUP_VERSION)]),
   createdAt: date,
   settings: z.object({
     learningMode: z.enum(learningModes),

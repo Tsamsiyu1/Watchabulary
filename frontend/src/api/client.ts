@@ -360,15 +360,16 @@ export interface ReviewCard {
   intervals: Record<Rating, string>;
 }
 
-/** Lernmethoden. gap: Lückentext zum Tippen, choice: Multiple Choice, listenWord und listenSentence: Hörverständnis */
-export type ExamTaskType = "gap" | "choice" | "listenWord" | "listenSentence";
+/** Lernmethoden. gap: Lückentext zum Tippen, choice: Multiple Choice, listenWord und listenSentence: Hörverständnis nur mit Ton, watchWord und watchSentence: mit Video */
+export type ExamTaskType = "gap" | "choice" | "listenWord" | "listenSentence" | "watchWord" | "watchSentence";
 
 /**
  * Aufgabe der Prüfung. gap: das fehlende Wort tippen, meaning: seine Bedeutung wählen, word: das fehlende Wort wählen,
- * listenWord: die Szene hören und das fehlende Wort tippen, listenSentence: den Satz nur hören und seine Bedeutung wählen
+ * listenWord: die Szene hören und das fehlende Wort tippen, listenSentence: den Satz nur hören und seine Bedeutung wählen,
+ * watchWord und watchSentence: dasselbe mit Bild
  */
 export interface ExamTask {
-  kind: "gap" | "meaning" | "word" | "listenWord" | "listenSentence";
+  kind: "gap" | "meaning" | "word" | "listenWord" | "listenSentence" | "watchWord" | "watchSentence";
   card: ReviewCard;
   options: { text: string; reading: string | null }[];
   /** Welche Auswahl stimmt */

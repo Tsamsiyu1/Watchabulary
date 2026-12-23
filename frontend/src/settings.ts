@@ -30,7 +30,7 @@ export const largePlayer = ref(false);
 /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen */
 export const progressPositions = ref(true);
 /** Lernmethoden in Prüfung, Auffrischen und Runden mit neuen Wörtern */
-export const examTasks = ref<ExamTaskType[]>(["gap", "choice", "listenWord", "listenSentence"]);
+export const examTasks = ref<ExamTaskType[]>(["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"]);
 /** Neue Wörter in Runden mit wechselnden Aufgaben lernen */
 export const newWordRounds = ref(false);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */

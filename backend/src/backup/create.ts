@@ -73,11 +73,12 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
       .all();
 
     // Die kleinste Version, die alles darin kennt, damit es möglichst auch ältere Server lesen
+    const watches = user.examTasks?.some((type) => type === "watchWord" || type === "watchSentence");
     const listens = user.examTasks?.some((type) => type === "listenWord" || type === "listenSentence");
     const otherLanguages = rows.some(({ lemma }) => lemma.language !== DEFAULT_LEARNING_LANGUAGE) || studied.some((study) => study.language !== DEFAULT_LEARNING_LANGUAGE);
     return {
       format: BACKUP_FORMAT,
-      version: listens ? BACKUP_VERSION : otherLanguages ? 2 : 1,
+      version: watches ? BACKUP_VERSION : listens ? 3 : otherLanguages ? 2 : 1,
       createdAt: now.toISOString(),
       settings: {
         learningMode: user.learningMode,

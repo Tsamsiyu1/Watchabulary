@@ -1,7 +1,7 @@
 import type { Db } from "../db/index.js";
 import type { ExamTaskType } from "../db/schema.js";
 import { getExamTasks } from "../users/settings.js";
-import { createBodies, findDecoys, typedKinds, type ExamKind, type ListeningOptions, type TaskBody } from "./exam.js";
+import { createBodies, findDecoys, sentenceKinds, typedKinds, type ExamKind, type ListeningOptions, type TaskBody } from "./exam.js";
 import { getNewCards, type ReviewCard, type ReviewScope } from "./review.js";
 
 /**
@@ -22,10 +22,10 @@ export interface NewWord {
   tasks: TaskBody[];
 }
 
-/** Gewünschte Aufgaben für das Wort an dieser Stelle. Gehört wird bei jedem Wort höchstens einmal, solange es andere Methoden gibt. */
+/** Gewünschte Aufgaben für das Wort an dieser Stelle. Versetzt, damit möglichst nicht beide mit einer Szene sind. */
 function kindsAt(types: ExamTaskType[], index: number): { choose: ExamKind[]; type: ExamKind[] } {
   const rotate = (kinds: ExamKind[], by: number) => kinds.map((_, i) => kinds[(i + by) % kinds.length]);
-  const choices: ExamKind[] = [...(types.includes("choice") ? (["meaning"] as const) : []), ...(types.includes("listenSentence") ? (["listenSentence"] as const) : [])];
+  const choices: ExamKind[] = [...(types.includes("choice") ? (["meaning"] as const) : []), ...sentenceKinds(types)];
   const typed = typedKinds(types);
   return { choose: rotate(choices, index), type: rotate(typed, index + 1) };
 }

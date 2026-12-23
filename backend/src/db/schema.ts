@@ -47,9 +47,9 @@ export interface ThemeColors {
 /**
  * Lernmethoden: Aufgaben in Prüfung, Auffrischen und Runden mit neuen Wörtern (review/exam.ts). gap: Lückentext zum
  * Tippen, choice: Multiple Choice, listenWord: Szene hören und das fehlende Wort tippen, listenSentence: Satz nur hören
- * und seine Bedeutung wählen
+ * und seine Bedeutung wählen, watchWord und watchSentence: dasselbe mit Bild
  */
-export const examTaskTypes = ["gap", "choice", "listenWord", "listenSentence"] as const;
+export const examTaskTypes = ["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"] as const;
 export type ExamTaskType = (typeof examTaskTypes)[number];
 
 export const loginMethods = ["password", "oidc", "jellyfin"] as const;
