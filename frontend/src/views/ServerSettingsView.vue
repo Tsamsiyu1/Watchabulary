@@ -3,7 +3,7 @@ import { onMounted, reactive, ref, watch } from "vue";
 
 import { api, type AdminUser, type ServerSettings } from "../api/client";
 import { currentUser, loadConfig } from "../auth";
-import type { ConnectionTab } from "../connections";
+import { connectionTabs, type ConnectionTab } from "../connections";
 import ConnectionSettings from "../components/ConnectionSettings.vue";
 import DictionarySection from "../components/DictionarySection.vue";
 import ImportSection from "../components/ImportSection.vue";
@@ -152,10 +152,25 @@ onMounted(() =>
       <RouterLink to="/" class="muted back">← Library</RouterLink>
       <h1>Server settings</h1>
       <nav aria-label="Server settings">
-        <RouterLink v-for="entry in sections" :key="entry.id" :to="entry.id === 'connections' ? { name: 'connections' } : { name: 'settings', params: { section: entry.id } }">
-          {{ entry.label }}
-          <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="`${openWords} words need attention`">{{ openWords }}</span>
-        </RouterLink>
+        <template v-for="entry in sections" :key="entry.id">
+          <RouterLink :to="entry.id === 'connections' ? { name: 'connections' } : { name: 'settings', params: { section: entry.id } }" :class="{ open: entry.id === 'connections' && section === 'connections' }">
+            {{ entry.label }}
+            <span v-if="entry.id === 'words' && openWords" class="nav-count" :title="`${openWords} words need attention`">{{ openWords }}</span>
+            <span v-if="entry.id === 'connections'" class="nav-caret" aria-hidden="true"></span>
+          </RouterLink>
+          <!-- Klappt auf, solange der Bereich offen ist -->
+          <div v-if="entry.id === 'connections' && section === 'connections'" class="subnav" role="group" aria-label="Connections">
+            <RouterLink
+              v-for="sub in connectionTabs"
+              :key="sub.id"
+              :to="{ name: 'connections', params: { tab: sub.id } }"
+              :class="{ active: tab === sub.id }"
+              :aria-current="tab === sub.id ? 'page' : undefined"
+            >
+              {{ sub.label }}
+            </RouterLink>
+          </div>
+        </template>
       </nav>
       <p v-if="version" class="muted server-version">
         Version {{ version.version }}

@@ -3,9 +3,9 @@ import { computed, reactive, ref, watch } from "vue";
 
 import { api, type ServerSettings } from "../api/client";
 import { authConfig } from "../auth";
-import { connectionTabs, type ConnectionTab } from "../connections";
+import type { ConnectionTab } from "../connections";
 
-/** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Tabs verteilt. */
+/** Server-Einstellungen: Verbindungen zu anderen Diensten, nach Zweck auf Unterpunkte der Navigation verteilt. */
 type Patch = Parameters<typeof api.saveServerSettings>[0];
 const props = defineProps<{
   tab: ConnectionTab;
@@ -131,12 +131,6 @@ const removeOidc = () =>
 </script>
 
 <template>
-  <nav class="tabs" aria-label="Connections">
-    <RouterLink v-for="entry in connectionTabs" :key="entry.id" :to="{ name: 'connections', params: { tab: entry.id } }" :class="{ active: tab === entry.id }">
-      {{ entry.label }}
-    </RouterLink>
-  </nav>
-
   <template v-if="tab === 'media'">
     <section class="card">
       <h2>Jellyfin</h2>
