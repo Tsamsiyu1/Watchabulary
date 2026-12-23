@@ -9,7 +9,7 @@ const tabs = [
   {
     to: "/",
     label: "Library",
-    routes: ["home", "series", "episode", "jlpt"],
+    routes: ["home", "next", "series", "episode", "jlpt"],
     icon: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   },
   { to: "/review", label: "Review", routes: ["review"], icon: ["M8 3h11a2 2 0 0 1 2 2v11", "M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"] },

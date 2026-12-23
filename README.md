@@ -127,6 +127,14 @@ Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter
 - Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
 - „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
 
+### Was als Nächstes?
+
+„What’s next?“ auf der Startseite sortiert Serien, Filme und Bücher danach, wie viel man schon versteht, das Leichteste zuerst (`backend/src/vocabulary/up-next.ts`). „Episodes“ zeigt dieselbe Reihenfolge für einzelne Folgen und Kapitel.
+
+- Gezählt wird wie auf der Folgenseite. Bei einer Serie zählen alle Folgen zusammen, darunter steht die leichteste.
+- Die Werte aller Folgen kommen aus einer einzigen Abfrage und nur, wenn jemand die Seite öffnet oder dort den Lernmodus wechselt. Es wird nichts zusätzlich gespeichert.
+- Titel ohne lernbare Wörter fehlen in der Liste.
+
 ### Statistik
 
 „Statistics“ in der Kopfzeile zeigt die Serie an Lerntagen, die Wiederholungen pro Tag (30 oder 90 Tage) und was in den nächsten 14 Tagen fällig wird. Die laufende Serie steht auch auf der Startseite unter „Today“.
@@ -484,6 +492,7 @@ rest:
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
 | `GET` | `/api/media` | Serien/Filme mit Episoden und Lernfortschritt (`progress`) |
+| `GET` | `/api/up-next` | Serien, Filme und Bücher mit ihren Folgen, sortiert nach dem Anteil, den man schon versteht |
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
 | `GET` | `/api/media/:id/positions`, `/api/media-units/:id/positions` | Wo im Werk und seinen Folgen bzw. in einer Folge die Wörter welcher Lernstufe liegen |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
