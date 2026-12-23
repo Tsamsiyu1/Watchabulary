@@ -5,6 +5,7 @@ import { api, type JlptLevelStats, type JlptVocabularyItem } from "../api/client
 import VocabularyList from "../components/VocabularyList.vue";
 import { levelName, levelsOf, levelTest } from "../languages";
 import { learningLanguage, learningMode, refreshDueCounts } from "../settings";
+import { formatPercent, t } from "../i18n";
 
 /** Alle Wörter einer Stufe (JLPT oder CEFR), die in den Serien und Filmen vorkommen. */
 const props = defineProps<{ level: number }>();
@@ -49,9 +50,9 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
   <div class="episode">
     <div class="episode-head">
       <div>
-        <RouterLink to="/" class="muted back">← Library</RouterLink>
+        <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
         <h1>{{ test }} {{ name }}</h1>
-        <nav class="jlpt-tabs" :aria-label="`${test} levels`">
+        <nav class="jlpt-tabs" :aria-label="t('{test} levels', { test })">
           <RouterLink
             v-for="entry in levels"
             :key="entry"
@@ -61,14 +62,14 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
             {{ levelName(learningLanguage, entry) }}
           </RouterLink>
         </nav>
-        <p v-if="stats" class="muted">{{ stats.inMedia }} of {{ stats.listTotal }} words on the list appear in your media</p>
+        <p v-if="stats" class="muted">{{ t("{inMedia} of {listTotal} words on the list appear in your media", { inMedia: stats.inMedia, listTotal: stats.listTotal }) }}</p>
       </div>
       <div v-if="stats" class="stat">
-        <strong>{{ Math.round(percent(stats.learned)) }}%</strong>
-        <span class="muted">{{ stats.learned }} of {{ stats.inMedia }} learned</span>
+        <strong>{{ formatPercent(Math.round(percent(stats.learned))) }}</strong>
+        <span class="muted">{{ t("{learned} of {inMedia} learned", { learned: stats.learned, inMedia: stats.inMedia }) }}</span>
         <div
           class="jlpt-bar"
-          :title="`${stats.learned} learned · ${stats.learning} currently learning · ${stats.planned} in progress`"
+          :title="t('{learned} learned · {learning} currently learning · {planned} in progress', { learned: stats.learned, learning: stats.learning, planned: stats.planned })"
         >
           <div class="segment learned" :style="{ width: `${percent(stats.learned)}%` }" />
           <div class="segment learning" :style="{ width: `${percent(stats.learning)}%` }" />
@@ -79,11 +80,11 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
 
     <div v-if="stats?.inMedia" class="deck-bar card">
       <div>
-        <strong>Vocabulary trainer</strong>
-        <span class="muted">Learn the {{ name }} words from all your series, movies and books</span>
+        <strong>{{ t("Vocabulary trainer") }}</strong>
+        <span class="muted">{{ t("Learn the {name} words from all your series, movies and books", { name }) }}</span>
       </div>
       <div class="deck-actions">
-        <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">Learn {{ name }} words</RouterLink>
+        <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">{{ t("Learn {name} words", { name }) }}</RouterLink>
       </div>
     </div>
 

@@ -6,6 +6,7 @@ import { nativeLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 import KanjiLinks from "./KanjiLinks.vue";
 import MeaningList from "./MeaningList.vue";
+import { grammarText, t } from "../i18n";
 
 /** Was ein angeklicktes Wort bedeutet. Im Slot stehen Knöpfe dazu. */
 const props = defineProps<{
@@ -38,13 +39,13 @@ watch(
   <div class="word-info" aria-live="polite">
     <p class="word-info-head">
       <FuriganaText class="word-info-word" :text="word.baseForm" :reading="word.reading" />
-      <span v-if="word.grammar" class="muted">{{ word.grammar }}</span>
-      <button type="button" class="word-info-close" aria-label="Close" @click="$emit('close')">×</button>
+      <span v-if="word.grammar" class="muted">{{ grammarText(word.grammar) }}</span>
+      <button type="button" class="word-info-close" :aria-label="t('Close')" @click="$emit('close')">×</button>
     </p>
-    <p v-if="translation" :lang="nativeLanguage"><span class="muted">In this sentence</span> <strong>{{ translation.word }}</strong></p>
+    <p v-if="translation" :lang="nativeLanguage"><span class="muted">{{ t("In this sentence") }}</span> <strong>{{ translation.word }}</strong></p>
     <MeaningList v-if="word.meanings.length" :meanings="word.meanings" :fits="translation?.fits ?? null" />
-    <p v-else-if="!translation" class="muted">No meaning in the dictionary.</p>
-    <p v-if="word.baseMeanings.length" class="muted">Base form: {{ word.baseMeanings.slice(0, 3).join("; ") }}</p>
+    <p v-else-if="!translation" class="muted">{{ t("No meaning in the dictionary.") }}</p>
+    <p v-if="word.baseMeanings.length" class="muted">{{ t("Base form") }}: {{ word.baseMeanings.slice(0, 3).join("; ") }}</p>
     <KanjiLinks :text="word.baseForm" />
     <slot />
   </div>

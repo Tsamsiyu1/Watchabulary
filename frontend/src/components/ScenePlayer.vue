@@ -5,6 +5,7 @@ import { formatTime, type SceneRequest } from "../api/client";
 import { currentUser } from "../auth";
 import { useScenePlayback } from "../playback";
 import { closeScene } from "../scene";
+import { t } from "../i18n";
 
 const props = defineProps<{ scene: SceneRequest }>();
 
@@ -25,26 +26,26 @@ watch(() => props.scene, show);
 
 <template>
   <div class="scene-backdrop" @click.self="closeScene">
-    <div class="scene card" role="dialog" aria-label="Scene">
+    <div class="scene card" role="dialog" :aria-label="t('Scene')">
       <header class="scene-head">
         <div>
           <strong>{{ scene.title }}</strong>
           <span v-if="scene.startTime !== undefined" class="muted"> · {{ formatTime(scene.startTime) }}</span>
         </div>
-        <button type="button" class="close" aria-label="Close" @click="closeScene">×</button>
+        <button type="button" class="close" :aria-label="t('Close')" @click="closeScene">×</button>
       </header>
 
       <div class="scene-video">
         <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @playing="onPlaying" />
-        <p v-if="loading && !error" class="scene-status">Preparing video …</p>
+        <p v-if="loading && !error" class="scene-status">{{ t("Preparing video …") }}</p>
         <p v-if="error" class="scene-status error">{{ error }}</p>
       </div>
 
       <p v-if="scene.text" class="scene-text" lang="ja">{{ scene.text }}</p>
 
       <div class="scene-actions">
-        <button v-if="scene.subtitleId !== undefined" type="button" @click="replay">↺ Replay scene</button>
-        <button v-if="!unlimited && currentUser?.isAdmin" type="button" @click="keepWatching">Keep watching</button>
+        <button v-if="scene.subtitleId !== undefined" type="button" @click="replay">↺ {{ t("Replay scene") }}</button>
+        <button v-if="!unlimited && currentUser?.isAdmin" type="button" @click="keepWatching">{{ t("Keep watching") }}</button>
       </div>
     </div>
   </div>

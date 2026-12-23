@@ -1,6 +1,7 @@
 import { createAuthClient } from "better-auth/vue";
 import { usernameClient } from "better-auth/client/plugins";
 import { ref } from "vue";
+import { serverText, t, type MessageKey } from "./i18n";
 
 /** Better-Auth-Client. Der Server läuft unter /api/auth (siehe backend/src/auth/auth.ts). */
 export const authClient = createAuthClient({
@@ -34,7 +35,7 @@ export const currentUser = ref<User | null | undefined>(undefined);
 export const authConfig = ref<AuthConfig>({ setupRequired: false, registration: true, jellyfin: null, oidc: null, passwordLogin: true });
 
 /** Eigene Fehlermeldungen zu den Codes von Better Auth. */
-const messages: Record<string, string> = {
+const messages: Record<string, MessageKey> = {
   INVALID_USERNAME_OR_PASSWORD: "Wrong username or password",
   INVALID_EMAIL_OR_PASSWORD: "Wrong username or password",
   INVALID_PASSWORD: "Current password is wrong",
@@ -54,7 +55,7 @@ async function unwrap<T>(call: Promise<{ data: T | null; error: { code?: string;
   const { data, error } = await call;
   if (error) {
     const text = (error.code && messages[error.code]) ?? (error.status === 429 ? messages.TOO_MANY_REQUESTS : undefined);
-    throw new AuthError(text ?? error.message ?? `Error ${error.status}`);
+    throw new AuthError(text ? t(text) : error.message ? serverText(error.message) : t("Error {status}", { status: error.status }));
   }
   return data as T;
 }
@@ -115,14 +116,14 @@ export async function logout() {
 }
 
 /** Fehler, mit denen die OIDC-Anmeldung zurückkommt (?error=…). */
-const oidcErrors: Record<string, string> = {
+const oidcErrors: Record<string, MessageKey> = {
   access_denied: "Access was denied by the sign-in provider.",
   signup_disabled: "There is no Watchabulary account with your username yet. Please ask an admin.",
   account_already_linked_to_different_user: "This account is already linked to another Watchabulary user.",
   state_mismatch: "The sign-in expired or was started at another address. Please try again.",
 };
 export const oidcError = (code: unknown) =>
-  typeof code === "string" && code ? (oidcErrors[code] ?? `Sign-in failed (${code}). Please try again or ask an admin.`) : null;
+  typeof code === "string" && code ? (oidcErrors[code] ? t(oidcErrors[code]) : t("Sign-in failed ({code}). Please try again or ask an admin.", { code })) : null;
 
 /** Der Anbieter leitet nur zu einer Adresse zurück, das Cookie der Anmeldung muss auch dort liegen. */
 export function oidcOtherAddress(): string | null {

@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 
 import { api, type StudyTarget } from "../api/client";
 import { refreshDueCounts } from "../settings";
+import { t } from "../i18n";
 
 /** Serie, Staffel oder Folge lernen bzw. nicht mehr lernen. Auf Bildern (overlay) oder als normaler Knopf. */
 const props = defineProps<{
@@ -22,15 +23,15 @@ const emit = defineEmits<{ changed: [] }>();
 const busy = ref(false);
 const failed = ref<string | null>(null);
 const on = computed(() => props.state === "on");
-const label = computed(() => (on.value ? "✓ Studying" : props.state === "some" ? "+ Study all" : "+ Study"));
+const label = computed(() => (on.value ? t("✓ Studying") : props.state === "some" ? t("+ Study all") : t("+ Study")));
 const hint = computed(() => {
   if (failed.value) return failed.value;
-  if (props.includedBy) return `Included because you study the whole ${props.book ? "book" : props.includedBy}`;
-  if (on.value) return "Stop studying. Words you have already started stay in your trainer.";
-  if (props.book) return props.target.mediaUnitId === undefined ? "Study all words of this book" : "Study all words of this chapter";
+  if (props.includedBy) return props.book ? t("Included because you study the whole book") : props.includedBy === "season" ? t("Included because you study the whole season") : t("Included because you study the whole series");
+  if (on.value) return t("Stop studying. Words you have already started stay in your trainer.");
+  if (props.book) return props.target.mediaUnitId === undefined ? t("Study all words of this book") : t("Study all words of this chapter");
   return props.target.mediaUnitId === undefined
-    ? "Study all words, including those from episodes added later"
-    : "Study all words of this episode";
+    ? t("Study all words, including those from episodes added later")
+    : t("Study all words of this episode");
 });
 
 async function toggle() {
@@ -54,11 +55,11 @@ async function toggle() {
     type="button"
     :class="['study-button', { on, overlay }]"
     :aria-pressed="on"
-    :aria-label="`Study ${name}`"
+    :aria-label="t('Study {name}', { name })"
     :title="hint"
     :disabled="busy || Boolean(includedBy)"
     @click="toggle"
   >
-    {{ busy ? "…" : failed ? "Failed, try again" : label }}
+    {{ busy ? "…" : failed ? t("Failed, try again") : label }}
   </button>
 </template>

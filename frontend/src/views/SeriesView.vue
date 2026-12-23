@@ -9,6 +9,7 @@ import StudyButton from "../components/StudyButton.vue";
 import { currentUser } from "../auth";
 import { useMediaPositions } from "../positions";
 import { learningLanguage, learningMode } from "../settings";
+import { formatPercent, t } from "../i18n";
 
 const props = defineProps<{ id: number }>();
 
@@ -66,7 +67,8 @@ const currentSeason = computed(
 );
 /** Ein Buch hat statt Staffeln und Folgen nur Kapitel */
 const book = computed(() => media.value !== null && isBook(media.value));
-const vocabWord = computed(() => (learningMode.value === "form" ? "forms" : "words"));
+const learnedOf = ({ learned, total, ignored }: VocabularyProgress) =>
+  t(learningMode.value === "form" ? "{learned} / {total} forms learned" : "{learned} / {total} words learned", { learned, total: total - ignored });
 const mediaState = computed(() => ({ all: "on", some: "some", none: "off" })[media.value?.studying ?? "none"] as "on" | "some" | "off");
 const heroStyle = computed(() =>
   media.value?.artwork.backdropUrl ? { backgroundImage: `url("${media.value.artwork.backdropUrl}")` } : {},
@@ -74,7 +76,7 @@ const heroStyle = computed(() =>
 
 function episodeName(unit: MediaUnit): string {
   if (unit.number === null) return unitLabel(unit);
-  return unit.title ? `${unit.number}. ${unit.title}` : `Episode ${unit.number}`;
+  return unit.title ? `${unit.number}. ${unit.title}` : t("Episode {number}", { number: unit.number });
 }
 
 async function load() {
@@ -99,7 +101,7 @@ async function loadArtwork() {
     const id = Number(tmdbId.value);
     await api.refreshArtwork(media.value.id, Number.isInteger(id) && id > 0 ? { tmdbId: id, type: "tv" } : undefined);
     await load();
-    artworkMessage.value = "Images updated.";
+    artworkMessage.value = t("Images updated.");
   } catch (e) {
     artworkMessage.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -116,34 +118,33 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     <header class="series-hero" :style="heroStyle">
       <MediaPoster :src="media.artwork.posterUrl" :title="media.title" />
       <div>
-        <RouterLink to="/" class="back">← Library</RouterLink>
+        <RouterLink to="/" class="back">← {{ t("Library") }}</RouterLink>
         <h1>{{ media.title }}</h1>
         <p v-if="book" class="muted">
           <span v-if="media.author" :lang="learningLanguage">{{ media.author }} · </span>{{ countLabel(media.units.length, "chapter") }}
         </p>
         <p v-else class="muted">
-          {{ seasons.length }} {{ seasons.length === 1 ? "season" : "seasons" }} · {{ media.units.length }}
-          {{ media.units.length === 1 ? "episode" : "episodes" }}
+          {{ countLabel(seasons.length, "season") }} · {{ countLabel(media.units.length, "episode") }}
         </p>
         <div class="series-stats">
-          <strong>{{ media.progress.percent }}%</strong>
+          <strong>{{ formatPercent(media.progress.percent) }}</strong>
           <span class="muted">
-            {{ media.progress.learned }} of {{ media.progress.total - media.progress.ignored }} {{ vocabWord }} learned
+            {{ learnedOf(media.progress) }}
           </span>
         </div>
         <ProgressBar :progress="media.progress" :positions="positions?.media" />
         <div v-if="tmdbAvailable && currentUser?.isAdmin && !book" class="series-actions">
           <button type="button" :disabled="artworkBusy" @click="loadArtwork">
-            {{ artworkBusy ? "Loading …" : "Load images from TMDB" }}
+            {{ artworkBusy ? t("Loading …") : t("Load images from TMDB") }}
           </button>
-          <input v-model="tmdbId" type="text" inputmode="numeric" placeholder="TMDB ID (optional)" />
+          <input v-model="tmdbId" type="text" inputmode="numeric" :placeholder="t('TMDB ID (optional)')" />
           <span v-if="artworkMessage" class="muted">{{ artworkMessage }}</span>
         </div>
       </div>
     </header>
 
     <StudyBar
-      :label="book ? 'Whole book' : seasons.length > 1 ? 'Whole series' : 'Vocabulary trainer'"
+      :label="book ? t('Whole book') : seasons.length > 1 ? t('Whole series') : t('Vocabulary trainer')"
       :name="media.title"
       :kind="book ? 'book' : 'series'"
       :media-id="media.id"
@@ -153,13 +154,13 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     />
 
     <section v-if="book">
-      <h2 class="section-title">Chapters</h2>
+      <h2 class="section-title">{{ t("Chapters") }}</h2>
       <ol class="card chapter-list">
         <li v-for="unit in currentSeason?.units" :key="unit.id">
           <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">
             <strong :lang="learningLanguage">{{ unitLabel(unit) }}</strong>
             <span class="muted">
-              {{ countLabel(unit.subtitleCount, "sentence") }}<template v-if="unit.progress"> · {{ unit.progress.learned }} / {{ unit.progress.total - unit.progress.ignored }} {{ vocabWord }} learned</template>
+              {{ countLabel(unit.subtitleCount, "sentence") }}<template v-if="unit.progress"> · {{ learnedOf(unit.progress) }}</template>
             </span>
             <ProgressBar v-if="unit.progress" :progress="unit.progress" :positions="positions?.units[unit.id]" compact />
           </RouterLink>
@@ -176,7 +177,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     </section>
 
     <section v-if="!book && seasons.length > 1">
-      <h2 class="section-title">Seasons</h2>
+      <h2 class="section-title">{{ t("Seasons") }}</h2>
       <div class="poster-grid season-grid">
         <div v-for="season in seasons" :key="String(season.key)" class="poster-item">
           <button
@@ -187,7 +188,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             <MediaPoster
               :src="season.posterUrl"
               :title="season.label"
-              :subtitle="`${season.units.length} ${season.units.length === 1 ? 'episode' : 'episodes'}`"
+              :subtitle="countLabel(season.units.length, 'episode')"
             />
           </button>
           <StudyButton
@@ -225,7 +226,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
               :title="episodeName(unit)"
               :subtitle="
                 unit.progress
-                  ? `${unit.progress.learned} / ${unit.progress.total - unit.progress.ignored} ${vocabWord} learned${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
+                  ? `${learnedOf(unit.progress)}${unit.jellyfinItemId ? ' · ▶ Jellyfin' : ''}`
                   : undefined
               "
               :progress="unit.progress"
@@ -244,5 +245,5 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       </div>
     </section>
   </div>
-  <p v-else class="muted">Loading …</p>
+  <p v-else class="muted">{{ t("Loading …") }}</p>
 </template>

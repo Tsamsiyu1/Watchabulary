@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 
 import { api, type LearningMode, type VocabularyListSummary } from "../api/client";
+import { t } from "../i18n";
 
 /** Nimmt Wörter in eine eigene Vokabelliste auf, auf Wunsch in eine neue. */
 const props = defineProps<{
@@ -53,10 +54,10 @@ const add = () =>
     }
     const id = target.value;
     const { added, skipped } = await api.addToList(id, { kind: props.kind, ids: props.ids, mediaUnitId: props.unitId });
-    const title = lists.value.find((list) => list.id === id)?.name ?? "the list";
+    const title = lists.value.find((list) => list.id === id)?.name ?? t("the list");
     done.value = {
       id,
-      text: added === 0 ? `Already in “${title}”` : `${added} ${added === 1 ? "word" : "words"} added to “${title}”${skipped ? `, ${skipped} already there` : ""}`,
+      text: added === 0 ? t("Already in “{title}”", { title }) : [t("{n} word added to “{title}”|{n} words added to “{title}”", { n: added, title }), skipped && t("{skipped} already there", { skipped })].filter(Boolean).join(", "),
     };
     open.value = false;
   });
@@ -66,17 +67,17 @@ const add = () =>
   <div class="add-to-list">
     <button v-if="!open" type="button" class="button small" :disabled="busy" @click="show">{{ label }}</button>
     <form v-else @submit.prevent="ready && add()">
-      <select v-model="target" aria-label="List">
+      <select v-model="target" :aria-label="t('List')">
         <option v-for="list in lists" :key="list.id" :value="list.id">{{ list.name }}</option>
-        <option value="new">New list …</option>
+        <option value="new">{{ t("New list …") }}</option>
       </select>
-      <input v-if="target === 'new'" v-model="name" maxlength="100" placeholder="Name of the list" aria-label="Name of the new list" />
-      <button type="submit" :disabled="!ready">Add {{ ids.length > 1 ? ids.length : "" }}</button>
-      <button type="button" class="link" @click="open = false">Cancel</button>
+      <input v-if="target === 'new'" v-model="name" maxlength="100" :placeholder="t('Name of the list')" :aria-label="t('Name of the new list')" />
+      <button type="submit" :disabled="!ready">{{ ids.length > 1 ? t("Add {n}", { n: ids.length }) : t("Add") }}</button>
+      <button type="button" class="link" @click="open = false">{{ t("Cancel") }}</button>
     </form>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-else-if="done" class="muted" role="status">
-      {{ done.text }} · <RouterLink :to="{ name: 'list', params: { id: done.id } }">Open</RouterLink>
+      {{ done.text }} · <RouterLink :to="{ name: 'list', params: { id: done.id } }">{{ t("Open") }}</RouterLink>
     </p>
   </div>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { formatDate, formatNumber, t } from "../i18n";
 
 /** Säulen je Tag, gestapelt aus den Reihen. Die Werte stehen im Tooltip und in der Tabelle darunter. */
 export interface ChartSeries {
@@ -32,11 +33,11 @@ const active = ref<number | null>(null);
 watch(() => props.days, () => (active.value = null));
 
 const total = (day: ChartDay) => day.values.reduce((sum, value) => sum + value, 0);
-const number = (value: number | string) => (typeof value === "number" ? value.toLocaleString("en-US") : value);
+const number = (value: number | string) => (typeof value === "number" ? formatNumber(value) : value);
 
 const date = (day: ChartDay, options: Intl.DateTimeFormatOptions) =>
   // Mittags, damit das Datum in jeder Zeitzone dasselbe bleibt
-  new Date(`${day.date}T12:00:00`).toLocaleDateString("en-US", options);
+  formatDate(`${day.date}T12:00:00`, options);
 const shortDate = (day: ChartDay) => day.name ?? date(day, { month: "short", day: "numeric" });
 const longDate = (day: ChartDay) => {
   const text = date(day, { weekday: "short", month: "short", day: "numeric" });
@@ -80,7 +81,7 @@ function move(event: KeyboardEvent) {
 
 <template>
   <div class="day-chart">
-    <ul v-if="series.length > 1" class="chart-legend" aria-label="Colors">
+    <ul v-if="series.length > 1" class="chart-legend" :aria-label="t('Colors')">
       <li v-for="entry in series" :key="entry.name">
         <span class="swatch" :style="{ background: entry.color }" aria-hidden="true" />{{ entry.name }}
       </li>
@@ -89,7 +90,7 @@ function move(event: KeyboardEvent) {
       class="chart-plot"
       tabindex="0"
       role="group"
-      :aria-label="`${label}. Use the arrow keys to go through the days.`"
+      :aria-label="t('{label}. Use the arrow keys to go through the days.', { label })"
       @keydown="move"
       @focus="active ??= fromEnd ? days.length - 1 : 0"
       @blur="active = null"
@@ -123,12 +124,12 @@ function move(event: KeyboardEvent) {
       </div>
     </div>
     <details class="chart-table">
-      <summary>Show as table</summary>
+      <summary>{{ t("Show as table") }}</summary>
       <div>
         <table>
           <thead>
             <tr>
-              <th scope="col">Day</th>
+              <th scope="col">{{ t("Day") }}</th>
               <th v-for="entry in series" :key="entry.name" scope="col">{{ entry.name }}</th>
               <th v-for="name in details" :key="name" scope="col">{{ name }}</th>
             </tr>

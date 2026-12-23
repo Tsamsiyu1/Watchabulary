@@ -8,7 +8,7 @@ import LanguageForm from "../components/LanguageForm.vue";
 import AnkiExport from "../components/AnkiExport.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
-import { languageNames, levelTest } from "../languages";
+import { languageName, levelTest } from "../languages";
 import { hasLearningLanguage, largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, saveLearningMode, saveTrainerSettings } from "../settings";
 import { useSignOut } from "../sign-out";
 
@@ -24,6 +24,8 @@ import {
 } from "../auth";
 import PhoneSettings from "../components/PhoneSettings.vue";
 import VideoSettings from "../components/VideoSettings.vue";
+import TextWith from "../components/TextWith.vue";
+import { t } from "../i18n";
 
 const signOut = useSignOut();
 
@@ -48,7 +50,7 @@ async function savePassword() {
   const hadPassword = currentUser.value?.hasPassword;
   await run(
     () => save(hadPassword ? currentPassword.value : undefined, newPassword.value),
-    hadPassword ? "Password changed." : "Password set. You can now sign in with it, too.",
+    hadPassword ? t("Password changed.") : t("Password set. You can now sign in with it, too."),
   );
   currentPassword.value = "";
   newPassword.value = "";
@@ -66,7 +68,7 @@ async function saveTrainer() {
   error.value = null;
   try {
     await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), newCardOrder: order.value, largePlayer: large.value });
-    message.value = "Setting saved.";
+    message.value = t("Setting saved.");
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
@@ -85,12 +87,12 @@ async function linkOidc() {
 
 <template>
   <div v-if="currentUser" class="account">
-    <RouterLink to="/" class="muted back">← Library</RouterLink>
-    <h1>Account</h1>
+    <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
+    <h1>{{ t("Account") }}</h1>
     <p class="muted">
-      Signed in as <strong>{{ currentUser.displayName }}</strong>
+      <TextWith text="Signed in as {bold}"><template #bold><strong>{{ currentUser.displayName }}</strong></template></TextWith>
       <template v-if="currentUser.displayName.toLowerCase() !== currentUser.username"> ({{ currentUser.username }})</template>
-      <template v-if="currentUser.isAdmin"> · Admin</template>
+      <template v-if="currentUser.isAdmin"> · {{ t("Admin") }}</template>
     </p>
 
     <p v-if="message" class="success">{{ message }}</p>
@@ -99,61 +101,61 @@ async function linkOidc() {
     <!-- Steht am Computer in der Kopfzeile, die es auf dem Handy nicht gibt -->
     <section class="card phone-only account-menu">
       <div>
-        <span>Learn by</span>
+        <span>{{ t("Learn by") }}</span>
         <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
       </div>
-      <RouterLink v-if="currentUser.isAdmin" to="/settings" class="button">Server settings</RouterLink>
-      <button type="button" @click="signOut">Sign out</button>
+      <RouterLink v-if="currentUser.isAdmin" to="/settings" class="button">{{ t("Server settings") }}</RouterLink>
+      <button type="button" @click="signOut">{{ t("Sign out") }}</button>
     </section>
 
     <section class="card">
-      <h2>Languages</h2>
-      <p class="muted">You only see titles and words in the language you learn. If you switch, your progress is kept.</p>
-      <LanguageForm @saved="message = hasLearningLanguage ? `You are learning ${languageNames[learningLanguage]} now.` : 'Language saved.'" />
+      <h2>{{ t("Languages") }}</h2>
+      <p class="muted">{{ t("You only see titles and words in the language you learn. If you switch, your progress is kept.") }}</p>
+      <LanguageForm @saved="message = hasLearningLanguage ? t('You are learning {language} now.', { language: languageName(learningLanguage) }) : t('Language saved.')" />
     </section>
 
     <section v-if="authConfig.passwordLogin" class="card">
-      <h2>{{ currentUser.hasPassword ? "Change password" : "Set password" }}</h2>
+      <h2>{{ currentUser.hasPassword ? t("Change password") : t("Set password") }}</h2>
       <p v-if="!currentUser.hasPassword" class="muted">
-        Your account has no password of its own yet. With one you can also sign in directly.
+        {{ t("Your account has no password of its own yet. With one you can also sign in directly.") }}
       </p>
       <form class="stack" @submit.prevent="savePassword">
         <label v-if="currentUser.hasPassword">
-          Current password
+          {{ t("Current password") }}
           <input v-model="currentPassword" type="password" autocomplete="current-password" required />
         </label>
         <label>
-          New password (at least 8 characters)
+          {{ t("New password (at least 8 characters)") }}
           <input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" required />
         </label>
-        <button type="submit">Save</button>
+        <button type="submit">{{ t("Save") }}</button>
       </form>
     </section>
 
     <section class="card">
-      <h2>Vocabulary trainer</h2>
-      <p class="muted">How many new words are added per day. Due reviews are always shown.</p>
+      <h2>{{ t("Vocabulary trainer") }}</h2>
+      <p class="muted">{{ t("How many new words are added per day. Due reviews are always shown.") }}</p>
       <form class="stack" @submit.prevent="saveTrainer">
         <label>
-          New cards per day
+          {{ t("New cards per day") }}
           <input v-model.number="newPerDay" type="number" min="0" max="500" required />
         </label>
         <label>
-          Order of new words
+          {{ t("Order of new words") }}
           <select v-model="order">
-            <option value="appearance">First appearance, as in the series or book</option>
-            <option value="easy">Easy words first, by {{ levelTest(learningLanguage) }} level</option>
-            <option value="common">Most common words first</option>
+            <option value="appearance">{{ t("First appearance, as in the series or book") }}</option>
+            <option value="easy">{{ t("Easy words first, by {levelTest} level", { levelTest: levelTest(learningLanguage) }) }}</option>
+            <option value="common">{{ t("Most common words first") }}</option>
           </select>
         </label>
         <label>
-          Video on the card
+          {{ t("Video on the card") }}
           <select v-model="large">
-            <option :value="false">Small</option>
-            <option :value="true">Large, across the whole card</option>
+            <option :value="false">{{ t("Small") }}</option>
+            <option :value="true">{{ t("Large, across the whole card") }}</option>
           </select>
         </label>
-        <button type="submit">Save</button>
+        <button type="submit">{{ t("Save") }}</button>
       </form>
     </section>
 
@@ -171,15 +173,15 @@ async function linkOidc() {
     <section v-if="authConfig.oidc" class="card">
       <h2>{{ authConfig.oidc.name }}</h2>
       <template v-if="currentUser.oidcLinked">
-        <p>Your account is linked. You can sign in with {{ authConfig.oidc.name }}.</p>
-        <button v-if="authConfig.passwordLogin" type="button" @click="run(unlinkOidc, `${authConfig.oidc.name} unlinked.`)">Unlink</button>
+        <p>{{ t("Your account is linked. You can sign in with {name}.", { name: authConfig.oidc.name }) }}</p>
+        <button v-if="authConfig.passwordLogin" type="button" @click="run(unlinkOidc, `${authConfig.oidc.name} unlinked.`)">{{ t("Unlink") }}</button>
       </template>
       <p v-else-if="oidcOtherAddress()" class="muted">
-        To link your account, open Watchabulary at <a :href="`${authConfig.oidc.url}/account`">{{ authConfig.oidc.url }}</a>.
+        <TextWith text="To link your account, open Watchabulary at {link}."><template #link><a :href="`${authConfig.oidc.url}/account`">{{ authConfig.oidc.url }}</a></template></TextWith>
       </p>
       <template v-else>
-        <p class="muted">Link your account to sign in with {{ authConfig.oidc.name }} and keep your learning progress.</p>
-        <button type="button" @click="linkOidc">Link</button>
+        <p class="muted">{{ t("Link your account to sign in with {name} and keep your learning progress.", { name: authConfig.oidc.name }) }}</p>
+        <button type="button" @click="linkOidc">{{ t("Link") }}</button>
       </template>
     </section>
   </div>

@@ -3,6 +3,8 @@ import { computed, ref, watch } from "vue";
 
 import { api, countLabel, isBook, unitLabel, type RankedMedia, type RankedUnit } from "../api/client";
 import { learningLanguage, learningMode } from "../settings";
+import TextWith from "../components/TextWith.vue";
+import { formatPercent, t, type MessageKey } from "../i18n";
 
 /** Was man als Nächstes schauen oder lesen kann: alles Importierte, das Verständlichste zuerst. */
 type Kind = "series" | "movies" | "books";
@@ -21,7 +23,7 @@ interface Entry {
 
 /** So viele Einträge zeigt die Liste auf einmal */
 const PAGE = 50;
-const kindLabels: Record<Kind, string> = { series: "Series", movies: "Movies", books: "Books" };
+const kindLabels: Record<Kind, MessageKey> = { series: "Series", movies: "Movies", books: "Books" };
 
 const media = ref<RankedMedia[] | null>(null);
 const error = ref<string | null>(null);
@@ -90,27 +92,27 @@ watch([by, kind], () => (shown.value = PAGE));
 
 <template>
   <div>
-    <RouterLink to="/" class="back">← Library</RouterLink>
-    <h1>What’s next?</h1>
-    <p class="muted">Sorted by how much you already understand, the easiest first. Every repetition of a word counts.</p>
+    <RouterLink to="/" class="back">← {{ t("Library") }}</RouterLink>
+    <h1>{{ t("What’s next?") }}</h1>
+    <p class="muted">{{ t("Sorted by how much you already understand, the easiest first. Every repetition of a word counts.") }}</p>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-else-if="!media" class="muted">Loading …</p>
+    <p v-else-if="!media" class="muted">{{ t("Loading …") }}</p>
     <div v-else-if="!media.length" class="card empty">
-      <p>There is nothing to compare yet.</p>
-      <p class="muted">Titles appear here once they contain words you can learn.</p>
+      <p>{{ t("There is nothing to compare yet.") }}</p>
+      <p class="muted">{{ t("Titles appear here once they contain words you can learn.") }}</p>
     </div>
 
     <template v-if="media?.length">
       <div class="next-filters">
-        <div class="segmented" role="group" aria-label="Sort titles or episodes">
-          <button type="button" :class="{ active: by === 'titles' }" :aria-pressed="by === 'titles'" @click="by = 'titles'">Titles</button>
-          <button type="button" :class="{ active: by === 'episodes' }" :aria-pressed="by === 'episodes'" @click="by = 'episodes'">Episodes</button>
+        <div class="segmented" role="group" :aria-label="t('Sort titles or episodes')">
+          <button type="button" :class="{ active: by === 'titles' }" :aria-pressed="by === 'titles'" @click="by = 'titles'">{{ t("Titles") }}</button>
+          <button type="button" :class="{ active: by === 'episodes' }" :aria-pressed="by === 'episodes'" @click="by = 'episodes'">{{ t("Episodes") }}</button>
         </div>
-        <div v-if="kinds.length > 1" class="segmented" role="group" aria-label="Show">
-          <button type="button" :class="{ active: kind === 'all' }" :aria-pressed="kind === 'all'" @click="kind = 'all'">All</button>
+        <div v-if="kinds.length > 1" class="segmented" role="group" :aria-label="t('Show')">
+          <button type="button" :class="{ active: kind === 'all' }" :aria-pressed="kind === 'all'" @click="kind = 'all'">{{ t("All") }}</button>
           <button v-for="key in kinds" :key="key" type="button" :class="{ active: kind === key }" :aria-pressed="kind === key" @click="kind = key">
-            {{ kindLabels[key] }}
+            {{ t(kindLabels[key]) }}
           </button>
         </div>
       </div>
@@ -125,18 +127,16 @@ watch([by, kind], () => (shown.value = PAGE));
             <RouterLink :to="entry.to" class="next-title" :lang="learningLanguage">{{ entry.title }}</RouterLink>
             <span class="muted">{{ entry.detail }}</span>
             <span v-if="entry.easiest" class="muted">
-              Easiest:
-              <RouterLink :to="{ name: 'episode', params: { id: entry.easiest.id } }" class="next-easiest">{{ unitLabel(entry.easiest) }}</RouterLink>
-              ({{ entry.easiest.percent }}%)
+              <TextWith text="Easiest: {link} ({percent}%)" :values="{ percent: entry.easiest.percent }"><template #link><RouterLink :to="{ name: 'episode', params: { id: entry.easiest.id } }" class="next-easiest">{{ unitLabel(entry.easiest) }}</RouterLink></template></TextWith>
             </span>
           </div>
-          <strong class="next-percent" :title="`You understand ${entry.understood.toLocaleString('en-US')} of ${entry.total.toLocaleString('en-US')} words`">{{ entry.percent }}%</strong>
+          <strong class="next-percent" :title="t('You understand {understood} of {total} words', { understood: entry.understood, total: entry.total })">{{ formatPercent(entry.percent) }}</strong>
           <div class="progress-bar compact" aria-hidden="true">
             <div class="segment learned" :style="{ width: `${share(entry) * 100}%` }" />
           </div>
         </li>
       </ol>
-      <button v-if="entries.length > shown" type="button" class="next-more" @click="shown += PAGE">Show more</button>
+      <button v-if="entries.length > shown" type="button" class="next-more" @click="shown += PAGE">{{ t("Show more") }}</button>
     </template>
   </div>
 </template>

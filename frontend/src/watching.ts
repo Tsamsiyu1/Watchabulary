@@ -4,6 +4,7 @@ import { api, type VideoQuality } from "./api/client";
 import { currentUser } from "./auth";
 import { isPhone } from "./layout";
 import { attachVideo } from "./playback";
+import { t } from "./i18n";
 
 /** Von niedrig nach hoch, wie im Backend */
 export const videoQualities: VideoQuality[] = ["480p", "720p", "1080p", "original"];
@@ -111,7 +112,7 @@ export function useEpisodePlayback(video: Ref<HTMLVideoElement | null>, unitId: 
       const detach = attachVideo(el, `/api/jellyfin/playback/${prepared.id}/scene.m3u8`, start, onFail, [403, 404]);
       if (!detach) {
         release(prepared.id);
-        return fail("This browser cannot play the video.");
+        return fail(t("This browser cannot play the video."));
       }
       session = { id: prepared.id, unitId: unit, detach };
       if (options.paused) loading.value = false;
@@ -123,8 +124,8 @@ export function useEpisodePlayback(video: Ref<HTMLVideoElement | null>, unitId: 
 
   /** Nach einer langen Pause oder einem Neustart kennt der Server das Video nicht mehr. Dann einmal neu anfordern. */
   function onFail(status?: number) {
-    if (status === 403) return fail("You cannot watch this title. It may no longer be shared with you.");
-    if (Date.now() - retriedAt < RETRY_AFTER_MS) return fail("The video could not be loaded.");
+    if (status === 403) return fail(t("You cannot watch this title. It may no longer be shared with you."));
+    if (Date.now() - retriedAt < RETRY_AFTER_MS) return fail(t("The video could not be loaded."));
     retriedAt = Date.now();
     void open({ from: time.value, paused: video.value?.paused });
   }

@@ -4,11 +4,13 @@ import { computed, ref, watch } from "vue";
 import { api, countLabel, isChapter, unitLabel, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
 import EpisodePreparation from "../components/EpisodePreparation.vue";
 import ProgressBar from "../components/ProgressBar.vue";
+import { reviewLabels } from "../stages";
 import StudyButton from "../components/StudyButton.vue";
 import VocabularyList from "../components/VocabularyList.vue";
 import { useUnitPositions } from "../positions";
 import { videosAllowed } from "../videos";
 import { learningMode, refreshDueCounts } from "../settings";
+import { formatPercent, t } from "../i18n";
 
 const props = defineProps<{ id: number }>();
 
@@ -68,18 +70,18 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : '/'"
           class="muted back"
         >
-          ← {{ unit.number !== null ? unit.mediaTitle : "Library" }}
+          ← {{ unit.number !== null ? unit.mediaTitle : t("Library") }}
         </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ countLabel(unit.subtitleCount, chapter ? "sentence" : "subtitle line") }}</p>
         <RouterLink v-if="unit.watchable && videosAllowed" :to="{ name: 'watch', params: { id: unit.id } }" class="button watch-button">
-          ▶ Watch {{ kind }}
+          ▶ {{ isMovie ? t("Watch movie") : t("Watch episode") }}
         </RouterLink>
       </div>
       <div class="stat">
         <template v-if="unit.progress">
-          <strong>{{ unit.progress.percent }}%</strong>
-          <span class="muted">{{ unit.progress.learned }} of {{ unit.progress.total - unit.progress.ignored }} learned</span>
+          <strong>{{ formatPercent(unit.progress.percent) }}</strong>
+          <span class="muted">{{ t("{learned} of {total} learned", { learned: unit.progress.learned, total: unit.progress.total - unit.progress.ignored }) }}</span>
           <ProgressBar :progress="unit.progress" :positions="positions" />
         </template>
       </div>
@@ -87,9 +89,9 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
 
     <div class="deck-bar card">
       <div>
-        <strong>Vocabulary trainer</strong>
+        <strong>{{ t("Vocabulary trainer") }}</strong>
         <span v-if="reviewCounts" class="muted">
-          {{ reviewCounts.new }} new · {{ reviewCounts.learning + reviewCounts.review }} due
+          {{ t("{new} new · {due} due", { new: reviewCounts.new, due: reviewCounts.learning + reviewCounts.review }) }}
         </span>
       </div>
       <div class="deck-actions">
@@ -102,7 +104,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
           @changed="load"
         />
         <RouterLink :to="{ name: 'review', query: { episode: id } }" class="button primary" :class="{ disabled: !reviewDue }">
-          Review this {{ kind }}
+          {{ t(reviewLabels[kind]) }}
         </RouterLink>
       </div>
     </div>

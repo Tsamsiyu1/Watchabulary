@@ -37,7 +37,9 @@ data/                    Lokale Daten (nicht im Git): Datenbank, JMdict, WikDict
 
 Nach der ersten Anmeldung wählt jeder Nutzer zuerst seine eigene Sprache (Deutsch oder Englisch) und dann die Sprache, die er lernen will (Japanisch oder Englisch). Ändern lässt sich beides unter „Account“ → „Languages“. Englisch lernen geht vorerst nur mit Deutsch als eigener Sprache.
 
-- Bedeutungen und mit DeepL übersetzte Sätze erscheinen in der eigenen Sprache. Gibt es zu einem japanischen Wort keine deutsche Bedeutung, erscheint die englische. Die Oberfläche selbst ist englisch.
+- Oberfläche, Bedeutungen und mit DeepL übersetzte Sätze erscheinen in der eigenen Sprache, ebenso Fehlermeldungen und die Erinnerungen auf dem Handy. Vor der Anmeldung zählt die Sprache des Browsers. Gibt es zu einem japanischen Wort keine deutsche Bedeutung, erscheint die englische.
+- Diese Anleitung nennt Knöpfe und Bereiche mit ihrem englischen Namen, also „Account“ statt „Konto“.
+- Anki-Stapel haben immer englische Feldnamen und Grammatik-Angaben. Andere Feldnamen wären für Anki ein anderer Kartentyp, und schon importierte Karten ließen sich nicht mehr aktualisieren.
 - Bibliothek, Trainer, Statistik und Listen zeigen nur die Lernsprache. Beim Wechseln bleibt der Lernstand der anderen Sprache erhalten.
 - Zur Auswahl stehen nur Lernsprachen, in denen es schon etwas zu lernen gibt, also Wörter aus importierten Titeln oder eigenen Listen. Auf einem neuen Server wählt der Admin deshalb zuerst nur seine eigene Sprache und die Lernsprache nach dem ersten Import.
 - Unter „Server settings“ → „Languages“ legt ein Admin fest, welche Lernsprachen aktiv sind, mindestens eine. Wer eine abgeschaltete lernt, wählt neu. Titel und Lernstand bleiben und sind nach dem Einschalten wieder da.
@@ -46,6 +48,17 @@ Nach der ersten Anmeldung wählt jeder Nutzer zuerst seine eigene Sprache (Deuts
 - Wer vor Version 0.9 schon ein Konto hatte, lernt unverändert Japanisch mit englischen Bedeutungen.
 
 Die Sprachen stehen in `backend/src/languages.ts` und `frontend/src/languages.ts`. Eine weitere Lernsprache braucht dort einen Eintrag und in `backend/src/lib/language-tools.ts` eine Textanalyse und ein Wörterbuch.
+
+### Texte der Oberfläche
+
+Im Code stehen die englischen Texte, sie sind zugleich der Schlüssel der Übersetzungen: `t("Save")`, mit Platzhaltern `t("Delete {name}?", { name })`, mit Einzahl und Mehrzahl `t("{n} word|{n} words", { n })`. Ein neuer Text braucht seine Übersetzung in `frontend/src/i18n/de.ts`, sonst schlägt die Typprüfung fehl. Der Server antwortet immer englisch, seine Meldungen übersetzt die Oberfläche mit `frontend/src/i18n/de-server.ts`. Ob dort eine fehlt, prüft ein Test.
+
+Eine weitere Sprache für die Oberfläche braucht:
+
+1. einen Eintrag in `nativeLanguages` in beiden `languages.ts`,
+2. eine Datei wie `de.ts` samt `de-server.ts` und einen Eintrag in `loaders` und `locales` in `frontend/src/i18n/index.ts`,
+3. die Texte der Erinnerung in `backend/src/reminders/reminders.ts`,
+4. wenn möglich Bedeutungen in dieser Sprache, sonst erscheinen die englischen.
 
 ## Lernmodus: Formen oder Grundformen
 
@@ -632,7 +645,7 @@ Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung, `/a
 ## Tests
 
 ```bash
-npm test               # Backend (Vitest), mit SQLite
+npm test               # Backend und Frontend (Vitest), mit SQLite
 npm run test:postgres -w backend   # dasselbe mit Postgres, läuft ohne Server im Testprozess
 npm run typecheck      # Backend und Frontend
 ```

@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { isTimeZone } from "../reminders/local-time.js";
 import { isPushEndpoint, type PushSender } from "../reminders/push.js";
-import { getDevice, removeDevice, saveDevice } from "../reminders/reminders.js";
+import { getDevice, removeDevice, saveDevice, testMessage } from "../reminders/reminders.js";
+import { getNativeLanguage } from "../users/settings.js";
 
 const endpoint = z.string().max(2000).refine(isPushEndpoint, "This browser uses a push service that is not supported");
 const key = (bytes: number) => z.string().max(200).refine((value) => Buffer.from(value, "base64url").length === bytes, "Invalid key");
@@ -53,7 +54,7 @@ export function registerPushRoutes(app: FastifyInstance, { db, push }: { db: Db;
     const device = await getDevice(db, request.userId, data.endpoint);
     if (!device) return reply.code(404).send({ error: "Reminders are off on this device" });
     try {
-      const result = await push.send(device, { title: "Watchabulary", body: "Reminders work on this device.", url: "/review" });
+      const result = await push.send(device, testMessage(await getNativeLanguage(db, request.userId)));
       if (result === "sent") return reply.code(204).send();
     } catch (error) {
       request.log.warn({ err: error }, "Test notification failed");

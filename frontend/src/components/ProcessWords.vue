@@ -3,6 +3,8 @@ import { onBeforeUnmount, ref, watch } from "vue";
 
 import { api, type ProcessingStatus } from "../api/client";
 import type { LearningLanguage } from "../languages";
+import TextWith from "./TextWith.vue";
+import { formatDate, formatPercent, serverText, t } from "../i18n";
 
 /** Alle Wörter noch einmal prüfen. Der Server arbeitet im Hintergrund, vor dem Start steht hier, was es bei DeepL kostet. */
 const props = defineProps<{ language: LearningLanguage; canTranslate: boolean }>();
@@ -15,9 +17,7 @@ const error = ref<string | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let left = false;
 
-const number = (value: number) => value.toLocaleString("en-US");
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-const words = (value: number) => `${number(value)} ${value === 1 ? "word" : "words"}`;
+const time = (iso: string) => formatDate(iso, { hour: "2-digit", minute: "2-digit" });
 
 async function load() {
   clearTimeout(timer);
@@ -78,40 +78,47 @@ onBeforeUnmount(() => {
 <template>
   <div class="process-words">
     <div v-if="status?.running" class="dictionary-progress" role="status">
-      <span>{{ status.running.step }} … {{ status.running.percent }}%</span>
+      <span>{{ serverText(status.running.step) }} … {{ formatPercent(status.running.percent) }}</span>
       <progress :value="status.running.percent" max="100" />
     </div>
     <template v-else-if="asking && status?.estimate">
       <p>
-        This looks up every word in the dictionary again. Words and meanings you changed, and everyone's progress, stay as they are.
-        <template v-if="!status.estimate.words">Every word has a meaning, so nothing needs to be translated.</template>
+        {{ t("This looks up every word in the dictionary again. Words and meanings you changed, and everyone's progress, stay as they are.") }}
+        <template v-if="!status.estimate.words">{{ t("Every word has a meaning, so nothing needs to be translated.") }}</template>
         <template v-else-if="canTranslate">
-          DeepL then translates {{ words(status.estimate.words) }} without a meaning together with their sentence,
-          <strong>up to {{ number(status.estimate.characters) }} characters</strong><template v-if="status.usage && status.usage.left !== null">
-            of the {{ number(status.usage.left) }} you have left</template>.
-          If both agree, the meaning is saved. Otherwise the word stays under “Needs attention”.
+          <TextWith
+            text="DeepL then translates {n} word without a meaning together with its sentence, {cost}.|DeepL then translates {n} words without a meaning together with their sentences, {cost}."
+            :values="{ n: status.estimate.words }"
+          >
+            <template #cost>
+              <strong>{{ t("up to {n} character|up to {n} characters", { n: status.estimate.characters }) }}</strong>
+              <template v-if="status.usage && status.usage.left !== null">{{ " " }}{{ t("of the {left} you have left", { left: status.usage.left }) }}</template>
+            </template>
+          </TextWith>
+          {{ t("If both agree, the meaning is saved. Otherwise the word stays under “Needs attention”.") }}
         </template>
-        <template v-else>Set up DeepL to also translate {{ words(status.estimate.words) }} without a meaning.</template>
+        <template v-else>{{ t("Set up DeepL to also translate {n} word without a meaning.|Set up DeepL to also translate {n} words without a meaning.", { n: status.estimate.words }) }}</template>
       </p>
       <p v-if="canTranslate && status.usage && status.usage.left !== null && status.estimate.characters > status.usage.left" class="error">
-        That is more than your quota. It pauses when the quota is used up and continues by itself when there is some again.
+        {{ t("That is more than your quota. It pauses when the quota is used up and continues by itself when there is some again.") }}
       </p>
       <div class="user-actions">
-        <button type="button" class="primary" :disabled="busy" @click="start">Start</button>
-        <button type="button" @click="asking = false">Cancel</button>
+        <button type="button" class="primary" :disabled="busy" @click="start">{{ t("Start") }}</button>
+        <button type="button" @click="asking = false">{{ t("Cancel") }}</button>
       </div>
     </template>
-    <button v-else type="button" :disabled="busy" @click="ask">Process all words again</button>
+    <button v-else type="button" :disabled="busy" @click="ask">{{ t("Process all words again") }}</button>
     <template v-if="status && !status.running && !asking">
       <template v-if="status.error">
-        <p class="error" role="alert">{{ status.error.replace(/ Try again in a moment\.$/, "") }}</p>
+        <p class="error" role="alert">{{ serverText(status.error.replace(/ Try again in a moment\.$/, "")) }}</p>
         <p class="muted">
-          <template v-if="status.waiting">{{ words(status.waiting.words) }} left without a meaning. It continues by itself at {{ time(status.waiting.until) }}.</template>
-          Everything translated so far is saved and not paid for twice.
+          <template v-if="status.waiting">{{ t("{n} word left without a meaning. It continues by itself at {time}.|{n} words left without a meaning. It continues by itself at {time}.", { n: status.waiting.words, time: time(status.waiting.until) }) }}</template>
+          {{ t("Everything translated so far is saved and not paid for twice.") }}
         </p>
       </template>
       <p v-else-if="status.result" class="muted" role="status">
-        {{ words(status.result.found) }} got a meaning, {{ number(status.result.left) }} still {{ status.result.left === 1 ? "has" : "have" }} none.
+        {{ t("{n} word got a meaning.|{n} words got a meaning.", { n: status.result.found }) }}
+        {{ t("{n} still has none.|{n} still have none.", { n: status.result.left }) }}
       </p>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>

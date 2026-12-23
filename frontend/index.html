@@ -20,6 +20,8 @@
         const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         root.dataset.theme = saved?.scheme ?? system;
         for (const [name, value] of Object.entries(saved?.variables ?? {})) root.style.setProperty(name, value);
+        // Die App auf dem Startbildschirm in der Sprache des Browsers, die Einstellungen sind hier noch nicht geladen
+        if (/^de\b/.test(navigator.language)) document.querySelector("link[rel=manifest]").href = "/manifest.de.webmanifest";
       })();
     </script>
   </head>

@@ -7,6 +7,7 @@ import ListForm from "../components/ListForm.vue";
 import ListWordEditor from "../components/ListWordEditor.vue";
 import VocabularyList from "../components/VocabularyList.vue";
 import { learningLanguage, learningMode, refreshDueCounts } from "../settings";
+import { formatPercent, t } from "../i18n";
 
 /** Eine eigene Vokabelliste: Wörter ergänzen und bearbeiten, lernen, als Datei weitergeben. */
 const props = defineProps<{ id: number }>();
@@ -88,19 +89,19 @@ watch(
 <template>
   <div class="episode">
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <RouterLink v-if="!list" to="/lists" class="muted back">← Lists</RouterLink>
+    <RouterLink v-if="!list" to="/lists" class="muted back">← {{ t("Lists") }}</RouterLink>
     <template v-else>
       <div class="episode-head">
         <div>
-          <RouterLink to="/lists" class="muted back">← Lists</RouterLink>
+          <RouterLink to="/lists" class="muted back">← {{ t("Lists") }}</RouterLink>
           <h1>{{ list.name }}</h1>
-          <p v-if="list.author" class="muted">by {{ list.author }}</p>
+          <p v-if="list.author" class="muted">{{ t("by {author}", { author: list.author }) }}</p>
           <p v-if="list.description" class="list-description">{{ list.description }}</p>
         </div>
         <div class="stat">
-          <strong>{{ Math.round(percent(list.learned)) }}%</strong>
-          <span class="muted">{{ list.learned }} of {{ list.words }} learned</span>
-          <div class="jlpt-bar" :title="`${list.learned} learned · ${list.learning} currently learning · ${list.planned} in progress`">
+          <strong>{{ formatPercent(Math.round(percent(list.learned))) }}</strong>
+          <span class="muted">{{ t("{learned} of {words} learned", { learned: list.learned, words: list.words }) }}</span>
+          <div class="jlpt-bar" :title="t('{learned} learned · {learning} currently learning · {planned} in progress', { learned: list.learned, learning: list.learning, planned: list.planned })">
             <div class="segment learned" :style="{ width: `${percent(list.learned)}%` }" />
             <div class="segment learning" :style="{ width: `${percent(list.learning)}%` }" />
             <div class="segment planned" :style="{ width: `${percent(list.planned)}%` }" />
@@ -108,26 +109,26 @@ watch(
         </div>
       </div>
 
-      <ListForm v-if="editing" :initial="list" submit-label="Save" :busy="busy" @save="saveDetails" @cancel="editing = false" />
+      <ListForm v-if="editing" :initial="list" :submit-label="t('Save')" :busy="busy" @save="saveDetails" @cancel="editing = false" />
       <div v-else class="deck-bar card">
         <div class="deck-actions">
-          <button type="button" @click="editing = true">Edit</button>
-          <a :href="listExportUrl(id)" download class="button" title="Download the list as a file that others can import">Export</a>
-          <button v-if="!confirming" type="button" class="danger" @click="confirming = true">Delete</button>
+          <button type="button" @click="editing = true">{{ t("Edit") }}</button>
+          <a :href="listExportUrl(id)" download class="button" :title="t('Download the list as a file that others can import')">{{ t("Export") }}</a>
+          <button v-if="!confirming" type="button" class="danger" @click="confirming = true">{{ t("Delete") }}</button>
           <template v-else>
-            <button type="button" class="danger" :disabled="busy" @click="remove">Delete this list for good</button>
-            <button type="button" class="link" @click="confirming = false">Cancel</button>
+            <button type="button" class="danger" :disabled="busy" @click="remove">{{ t("Delete this list for good") }}</button>
+            <button type="button" class="link" @click="confirming = false">{{ t("Cancel") }}</button>
           </template>
         </div>
-        <RouterLink :to="{ name: 'review', query: { list: id } }" class="button primary" :class="{ disabled: !learnable }">Learn this list</RouterLink>
+        <RouterLink :to="{ name: 'review', query: { list: id } }" class="button primary" :class="{ disabled: !learnable }">{{ t("Learn this list") }}</RouterLink>
       </div>
-      <p v-if="confirming" class="muted">Your learning progress stays. Only words whose meaning is written in this list can no longer be reviewed.</p>
+      <p v-if="confirming" class="muted">{{ t("Your learning progress stays. Only words whose meaning is written in this list can no longer be reviewed.") }}</p>
 
       <form class="card add-word" @submit.prevent="addWord">
-        <label>Word<input v-model="typed.word" :lang="learningLanguage" required maxlength="100" :placeholder="learningLanguage === 'ja' ? '影分身の術' : 'wizard'" /></label>
-        <label>Meaning (optional)<input v-model="typed.meaning" maxlength="500" placeholder="empty = from the dictionary" /></label>
-        <label>Note (optional)<input v-model="typed.note" maxlength="2000" /></label>
-        <button type="submit" :disabled="busy || !typed.word.trim()">Add word</button>
+        <label>{{ t("Word") }}<input v-model="typed.word" :lang="learningLanguage" required maxlength="100" :placeholder="learningLanguage === 'ja' ? '影分身の術' : 'wizard'" /></label>
+        <label>{{ t("Meaning (optional)") }}<input v-model="typed.meaning" maxlength="500" :placeholder="t('empty = from the dictionary')" /></label>
+        <label>{{ t("Note (optional)") }}<input v-model="typed.note" maxlength="2000" /></label>
+        <button type="submit" :disabled="busy || !typed.word.trim()">{{ t("Add word") }}</button>
       </form>
 
       <VocabularyList :key="id" :items="items" :loading="loading" filter="all" @changed="refresh">

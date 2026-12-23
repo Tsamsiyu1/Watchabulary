@@ -4,6 +4,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { SceneRequest } from "../api/client";
 import { preloadScene, useScenePlayback } from "../playback";
 import { currentScene, playScene } from "../scene";
+import { t } from "../i18n";
 
 /** Szene direkt in der Lernkarte, mit Bild oder nur mit Ton. Bleibt über die Karten hinweg bestehen. */
 const props = defineProps<{
@@ -89,21 +90,21 @@ defineExpose({ play, playRevealed });
         @pause="playing = false"
       />
       <button v-if="!audioOnly && (!started || blocked)" type="button" class="clip-cover" @click="play">
-        <span>▶ Play scene <kbd>S</kbd></span>
+        <span>▶ {{ t("Play scene") }} <kbd>S</kbd></span>
       </button>
-      <p v-else-if="!audioOnly && loading && !error" class="scene-status">Preparing video …</p>
+      <p v-else-if="!audioOnly && loading && !error" class="scene-status">{{ t("Preparing video …") }}</p>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
     <div class="clip-actions">
       <button v-if="audioOnly || (started && !blocked)" type="button" class="play" @click="play">
-        <template v-if="audioOnly && loading">Preparing audio …</template>
-        <template v-else-if="audioOnly && playing">♪ Playing …</template>
-        <template v-else>{{ started && !blocked ? "↺ Replay" : "▶ Play audio" }} <kbd>S</kbd></template>
+        <template v-if="audioOnly && loading">{{ t("Preparing audio …") }}</template>
+        <template v-else-if="audioOnly && playing">{{ t("♪ Playing …") }}</template>
+        <template v-else>{{ started && !blocked ? t("↺ Replay") : t("▶ Play audio") }} <kbd>S</kbd></template>
       </button>
-      <button v-if="hasOther" type="button" class="play" title="Play a different scene with this word" :disabled="busy" @click="emit('other')">
-        ⇄ Other scene <kbd>O</kbd>
+      <button v-if="hasOther" type="button" class="play" :title="t('Play a different scene with this word')" :disabled="busy" @click="emit('other')">
+        ⇄ {{ t("Other scene") }} <kbd>O</kbd>
       </button>
-      <button v-if="!concealed" type="button" class="play" @click="enlarge">{{ audioOnly ? "Watch scene" : "Enlarge" }}</button>
+      <button v-if="!concealed" type="button" class="play" @click="enlarge">{{ audioOnly ? t("Watch scene") : t("Enlarge") }}</button>
     </div>
   </div>
 </template>

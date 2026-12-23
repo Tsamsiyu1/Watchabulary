@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import type { VocabularyProgress, WordPositions } from "../api/client";
 import { useMediaPositions, useSeen } from "../positions";
 import ProgressBar from "./ProgressBar.vue";
+import { formatPercent } from "../i18n";
 
 const props = defineProps<{
   src: string | null;
@@ -44,7 +45,7 @@ const hue = computed(() => [...props.title].reduce((sum, ch) => sum + ch.codePoi
       <div v-else class="poster-placeholder" :style="{ '--hue': hue }">
         <span>{{ initials }}</span>
       </div>
-      <span v-if="progress" class="poster-percent">{{ progress.percent }}%</span>
+      <span v-if="progress" class="poster-percent">{{ formatPercent(progress.percent) }}</span>
       <ProgressBar v-if="progress" :progress="progress" :positions="positions ?? own?.media" compact class="poster-progress" />
     </div>
     <figcaption>

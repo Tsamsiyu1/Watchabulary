@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 
 import { api, type PreparedScene, type SceneRequest } from "./api/client";
 import { videosAllowed } from "./videos";
+import { t } from "./i18n";
 
 /** Wie Szenen beim Lernen laufen. Gilt pro Gerät: am Handy will man oft etwas anderes als am PC. */
 export interface PlaybackSettings {
@@ -255,9 +256,9 @@ export function useScenePlayback(video: Ref<HTMLVideoElement | null>) {
     }
 
     detach = attachVideo(el, url, range.start, (status) =>
-      fail(status === 403 ? "No access to Jellyfin. An admin may have to check the API key." : "The video could not be loaded."),
+      fail(status === 403 ? t("No access to Jellyfin. An admin may have to check the API key.") : t("The video could not be loaded.")),
     );
-    if (!detach) return fail("This browser cannot play the video.");
+    if (!detach) return fail(t("This browser cannot play the video."));
     loadedKey = sceneKey(next);
     run();
   }

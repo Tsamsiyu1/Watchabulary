@@ -3,6 +3,7 @@ import { computed } from "vue";
 
 import type { VocabularyProgress, WordPositions } from "../api/client";
 import { placeStages, sectionsImage } from "../positions";
+import { t } from "../i18n";
 
 /** Mit `positions` liegen die Farben dort, wo die Wörter in der Folge vorkommen, sonst füllt sich der Balken von links. */
 const props = defineProps<{ progress: VocabularyProgress; positions?: WordPositions | null; compact?: boolean }>();
@@ -20,12 +21,11 @@ const segments = computed(() => {
   };
 });
 
-const title = computed(
-  () =>
-    `${props.progress.learned} learned · ` +
-    `${props.progress.learning} currently learning · ${props.progress.planned} in progress · ${props.progress.new} new` +
-    (props.progress.ignored ? ` · ${props.progress.ignored} ignored` : ""),
-);
+const title = computed(() => {
+  const { learned, learning, planned, new: open, ignored } = props.progress;
+  const text = t("{learned} learned · {learning} currently learning · {planned} in progress · {new} new", { learned, learning, planned, new: open });
+  return ignored ? `${text} · ${t("{ignored} ignored", { ignored })}` : text;
+});
 </script>
 
 <template>

@@ -6,6 +6,8 @@ import { api, countLabel, type Access, type AdminTitle, type AdminUser, type Log
 import { currentUser } from "../auth";
 import AccessEditor from "./AccessEditor.vue";
 import ModalDialog from "./ModalDialog.vue";
+import TextWith from "./TextWith.vue";
+import { formatDate, t } from "../i18n";
 
 /** Konten: eine Zeile je Nutzer, alles Weitere im Fenster dahinter */
 const props = defineProps<{ oidcName: string }>();
@@ -32,19 +34,19 @@ const found = computed(() => {
   return users.value.filter((user) => user.displayName.toLowerCase().includes(wanted)).sort((a, b) => a.displayName.localeCompare(b.displayName));
 });
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const formatDay = (iso: string) => formatDate(iso, { day: "numeric", month: "short", year: "numeric" });
 const formatTime = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  formatDate(iso, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 /** Nach dem Abmelden ist keine Sitzung mehr da, dann zählt die letzte Anmeldung */
 function lastActive(user: AdminUser) {
   const latest = [user.lastActiveAt, user.lastLoginAt].filter((at) => at !== null).sort().at(-1);
-  return latest ? formatDate(latest) : "Never";
+  return latest ? formatDay(latest) : t("Never");
 }
-const loginName = (method: LoginMethod) => ({ password: "Password", oidc: props.oidcName, jellyfin: "Jellyfin" })[method];
+const loginName = (method: LoginMethod) => ({ password: t("Password"), oidc: props.oidcName, jellyfin: "Jellyfin" })[method];
 const loginMethods = (user: AdminUser) =>
-  [user.hasPassword && loginName("password"), user.oidcLinked && loginName("oidc"), user.jellyfinLinked && loginName("jellyfin")].filter(Boolean).join(", ") || "Nothing set up";
+  [user.hasPassword && loginName("password"), user.oidcLinked && loginName("oidc"), user.jellyfinLinked && loginName("jellyfin")].filter(Boolean).join(", ") || t("Nothing set up");
 const lastLogin = (user: AdminUser) =>
-  user.lastLoginAt ? `${formatTime(user.lastLoginAt)}${user.lastLoginMethod ? ` (${loginName(user.lastLoginMethod)})` : ""}` : "Never";
+  user.lastLoginAt ? `${formatTime(user.lastLoginAt)}${user.lastLoginMethod ? ` (${loginName(user.lastLoginMethod)})` : ""}` : t("Never");
 
 const load = async () => {
   users.value = await api.listUsers();
@@ -92,21 +94,21 @@ function close() {
 }
 
 async function add() {
-  if (await change(() => api.createUser({ ...newUser }), `Account ${newUser.username} created.`)) adding.value = false;
+  if (await change(() => api.createUser({ ...newUser }), t("Account {username} created.", { username: newUser.username }))) adding.value = false;
 }
 
-const saveAccess = (user: AdminUser, access: Access) => change(() => api.setUserAccess(user.id, access), "Access saved.");
+const saveAccess = (user: AdminUser, access: Access) => change(() => api.setUserAccess(user.id, access), t("Access saved."));
 
 async function setPassword(user: AdminUser) {
-  const done = await change(() => api.resetUserPassword(user.id, newPassword.value), `New password set. ${user.displayName} has been signed out everywhere.`);
+  const done = await change(() => api.resetUserPassword(user.id, newPassword.value), t("New password set. {name} has been signed out everywhere.", { name: user.displayName }));
   if (done) newPassword.value = "";
 }
 
 const toggleAdmin = (user: AdminUser) =>
-  change(() => api.setUserAdmin(user.id, !user.isAdmin), `${user.displayName} is ${user.isAdmin ? "no longer" : "now"} an admin.`);
+  change(() => api.setUserAdmin(user.id, !user.isAdmin), user.isAdmin ? t("{name} is no longer an admin.", { name: user.displayName }) : t("{name} is now an admin.", { name: user.displayName }));
 
 async function remove(user: AdminUser) {
-  const done = await change(() => api.deleteUser(user.id), `Account ${user.displayName} deleted.`);
+  const done = await change(() => api.deleteUser(user.id), t("Account {name} deleted.", { name: user.displayName }));
   confirmingDelete.value = false;
   if (done) editedId.value = null;
 }
@@ -131,16 +133,16 @@ onMounted(async () => {
 
     <section class="card">
       <div class="user-bar">
-        <h2>Accounts <small v-if="!loading" class="muted">{{ users.length }}</small></h2>
-        <button type="button" @click="openAdd">Add user</button>
+        <h2>{{ t("Accounts") }} <small v-if="!loading" class="muted">{{ users.length }}</small></h2>
+        <button type="button" @click="openAdd">{{ t("Add user") }}</button>
       </div>
-      <input v-if="users.length > 8" v-model="search" type="search" placeholder="Search users" aria-label="Search users" />
-      <p v-if="loading" class="muted">Loading …</p>
+      <input v-if="users.length > 8" v-model="search" type="search" :placeholder="t('Search users')" :aria-label="t('Search users')" />
+      <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
       <table v-else-if="found.length" class="user-table">
         <thead>
           <tr>
-            <th scope="col">Username</th>
-            <th scope="col">Last active</th>
+            <th scope="col">{{ t("Username") }}</th>
+            <th scope="col">{{ t("Last active") }}</th>
             <td></td>
           </tr>
         </thead>
@@ -148,34 +150,34 @@ onMounted(async () => {
           <tr v-for="user in found" :key="user.id">
             <td>
               <strong>{{ user.displayName }}</strong>
-              <span v-if="user.isAdmin" class="badge">Admin</span>
-              <span v-if="user.id === currentUser?.id" class="badge">You</span>
+              <span v-if="user.isAdmin" class="badge">{{ t("Admin") }}</span>
+              <span v-if="user.id === currentUser?.id" class="badge">{{ t("You") }}</span>
             </td>
             <td class="muted">{{ lastActive(user) }}</td>
-            <td><button type="button" :aria-label="`Edit ${user.displayName}`" @click="edit(user)">Edit</button></td>
+            <td><button type="button" :aria-label="t('Edit {name}', { name: user.displayName })" @click="edit(user)">{{ t("Edit") }}</button></td>
           </tr>
         </tbody>
       </table>
-      <p v-else-if="users.length" class="muted">No user found.</p>
+      <p v-else-if="users.length" class="muted">{{ t("No user found.") }}</p>
     </section>
 
-    <ModalDialog v-if="adding" title="Add user" small @close="close">
+    <ModalDialog v-if="adding" :title="t('Add user')" small @close="close">
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <form class="stack" @submit.prevent="add">
         <label>
-          Username
+          {{ t("Username") }}
           <input v-model="newUser.username" autocomplete="off" minlength="3" maxlength="32" required autofocus />
         </label>
         <label>
-          Password (at least 8 characters)
+          {{ t("Password (at least 8 characters)") }}
           <input v-model="newUser.password" type="password" autocomplete="new-password" minlength="8" required />
         </label>
         <label class="check">
           <input v-model="newUser.isAdmin" type="checkbox" />
-          Admin
+          {{ t("Admin") }}
         </label>
-        <p class="muted hint">Starts with the access set under “New users”.</p>
-        <button type="submit" class="primary" :disabled="busy">Add user</button>
+        <p class="muted hint">{{ t("Starts with the access set under “New users”.") }}</p>
+        <button type="submit" class="primary" :disabled="busy">{{ t("Add user") }}</button>
       </form>
     </ModalDialog>
 
@@ -185,52 +187,52 @@ onMounted(async () => {
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </div>
       <dl class="user-facts muted">
-        <dt>Last sign-in</dt>
+        <dt>{{ t("Last sign-in") }}</dt>
         <dd>{{ lastLogin(edited) }}</dd>
-        <dt>Signs in with</dt>
+        <dt>{{ t("Signs in with") }}</dt>
         <dd>{{ loginMethods(edited) }}</dd>
-        <dt>Last active</dt>
+        <dt>{{ t("Last active") }}</dt>
         <dd>{{ lastActive(edited) }}</dd>
-        <dt>Joined</dt>
-        <dd>{{ formatDate(edited.createdAt) }}</dd>
-        <dt>Learning</dt>
+        <dt>{{ t("Joined") }}</dt>
+        <dd>{{ formatDay(edited.createdAt) }}</dd>
+        <dt>{{ t("Learning##language") }}</dt>
         <dd>{{ countLabel(edited.words, "word") }}</dd>
-        <dt>Access</dt>
-        <dd v-if="edited.isAdmin">Everything, as an admin</dd>
-        <dd v-else>{{ describeAccess(edited.access) }} ({{ edited.access.visibleTitles }} of {{ countLabel(titles.length, "title") }})</dd>
+        <dt>{{ t("Access") }}</dt>
+        <dd v-if="edited.isAdmin">{{ t("Everything, as an admin") }}</dd>
+        <dd v-else>{{ t("{access} ({visible} of {n} title)|{access} ({visible} of {n} titles)", { access: describeAccess(edited.access), visible: edited.access.visibleTitles, n: titles.length }) }}</dd>
       </dl>
 
       <p v-if="isSelf" class="muted">
-        This is your account. Change your password under <RouterLink :to="{ name: 'account' }">Account</RouterLink>.
+        <TextWith text="This is your account. Change your password under {link}."><template #link><RouterLink :to="{ name: 'account' }">{{ t("Account") }}</RouterLink></template></TextWith>
       </p>
       <template v-else>
         <template v-if="!edited.isAdmin">
-          <h3>Access</h3>
+          <h3>{{ t("Access") }}</h3>
           <AccessEditor :access="edited.access" :titles="titles" :busy="busy" @save="saveAccess(edited, $event)" />
         </template>
 
-        <h3>New password</h3>
+        <h3>{{ t("New password") }}</h3>
         <form class="stack" @submit.prevent="setPassword(edited)">
           <label>
-            At least 8 characters. Signs {{ edited.displayName }} out everywhere.
+            {{ t("At least 8 characters. Signs {name} out everywhere.", { name: edited.displayName }) }}
             <input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" required />
           </label>
-          <button type="submit" :disabled="busy">Set password</button>
+          <button type="submit" :disabled="busy">{{ t("Set password") }}</button>
         </form>
 
-        <h3>Account</h3>
+        <h3>{{ t("Account") }}</h3>
         <div class="user-actions">
-          <button type="button" :disabled="busy" @click="toggleAdmin(edited)">{{ edited.isAdmin ? "Remove admin" : "Make admin" }}</button>
-          <button type="button" class="danger" :disabled="busy" @click="confirmingDelete = true">Delete account</button>
+          <button type="button" :disabled="busy" @click="toggleAdmin(edited)">{{ edited.isAdmin ? t("Remove admin") : t("Make admin") }}</button>
+          <button type="button" class="danger" :disabled="busy" @click="confirmingDelete = true">{{ t("Delete account") }}</button>
         </div>
 
-        <ModalDialog v-if="confirmingDelete" :title="`Delete ${edited.displayName}?`" small @close="confirmingDelete = false">
+        <ModalDialog v-if="confirmingDelete" :title="t('Delete {name}?', { name: edited.displayName })" small @close="confirmingDelete = false">
           <p>
-            The account and its learning progress ({{ countLabel(edited.words, "word") }}) will be deleted for good. This cannot be undone.
+            {{ t("The account and its learning progress ({words}) will be deleted for good. This cannot be undone.", { words: countLabel(edited.words, "word") }) }}
           </p>
           <div class="user-actions">
-            <button type="button" autofocus @click="confirmingDelete = false">Cancel</button>
-            <button type="button" class="danger" :disabled="busy" @click="remove(edited)">Delete for good</button>
+            <button type="button" autofocus @click="confirmingDelete = false">{{ t("Cancel") }}</button>
+            <button type="button" class="danger" :disabled="busy" @click="remove(edited)">{{ t("Delete for good") }}</button>
           </div>
         </ModalDialog>
       </template>

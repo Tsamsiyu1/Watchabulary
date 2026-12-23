@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createECDH, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -121,6 +122,19 @@ describe("Erinnerungen", () => {
     ]);
     await sendReminders(db, push, { now: minutesLater(24 * 60) });
     expect(sent).toHaveLength(2);
+  });
+
+  it("schreibt in der eigenen Sprache", async () => {
+    await db.update(users).set({ nativeLanguage: "de", learningLanguage: "ja" }).where(eq(users.id, userId)).run();
+    await addDueCard("食べる");
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: evening });
+    await addDueCard("飲む");
+    await sendReminders(db, push, { now: minutesLater(24 * 60) });
+    expect(sent.map(({ message }) => [message.title, message.body])).toEqual([
+      ["Zeit zum Wiederholen", "1 Karte wartet auf dich."],
+      ["Zeit zum Wiederholen", "2 Karten warten auf dich."],
+    ]);
   });
 
   it("bleibt still, wenn nichts ansteht", async () => {
