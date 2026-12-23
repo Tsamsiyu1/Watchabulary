@@ -14,10 +14,12 @@ export interface PlaybackSettings {
   audioOnly: boolean;
   /** Hörmodus: Bis zur Antwort läuft nur der Ton, der Text der Karte bleibt verdeckt */
   listening: boolean;
+  /** Lückentext: Das Wort fehlt im Satz und wird getippt. Geht auch ohne Szene. */
+  typing: boolean;
 }
 
 const STORAGE_KEY = "watchabulary.playback";
-const defaults: PlaybackSettings = { autoplay: true, video: true, audioOnly: false, listening: false };
+const defaults: PlaybackSettings = { autoplay: true, video: true, audioOnly: false, listening: false, typing: false };
 
 function stored(): PlaybackSettings {
   try {
@@ -43,6 +45,11 @@ export function togglePlayback(key: keyof PlaybackSettings) {
   if (key === "audioOnly" && next.audioOnly) next.video = false;
   // Im Hörmodus beginnt jede Karte mit dem Ton
   if (key === "listening" && next.listening) next.autoplay = true;
+  // Beim Lückentext hört man die Szene
+  if (key === "typing" && next.typing) {
+    if (!next.video && !next.listening) next.audioOnly = true;
+    next.autoplay = true;
+  }
   // Autoplay braucht etwas zum Abspielen
   if (key === "autoplay" && next.autoplay && !next.video && !next.audioOnly && !next.listening) next.video = true;
   if (!next.video && !next.audioOnly && !next.listening) next.autoplay = false;

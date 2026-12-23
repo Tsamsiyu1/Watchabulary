@@ -297,6 +297,14 @@ export interface ReviewExample {
   furigana: FuriganaPart[];
 }
 
+/** Ergebnis im Lückentext. form: das richtige Wort in einer anderen Form */
+export interface TypedResult {
+  result: "correct" | "form" | "wrong";
+  /** Was in der Lücke steht */
+  answer: string;
+  reading: string | null;
+}
+
 export interface ReviewCard {
   progressId: number;
   kind: LearningMode;
@@ -877,6 +885,8 @@ export const api = {
   /** Dem Admin melden, dass mit dem Wort der Karte etwas nicht stimmt */
   reportWord: (progressId: number, reason: ReportReason, note: string, example?: ReviewExample) =>
     request<void>(`/api/review/${progressId}/report`, json("POST", { reason, note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
+  checkTyped: (progressId: number, text: string, example?: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
+    request<TypedResult>(`/api/review/${progressId}/typed`, json("POST", { text, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */

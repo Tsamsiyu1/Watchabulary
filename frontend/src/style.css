@@ -1764,6 +1764,79 @@ a.button.disabled {
   font-size: 0.85rem;
 }
 
+/* Lückentext */
+.typed-sentence {
+  font-size: 1.5rem;
+  color: var(--text);
+}
+
+.typed-answer {
+  max-width: 28rem;
+  margin: 1.25rem auto 0;
+}
+
+.typed-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.typed-row input {
+  flex: 1;
+  min-width: 0;
+  /* Unter 16 px vergrößert Safari auf dem iPhone die Seite */
+  font-size: 1.2rem;
+  text-align: center;
+}
+
+.typed-row button {
+  flex: none;
+  width: auto;
+  white-space: nowrap;
+}
+
+.typed-hint {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+}
+
+.typed-answer > .play {
+  margin-top: 0.6rem;
+}
+
+/* Beim Tippen gelten die Tasten dem Eingabefeld */
+.flashcard.typing .clip kbd,
+.flashcard.typing .show-answer kbd {
+  display: none;
+}
+
+.typed-result {
+  margin: 0 auto 0.75rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.4rem 0.9rem;
+  border-radius: 8px;
+}
+
+.typed-correct {
+  background: var(--green-soft);
+  color: var(--known);
+}
+
+.typed-form {
+  border: 1px solid var(--amber-line);
+  color: var(--amber);
+}
+
+.typed-wrong {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+/* Diese Bewertung geben Leertaste und Enter */
+.rate.suggested {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
 .flash-actions {
   margin-top: auto;
   padding-top: 1.5rem;
