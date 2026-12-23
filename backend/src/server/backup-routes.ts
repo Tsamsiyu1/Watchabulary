@@ -13,6 +13,7 @@ import type { JellyfinClient, JellyfinSession } from "../jellyfin/client.js";
 import type { LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
 import { ListError } from "../lists/lists.js";
+import { hasPermission } from "../users/access.js";
 import { getLearningLanguage, getLearningMode } from "../users/settings.js";
 
 export interface BackupRouteDependencies {
@@ -78,9 +79,12 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
   // --- Mit Ton und Bild: läuft im Hintergrund ---------------------------
 
   const exports = createMediaExports(db);
+  const mayExportMedia = (userId: number) => hasPermission(db, userId, "exportMedia");
+  const notAllowed = { error: "Your account cannot export sound and images" };
   app.addHook("onClose", () => exports.close());
 
   app.post("/api/export/anki/media", async (request, reply) => {
+    if (!(await mayExportMedia(request.userId))) return reply.code(403).send(notAllowed);
     const { data, error } = mediaExportSchema.safeParse(request.body ?? {});
     if (error) return reply.code(400).send({ error: error.issues[0].message });
     const { jellyfin: client, jellyfinSession: session } = deps;
@@ -95,10 +99,14 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDepe
     }
   });
 
-  /** Fortschritt, null ohne Export */
-  app.get("/api/export/anki/media", async (request, reply) => reply.header("cache-control", "no-store").send({ export: exports.status(request.userId) }));
+  /** Darf der Nutzer das, und wie weit ist sein Export? Null ohne Export. */
+  app.get("/api/export/anki/media", async (request, reply) => {
+    const allowed = await mayExportMedia(request.userId);
+    return reply.header("cache-control", "no-store").send({ allowed, export: allowed ? exports.status(request.userId) : null });
+  });
 
   app.get("/api/export/anki/media/file", async (request, reply) => {
+    if (!(await mayExportMedia(request.userId))) return reply.code(403).send(notAllowed);
     const path = exports.file(request.userId);
     if (!path) return reply.code(404).send({ error: "This export is no longer available" });
     const { size, mtime } = await stat(path);

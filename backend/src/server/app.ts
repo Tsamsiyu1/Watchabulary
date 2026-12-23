@@ -26,7 +26,7 @@ import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
-import { canSeeSubtitle } from "../users/access.js";
+import { canSeeSubtitle, hasPermission } from "../users/access.js";
 import { refreshAgeRating, type RatingSources } from "../media/ratings.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
@@ -256,9 +256,6 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get("/api/grammar-labels", async () => grammarLabels);
 
   // --- Einstellungen ---------------------------------------------------
-
-  /** Ganze Folgen schauen: von Haus aus nur Admins */
-  const watchForEveryone = () => deps.settings?.values.watchForEveryone ?? false;
 
   /** Vom Admin freigegebene Lernsprachen */
   const activeLanguages = () => deps.settings?.values.activeLanguages ?? learningLanguages;
@@ -705,7 +702,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       progress: progress ?? emptyProgress(),
       studying: studyingUnit(await listStudies(db, request.userId), unit),
       /** Dieser Nutzer kann die ganze Folge hier schauen */
-      watchable: Boolean(unit.jellyfinItemId && deps.jellyfinSession && (request.isAdmin || watchForEveryone())),
+      watchable: Boolean(unit.jellyfinItemId && deps.jellyfinSession && (await hasPermission(db, request.userId, "watchVideos"))),
     };
   });
 
@@ -904,9 +901,6 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
     get sceneSettings() {
       return deps.settings?.values ?? DEFAULT_SCENE_SETTINGS;
-    },
-    get watchForEveryone() {
-      return watchForEveryone();
     },
   });
 

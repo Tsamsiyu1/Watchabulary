@@ -107,7 +107,7 @@ describe("OIDC-Anmeldung", () => {
 
   it("merkt sich, wann und womit sich jemand zuletzt angemeldet hat", async () => {
     await put({ allowRegistration: true });
-    await call("PUT", "/api/admin/default-access", admin, { libraries: ["anime"], maxAge: 12, allowUnrated: false, titles: [] });
+    await call("PUT", "/api/admin/default-access", admin, { libraries: ["anime"], maxAge: 12, allowUnrated: false, titles: [], watchVideos: false, exportMedia: true });
     await flow();
     const list = (await call("GET", "/api/admin/users", admin)).json() as { username: string; lastLoginAt: string }[];
     expect(list).toMatchObject([
