@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from "fastify";
@@ -11,6 +11,7 @@ import { createScenePlaybacks, cutScene, newPlaybackId, qualityQuery, type Scene
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { SubtitleProviderError, type SubtitleProvider, type SubtitleQuery } from "../subtitle-providers/provider.js";
+import { isVisible } from "../users/access.js";
 import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, setJellyfinArtwork, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
@@ -25,6 +26,8 @@ export interface JellyfinRouteDeps {
   readonly subtitleProviders: SubtitleProvider[];
   /** Bildqualität, Vor- und Nachlauf der Szenen */
   readonly sceneSettings: SceneSettings;
+  /** Altersfreigabe eines gerade importierten Titels holen, scheitert nie */
+  rateNewTitle: (mediaId: number) => Promise<void>;
   /** Hook für Routen, die die gemeinsame Bibliothek ändern */
   requireAdmin: onRequestAsyncHookHandler;
 }
@@ -181,7 +184,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
     const jf = session(reply);
     if (!jf || !validId(request.params.id, reply)) return reply;
     // Das gemeinsame Konto sieht vielleicht mehr, als in Watchabulary gezeigt werden soll
-    if (!request.isAdmin && !(await isLibraryImage(db, request.params.id))) return reply.code(404).send({ error: "No image" });
+    if (!request.isAdmin && !(await isLibraryImage(db, request.params.id, request.userId))) return reply.code(404).send({ error: "No image" });
     const type = request.query.type === "Backdrop" ? "Backdrop" : "Primary";
     const size = type === "Backdrop" ? "maxWidth=1280" : "maxHeight=480";
     const response = await jf.client.fetchRaw(jf.session, `/Items/${request.params.id}/Images/${type}?${size}&quality=85`);
@@ -261,6 +264,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
         mediaItemId: isMovie ? item.id : item.seriesId,
         seasonId: isMovie ? null : item.seasonId,
       });
+      await deps.rateNewTitle(result.mediaId);
       return reply.code(201).send(result);
     } catch (error) {
       if (error instanceof ImportConflictError) {
@@ -334,7 +338,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
           })
           .from(subtitles)
           .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
-          .where(eq(subtitles.id, subtitleId))
+          .where(and(eq(subtitles.id, subtitleId), isVisible(request.userId)))
           .get()
       : undefined;
     if (!line?.itemId) return reply.code(404).send({ error: "There is no video for this line" });

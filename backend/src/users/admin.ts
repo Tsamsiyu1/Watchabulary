@@ -3,6 +3,7 @@ import { and, count, eq, max, ne } from "drizzle-orm";
 import type { Auth } from "../auth/auth.js";
 import { placeholderEmail } from "../auth/jellyfin-plugin.js";
 import type { Db } from "../db/index.js";
+import { applyDefaultAccess, listAccess } from "./access.js";
 import { accounts, learningProgress, sessions, users } from "../db/schema.js";
 
 /** Fehler der Benutzerverwaltung mit passendem HTTP-Status. */
@@ -34,6 +35,7 @@ export async function listUsers(db: Db) {
       .all())
       .map((row) => [row.userId, row.count]),
   );
+  const access = await listAccess(db);
   return (await db
     .select({
       id: users.id,
@@ -41,6 +43,8 @@ export async function listUsers(db: Db) {
       displayUsername: users.displayUsername,
       isAdmin: users.isAdmin,
       createdAt: users.createdAt,
+      lastLoginAt: users.lastLoginAt,
+      lastLoginMethod: users.lastLoginMethod,
     })
     .from(users)
     .orderBy(users.id)
@@ -56,6 +60,7 @@ export async function listUsers(db: Db) {
         hasPassword: own.includes("credential"),
         jellyfinLinked: own.includes("jellyfin"),
         oidcLinked: own.includes("oidc"),
+        access: access.get(user.id)!,
       };
     });
 }
@@ -108,6 +113,7 @@ export async function createUser(db: Db, auth: Auth, input: { username: string; 
     await tx.insert(accounts)
       .values({ accountId: String(user.id), providerId: "credential", userId: user.id, password, createdAt: now, updatedAt: now })
       .run();
+    await applyDefaultAccess(tx, user.id);
     return user.id;
   });
 }

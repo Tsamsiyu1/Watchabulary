@@ -2,6 +2,7 @@ import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, type LearningMode } from "../db/schema.js";
+import { isVisible } from "../users/access.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { lemmaIsLearnable } from "../vocabulary/learnable.js";
 
@@ -23,7 +24,7 @@ export const better = (a: FormChoice, b: FormChoice) =>
   b.hasVideo - a.hasVideo || Math.sign(b.count) - Math.sign(a.count) || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
 
 /**
- * Karten des JLPT-Modus: alle Wörter der Stufe, die in irgendeiner importierten Folge vorkommen, auch ohne dass
+ * Karten des JLPT-Modus: alle Wörter der Stufe, die in irgendeiner Folge vorkommen, die der Nutzer sehen darf, auch ohne dass
  * man die Serie lernt. Beim Lernen nach Formen kommt je Wort nur eine Form neu dazu, denn JLPT-Listen kennen nur
  * Grundformen. Begonnene Karten gehören immer dazu; bekannte und ignorierte Wörter nicht.
  *
@@ -55,14 +56,14 @@ export const listCards = (db: Db, userId: number, mode: LearningMode, listId: nu
 async function wordCards(db: Db, userId: number, mode: LearningMode, filter: SQL, { unused = false } = {}): Promise<number[]> {
   const join = unused ? sql`LEFT JOIN` : sql`JOIN`;
   const forms = await db.rows<Form>(sql`
-    SELECT wf.id, wf.lemma_id AS "lemmaId", count(o.id) AS count,
+    SELECT wf.id, wf.lemma_id AS "lemmaId", count(mu.id) AS count,
       CASE WHEN wf.surface = l.base_form THEN 1 ELSE 0 END AS "isBase",
       max(CASE WHEN mu.jellyfin_item_id IS NOT NULL THEN 1 ELSE 0 END) AS "hasVideo"
     FROM lemmas l
     JOIN word_forms wf ON wf.lemma_id = l.id
     ${join} occurrences o ON o.form_id = wf.id
     ${join} subtitles s ON s.id = o.subtitle_id
-    ${join} media_units mu ON mu.id = s.media_unit_id
+    ${join} media_units mu ON mu.id = s.media_unit_id AND ${isVisible(userId, sql`mu.media_id`)}
     WHERE ${filter} AND ${lemmaIsLearnable(sql`l.id`, userId)}
     GROUP BY wf.id, wf.lemma_id, wf.surface, l.base_form
   `);

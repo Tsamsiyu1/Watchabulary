@@ -23,6 +23,7 @@ const episode: JellyfinItem = {
   tmdbId: null,
   anilistId: null,
   originalTitle: null,
+  officialRating: null,
 };
 
 const sources: JellyfinMediaSource[] = [
@@ -66,7 +67,7 @@ export function createFakeJellyfin() {
       return seriesId === SERIES_ID ? [episode] : [];
     },
     async item(_session, itemId) {
-      if (itemId === SERIES_ID) return { ...episode, id: SERIES_ID, type: "Series", imdbId: "tt0131179", tmdbId: "30983", originalTitle: "名探偵コナン" };
+      if (itemId === SERIES_ID) return { ...episode, id: SERIES_ID, type: "Series", imdbId: "tt0131179", tmdbId: "30983", originalTitle: "名探偵コナン", officialRating: "FSK-12" };
       return itemId === EPISODE_ID ? episode : null;
     },
     async mediaSources(_session, itemId) {

@@ -21,6 +21,8 @@ import { refreshTmdbArtwork } from "../artwork/artwork.js";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { SubtitleProvider } from "../subtitle-providers/provider.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
+import { canSeeSubtitle } from "../users/access.js";
+import { refreshAgeRating, type RatingSources } from "../media/ratings.js";
 import { createLineTranslator } from "../translation/line-translator.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import type { BookOrbitClient } from "../bookorbit/client.js";
@@ -254,6 +256,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const level = jlpt === "all" ? jlpt : /^[1-5]$/.test(jlpt ?? "") ? Number(jlpt) : null;
     const listId = request.query.list ? toId(request.query.list) : null;
     const mediaUnitId = request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null;
+    const mediaId = request.query.mediaId ? toId(request.query.mediaId) : null;
+    if ((mediaUnitId && !(await getMediaUnit(db, mediaUnitId, request.userId))) || (mediaId && !(await getMedia(db, mediaId, request.userId)))) {
+      throw Object.assign(new Error("This title does not exist or is not shared with you"), { statusCode: 404 });
+    }
     const prepare = request.query.prepare === "true" && mediaUnitId !== null;
     return {
       mode,
@@ -261,7 +267,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       ...(level ? { cards: await jlptCards(db, request.userId, mode, level) } : {}),
       ...(prepare ? { cards: await preparationCards(db, request.userId, mode, mediaUnitId), cardsInOrder: true } : {}),
       mediaUnitId,
-      mediaId: request.query.mediaId ? toId(request.query.mediaId) : null,
+      mediaId,
       season: toSeason(request.query.season),
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
       ahead: Number.isNaN(ahead.getTime()) ? null : ahead,
@@ -319,6 +325,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const start = optionalNumber(request.query.start);
       const end = optionalNumber(request.query.end);
       if (!id || start === null || end === null) return reply.code(400).send({ error: "Invalid request" });
+      if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Word not found" });
       try {
         return (await translator.line(deps.deepl, id, { start, end })) ?? reply.code(404).send({ error: "Word not found" });
       } catch (error) {
@@ -351,7 +358,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     url: "/api/media-units/:id/study",
     async handler(request, reply) {
       const id = toId(request.params.id);
-      if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+      if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
       return await changeStudy(request, { mediaUnitId: id });
     },
   });
@@ -362,7 +369,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     url: "/api/media/:id/study",
     async handler(request, reply) {
       const id = toId(request.params.id);
-      const entry = id && (await getMedia(db, id));
+      const entry = id && (await getMedia(db, id, request.userId));
       if (!entry) return reply.code(404).send({ error: "Not found" });
       const season = toSeason(request.query.season);
       if (season !== undefined && !entry.units.some((unit) => unit.season === season)) {
@@ -378,6 +385,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return { added: 0 };
   }
 
+  /** Bei jeder Anfrage gelesen, der Admin kann die Verbindungen ändern */
+  const ratingSources = (): RatingSources => ({ jellyfin: deps.jellyfin ?? null, jellyfinSession: deps.jellyfinSession ?? null, tmdb: deps.tmdb ?? null });
+
+  /** Altersfreigabe mit der ersten Folge holen, damit nicht jede weitere noch einmal nachfragt. Der Import gilt auch ohne. */
+  async function rateNewTitle(mediaId: number) {
+    const entry = await getMedia(db, mediaId);
+    if (!entry || entry.ageRating !== null || entry.units.length > 1) return;
+    await refreshAgeRating(db, ratingSources(), mediaId).catch((error) => app.log.warn({ error }, "Loading the age rating failed"));
+  }
+
   // --- Medien ----------------------------------------------------------
 
   /** Bibliothek mit Lernfortschritt pro Serie/Film und pro Episode (im Lernmodus des Nutzers). */
@@ -386,7 +403,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const byUnit = await getProgress(db, request.userId, mode, "unit");
     const byMedia = await getProgress(db, request.userId, mode, "media");
     const studied = await listStudies(db, request.userId);
-    return (await listMedia(db)).map((entry) => ({
+    return (await listMedia(db, request.userId)).map((entry) => ({
       ...entry,
       progress: byMedia.get(entry.id) ?? emptyProgress(),
       studying: studyingMedia(studied, entry.id),
@@ -397,7 +414,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   /** Eine Serie bzw. ein Film mit Folgen, Bildern und Fortschritt. */
   app.get<{ Params: { id: string } }>("/api/media/:id", async (request, reply) => {
     const id = toId(request.params.id);
-    const entry = id && (await getMedia(db, id));
+    const entry = id && (await getMedia(db, id, request.userId));
     if (!entry) return reply.code(404).send({ error: "Not found" });
     const mode = await getLearningMode(db, request.userId);
     const byUnit = await getProgress(db, request.userId, mode, "unit");
@@ -495,7 +512,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get<{ Params: { id: string } }>("/api/media-units/:id", async (request, reply) => {
     const id = toId(request.params.id);
-    const unit = id && (await getMediaUnit(db, id));
+    const unit = id && (await getMediaUnit(db, id, request.userId));
     if (!unit) return reply.code(404).send({ error: "Episode not found" });
     const progress = (await getProgress(db, request.userId, await getLearningMode(db, request.userId), "unit", unit.id)).get(unit.id);
     return { ...unit, progress: progress ?? emptyProgress(), studying: studyingUnit(await listStudies(db, request.userId), unit) };
@@ -529,7 +546,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     Querystring: { mode?: string; lang?: string; functionWords?: string };
   }>("/api/media-units/:id/vocabulary", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+    if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
 
     const mode = isMode(request.query.mode) ? request.query.mode : (await getLearningMode(db, request.userId));
     const items = await getEpisodeVocabulary(db, id, {
@@ -544,7 +561,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   /** Wie viel vom Gesprochenen man versteht und welche Wörter vor dem Schauen am meisten bringen */
   app.get<{ Params: { id: string }; Querystring: { lang?: string } }>("/api/media-units/:id/comprehension", async (request, reply) => {
     const id = toId(request.params.id);
-    if (!id || !(await getMediaUnit(db, id))) return reply.code(404).send({ error: "Episode not found" });
+    if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
     return await getComprehension(db, request.userId, await getLearningMode(db, request.userId), id, request.query.lang);
   });
 
@@ -555,6 +572,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const itemId = toId(request.params.itemId);
       const { kind } = request.params;
       if (!id || !itemId || !isMode(kind)) return reply.code(400).send({ error: "Invalid request" });
+      if (!(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
       return await getOccurrences(db, id, kind, itemId);
     },
   );
@@ -565,7 +583,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       const id = toId(request.params.id);
       const before = Math.min(Number(request.query.before ?? 5), 60) * 1000;
       const after = Math.min(Number(request.query.after ?? 5), 60) * 1000;
-      const context = id && (await getSubtitleContext(db, id, before, after));
+      const context = id && (await canSeeSubtitle(db, request.userId, id)) && (await getSubtitleContext(db, id, before, after));
       if (!context) return reply.code(404).send({ error: "Subtitle not found" });
       return context;
     },
@@ -629,10 +647,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         },
         replace: field("replace") === "true",
       });
-      // Poster im Hintergrund von TMDB holen, falls noch keins da ist
+      // Poster im Hintergrund von TMDB holen, falls noch keins da ist, danach die Altersfreigabe zum selben Eintrag
       const entry = await getMedia(db, result.mediaId);
-      if (tmdb && entry && !entry.artwork.posterUrl) {
-        refreshTmdbArtwork(db, tmdb, entry.id).catch((error) => request.log.warn({ error }, "Loading TMDB images failed"));
+      if (tmdb && entry) {
+        (entry.artwork.posterUrl ? Promise.resolve(false) : refreshTmdbArtwork(db, tmdb, entry.id))
+          .catch((error) => request.log.warn({ error }, "Loading TMDB images failed"))
+          .then(() => rateNewTitle(entry.id))
+          .catch((error) => request.log.warn({ error }, "Loading the age rating failed"));
       }
       return reply.code(201).send(result);
     } catch (error) {
@@ -674,6 +695,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return deps.dictionary;
     },
     requireAdmin,
+    rateNewTitle,
     get jellyfin() {
       return deps.jellyfin ?? null;
     },
@@ -698,6 +720,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return deps.deepl ?? null;
     },
     settings: deps.settings ?? null,
+    ratingSources,
     dictionaryService: deps.dictionaryService,
     get dictionary() {
       return deps.dictionary;

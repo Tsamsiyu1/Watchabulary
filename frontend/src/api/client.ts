@@ -371,6 +371,27 @@ export interface WordPage {
   counts: Record<WordFilter, number>;
 }
 
+/** Was ein Nutzer sehen darf. Einzelne Titel gehen vor Bibliothek und Altersfreigabe. */
+export interface Access {
+  /** Medienarten wie "anime", null = alle */
+  libraries: string[] | null;
+  maxAge: number | null;
+  /** Mit maxAge: auch Titel ohne Altersfreigabe */
+  allowUnrated: boolean;
+  titles: { mediaId: number; allowed: boolean }[];
+}
+
+export interface AdminTitle {
+  id: number;
+  title: string;
+  type: string;
+  /** Alter in Jahren, null = unbekannt */
+  ageRating: number | null;
+  ageRatingSource: "manual" | "jellyfin" | "tmdb" | null;
+}
+
+export type LoginMethod = "password" | "oidc" | "jellyfin";
+
 export interface AdminUser {
   id: number;
   username: string;
@@ -378,6 +399,10 @@ export interface AdminUser {
   isAdmin: boolean;
   createdAt: string;
   lastActiveAt: string | null;
+  lastLoginAt: string | null;
+  /** null: vor Version 0.7 angemeldet */
+  lastLoginMethod: LoginMethod | null;
+  access: Access & { visibleTitles: number };
   /** Wörter mit Lernstand */
   words: number;
   hasPassword: boolean;
@@ -628,6 +653,14 @@ export const api = {
   translateWord: (id: number) => request<{ meaning: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
   installDictionary: () => request<DictionaryStatus>("/api/admin/dictionary/install", { method: "POST" }),
+  setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),
+  defaultAccess: () => request<Access>("/api/admin/default-access"),
+  saveDefaultAccess: (access: Access) => request<Access>("/api/admin/default-access", json("PUT", access)),
+  listTitles: () => request<AdminTitle[]>("/api/admin/titles"),
+  /** null = wieder automatisch */
+  setAgeRating: (id: number, ageRating: number | null) =>
+    request<AdminTitle[]>(`/api/admin/titles/${id}/age-rating`, json("PUT", { ageRating })),
+  refreshAgeRatings: () => request<{ changed: number; titles: AdminTitle[] }>("/api/admin/titles/age-ratings", { method: "POST" }),
   deleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: "DELETE" }),
 
   jellyfinLibrary: (search: string) =>

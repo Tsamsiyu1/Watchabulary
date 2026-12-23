@@ -33,6 +33,9 @@ const fakeTmdb: TmdbClient = {
   async season(_tvId, season) {
     return season === 1 ? { posterPath: "/s1.jpg", episodes: [{ number: 1, stillPath: "/e1.jpg" }] } : null;
   },
+  async ratings() {
+    return [];
+  },
 };
 
 const srt = "1\n00:00:01,000 --> 00:00:02,000\n猫を見ました。\n";

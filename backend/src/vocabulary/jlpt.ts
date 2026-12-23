@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { jlptWords, type LearningMode } from "../db/schema.js";
+import { isVisible } from "../users/access.js";
 import { stageOf } from "./learnable.js";
 
 export const JLPT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../resources/jlpt.csv");
@@ -45,7 +46,7 @@ export interface JlptLevelStats {
 }
 
 /**
- * Wie viele Wörter je JLPT-Stufe in den importierten Medien vorkommen und
+ * Wie viele Wörter je JLPT-Stufe in den Medien vorkommen, die der Nutzer sehen darf, und
  * gelernt sind. JLPT-Stufen gelten für Grundformen; im Formen-Modus zählt
  * eine Grundform als gelernt, sobald eine ihrer Formen gelernt ist.
  */
@@ -61,6 +62,9 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
     WITH used AS (
       SELECT DISTINCT wf.lemma_id FROM occurrences o JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id AND NOT l.removed
+      JOIN subtitles s ON s.id = o.subtitle_id
+      JOIN media_units mu ON mu.id = s.media_unit_id
+      WHERE ${isVisible(userId, sql`mu.media_id`)}
     ),
     per_lemma AS (
       SELECT lj.level, lj.lemma_id,

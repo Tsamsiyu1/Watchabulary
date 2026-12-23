@@ -21,6 +21,7 @@ import {
 } from "../db/schema.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { isStudied } from "../study/studied.js";
+import { inOwnList, isVisible, occursVisibly } from "../users/access.js";
 import { getNewCardOrder } from "../users/settings.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
@@ -134,6 +135,12 @@ function scopeFilter(db: Db, userId: number, scope: ReviewScope) {
       : eq(learningProgress.status, "learning"),
     isNotNull(target),
     targetIsLearnable(scope.mode, target, userId),
+    // Begonnene Karten bleiben, auch wenn man den Titel nicht mehr sehen darf. Neue daraus kommen nicht dran.
+    or(
+      isNotNull(learningProgress.card),
+      occursVisibly(userId, scope.mode, target),
+      inOwnList(userId, scope.mode === "lemma" ? target : sql`(SELECT lemma_id FROM word_forms own WHERE own.id = ${target})`),
+    ),
   ];
   const episodes = episodeFilter(scope);
   if (episodes) {
@@ -345,7 +352,7 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
     .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
-    .where(episodes)
+    .where(and(episodes, isVisible(userId)))
     .groupBy(column)
     .as("frequency");
   const series = episodes ? [] : [await seriesRank(db, userId, scope.mode)];
@@ -360,10 +367,6 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     common: [sql`coalesce(${frequency.times}, 0) desc`, ...place],
   }[order];
   if (scope.cards && !scope.listId) orderBy.unshift(level);
-  const inOwnList = sql`EXISTS (
-    SELECT 1 FROM vocabulary_list_words lw JOIN vocabulary_lists vl ON vl.id = lw.list_id
-    WHERE lw.lemma_id = ${wordForms.lemmaId} AND vl.user_id = ${userId}
-  )`;
   const query = db
     .select({ id: learningProgress.id, card: learningProgress.card })
     .from(learningProgress)
@@ -373,7 +376,7 @@ async function firstNewCard(db: Db, userId: number, scope: ReviewScope, filter: 
     .leftJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .$dynamic();
   return await (order === "common" ? query.leftJoin(frequency, eq(frequency.target, target)) : query)
-    .where(and(filter, isNull(learningProgress.card), episodes, or(isNotNull(occurrences.id), inOwnList)))
+    .where(and(filter, isNull(learningProgress.card), episodes, or(isVisible(userId), inOwnList(userId, wordForms.lemmaId))))
     .orderBy(...orderBy, occurrenceRank, asc(learningProgress.id))
     .limit(1)
     .get();
@@ -540,11 +543,12 @@ export const sourceLabel = (title: string, { unitType, season, number, unitTitle
   unitType === BOOK_UNIT ? `${title} · ${unitTitle ?? `Chapter ${number}`}` : [title, number != null ? (season != null ? `S${season}E${number}` : `Episode ${number}`) : null].filter(Boolean).join(" · ");
 
 /**
- * Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. Mit `userId` haben nur Stellen aus
+ * Alle Stellen in den Untertiteln, auf die `where` zutrifft, jeder Satz einmal. Mit `userId` nur solche, die er sehen darf, und es haben nur Stellen aus
  * Folgen ein Video, die der Nutzer lernt. Ohne gilt das nicht (Wörterverwaltung für Admins).
  */
 export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[]; preferred?: SQL; userId?: number } = {}) {
-  const studied = options.userId === undefined ? sql`1 = 1` : isStudied(options.userId);
+  const { userId } = options;
+  const studied = userId === undefined ? sql`1 = 1` : isStudied(userId);
   const rows = await db
     .select({
       mediaUnitId: subtitles.mediaUnitId,
@@ -569,7 +573,7 @@ export async function findPlaces(db: Db, where: SQL, options: { orderBy?: SQL[];
     .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
     .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
     .innerJoin(media, eq(mediaUnits.mediaId, media.id))
-    .where(where)
+    .where(and(where, userId === undefined ? undefined : isVisible(userId)))
     .orderBy(...(options.orderBy ?? []), asc(subtitles.startTime), asc(occurrences.positionStart))
     .all();
 
@@ -709,7 +713,7 @@ export async function addToDeck(db: Db, userId: number, scope: EpisodeScope & { 
       .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
       .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
       .innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id))
-      .where(and(episodeFilter(scope), scope.lemmaIds && inArray(lemmas.id, scope.lemmaIds), notInArray(lemmas.pos, FUNCTION_WORD_POS), lemmaIsLearnable(lemmas.id)))
+      .where(and(episodeFilter(scope), isVisible(userId), scope.lemmaIds && inArray(lemmas.id, scope.lemmaIds), notInArray(lemmas.pos, FUNCTION_WORD_POS), lemmaIsLearnable(lemmas.id)))
       .orderBy(sql`min(${occurrenceRank})`)
       .groupBy(column)
       .all())

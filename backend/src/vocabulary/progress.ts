@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
+import { isVisible } from "../users/access.js";
 import { lemmaIsLearnable, stageOf } from "./learnable.js";
 
 /**
@@ -93,7 +94,7 @@ export async function getProgress(
       JOIN media_units mu ON mu.id = s.media_unit_id
       JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id
-      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)}
+      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)} AND ${isVisible(userId, sql`mu.media_id`)}
         ${only === undefined ? sql`` : sql`AND ${restricted} = ${only}`}
     )
     SELECT
@@ -132,7 +133,7 @@ export async function getKnownWords(db: Db, userId: number, mode: LearningMode):
   return row ?? { known: 0, started: 0 };
 }
 
-/** Fortschritt über alles, was importiert ist (jede Vokabel einmal). */
+/** Fortschritt über alles, was der Nutzer sehen darf (jede Vokabel einmal). */
 export async function getOverallProgress(db: Db, userId: number, mode: LearningMode): Promise<VocabularyProgress> {
   const target = mode === "form" ? sql`wf.id` : sql`wf.lemma_id`;
   const progressColumn = mode === "form" ? sql`lp.form_id` : sql`lp.lemma_id`;
@@ -144,9 +145,11 @@ export async function getOverallProgress(db: Db, userId: number, mode: LearningM
     WITH items AS (
       SELECT DISTINCT ${target} AS target
       FROM occurrences o
+      JOIN subtitles s ON s.id = o.subtitle_id
+      JOIN media_units mu ON mu.id = s.media_unit_id
       JOIN word_forms wf ON wf.id = o.form_id
       JOIN lemmas l ON l.id = wf.lemma_id
-      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)}
+      WHERE l.pos NOT IN (${functionWords}) AND ${lemmaIsLearnable(sql`l.id`)} AND ${isVisible(userId, sql`mu.media_id`)}
     )
     SELECT
       count(*) AS total,

@@ -5,6 +5,7 @@ import { learningProgress, lemmaMeanings, lemmas, wordForms, type LearningMode }
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import type { FuriganaPart, Tokenizer } from "../lib/japanese/tokenize.js";
 import { sourceLabel, type SourceUnit } from "../review/review.js";
+import { isVisible } from "../users/access.js";
 import { formMeanings } from "../vocabulary/form-meaning.js";
 import { targetIsLearnable } from "../vocabulary/learnable.js";
 import { ankiText, escapeHtml } from "./furigana.js";
@@ -137,6 +138,7 @@ async function firstExamples(db: Db, userId: number, mode: LearningMode): Promis
       JOIN media_units mu ON mu.id = s.media_unit_id
       JOIN media m ON m.id = mu.media_id
       WHERE ${word} IN (SELECT ${target} FROM learning_progress WHERE user_id = ${userId} AND status = 'learning' AND ${target} IS NOT NULL)
+        AND ${isVisible(userId, sql`mu.media_id`)}
     ) places WHERE place = 1
   `);
   return new Map(rows.map(({ id, title, unitType, unitTitle, season, number, ...example }) => [id, { ...example, source: sourceLabel(title, { unitType, unitTitle, season, number }) }]));

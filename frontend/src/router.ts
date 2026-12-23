@@ -40,12 +40,20 @@ export const router = createRouter({
     { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {
-      path: "/settings/:section(import|subtitles|words|dictionary|users|registration)",
+      path: "/settings/:section(import|subtitles|words|dictionary|ratings)",
       name: "settings",
       component: ServerSettingsView,
       props: true,
       meta: { admin: true },
     },
+    {
+      path: "/settings/users/:tab(accounts|new)?",
+      name: "users",
+      component: ServerSettingsView,
+      props: ({ params }) => ({ section: "users", userTab: params.tab || "accounts" }),
+      meta: { admin: true },
+    },
+    { path: "/settings/registration", redirect: "/settings/users/new" },
     {
       path: "/settings/connections/:tab(media|subtitles|translation|sign-in)?",
       name: "connections",

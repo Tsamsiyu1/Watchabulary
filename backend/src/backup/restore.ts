@@ -6,6 +6,7 @@ import { chunks, insertLemma, selectLemmas } from "../import/import-subtitles.js
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { listStudies, startStudy, studyingMedia, studyingSeason, studyingUnit, type StudyTarget } from "../study/studies.js";
+import { isVisible } from "../users/access.js";
 import type { Backup, BackupStudy, BackupWord } from "./format.js";
 
 export interface RestoreOptions {
@@ -148,11 +149,11 @@ async function createForms(tx: Db, wanted: Map<string, BackupWord>, allowed: For
   });
 }
 
-/** Gibt die Titel zurück, die es hier nicht gibt. */
+/** Gibt die Titel zurück, die es hier nicht gibt oder die der Nutzer nicht sehen darf. */
 async function restoreStudies(tx: Db, userId: number, wanted: BackupStudy[]): Promise<string[]> {
   const missing = new Set<string>();
   for (const study of wanted) {
-    const target = await findStudied(tx, study);
+    const target = await findStudied(tx, userId, study);
     if (!target) {
       missing.add(study.title);
       continue;
@@ -170,8 +171,8 @@ async function restoreStudies(tx: Db, userId: number, wanted: BackupStudy[]): Pr
   return [...missing];
 }
 
-async function findStudied(tx: Db, study: BackupStudy): Promise<{ mediaId: number; unitId?: number; study: StudyTarget } | null> {
-  const entry = await tx.select({ id: media.id }).from(media).where(and(eq(media.title, study.title), eq(media.type, study.type))).get();
+async function findStudied(tx: Db, userId: number, study: BackupStudy): Promise<{ mediaId: number; unitId?: number; study: StudyTarget } | null> {
+  const entry = await tx.select({ id: media.id }).from(media).where(and(eq(media.title, study.title), eq(media.type, study.type), isVisible(userId, media.id))).get();
   if (!entry) return null;
   if (study.kind === "series") return { mediaId: entry.id, study: { mediaId: entry.id } };
   if (study.kind === "season") return { mediaId: entry.id, study: { mediaId: entry.id, season: study.season } };
