@@ -42,6 +42,9 @@ export interface ThemeColors {
   accent: string;
 }
 
+export const loginMethods = ["password", "oidc", "jellyfin"] as const;
+export type LoginMethod = (typeof loginMethods)[number];
+
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   /** Anzeigename */
@@ -74,6 +77,15 @@ export const users = sqliteTable("users", {
   theme: text("theme", { enum: themes }).notNull().default("system"),
   /** Bleibt stehen, wenn jemand wieder hell oder dunkel wählt. Leer = noch nie eigene Farben gewählt */
   themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
+  /** Letzte Anmeldung und womit, bleibt anders als die Sitzung nach dem Abmelden stehen */
+  lastLoginAt: timestamp("last_login_at"),
+  lastLoginMethod: text("last_login_method", { enum: loginMethods }),
+  /** Zugriff auf Medien, siehe users/access.ts: alle Bibliotheken oder nur die in user_libraries */
+  allLibraries: integer("all_libraries", { mode: "boolean" }).notNull().default(true),
+  /** Nur Titel mit einer Altersfreigabe bis zu diesem Alter, leer = alle */
+  maxAge: integer("max_age"),
+  /** Mit maxAge: auch Titel ohne Altersfreigabe */
+  allowUnrated: integer("allow_unrated", { mode: "boolean" }).notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at")
     .notNull()
@@ -164,6 +176,9 @@ export const verifications = sqliteTable(
   (table) => [index("verifications_identifier_idx").on(table.identifier)],
 );
 
+export const ageRatingSources = ["manual", "jellyfin", "tmdb"] as const;
+export type AgeRatingSource = (typeof ageRatingSources)[number];
+
 /** media.type und media_units.type von Büchern: Das Buch ist das Werk, seine Kapitel sind die Folgen. */
 export const BOOK = "book";
 export const BOOK_UNIT = "chapter";
@@ -188,9 +203,40 @@ export const media = sqliteTable(
     bookorbitId: integer("bookorbit_id"),
     /** Prüfsumme des Titelbilds in media_covers, leer = keins. Steht hier, damit die Bibliothek die Bilder nicht laden muss. */
     coverVersion: text("cover_version"),
+    /** Altersfreigabe in Jahren, leer = unbekannt */
+    ageRating: integer("age_rating"),
+    /** Woher sie stammt. "manual" setzt der Admin, das überschreibt keine Quelle. */
+    ageRatingSource: text("age_rating_source", { enum: ageRatingSources }),
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex("media_title_type_idx").on(table.title, table.type)],
+);
+
+/** Bibliotheken (media.type), die ein Nutzer sieht. Gilt nur ohne users.all_libraries. */
+export const userLibraries = sqliteTable(
+  "user_libraries",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.type] })],
+);
+
+/** Einzelne Titel, die ein Nutzer immer oder nie sieht. Geht vor Bibliothek und Altersfreigabe. */
+export const userTitles = sqliteTable(
+  "user_titles",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mediaId: integer("media_id")
+      .notNull()
+      .references(() => media.id, { onDelete: "cascade" }),
+    allowed: integer("allowed", { mode: "boolean" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.mediaId] }), index("user_titles_media_idx").on(table.mediaId)],
 );
 
 /** Titelbilder von Büchern, aus der Buchdatei. Serien und Filme zeigen Bilder aus Jellyfin oder von TMDB. */

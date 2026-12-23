@@ -37,6 +37,8 @@ export interface JellyfinItem {
   tmdbId: string | null;
   anilistId: string | null;
   originalTitle: string | null;
+  /** Altersfreigabe wie "FSK-12" oder "TV-14" */
+  officialRating: string | null;
 }
 
 export interface JellyfinSubtitleTrack {
@@ -133,6 +135,7 @@ interface RawItem {
   SeasonId?: string;
   ProviderIds?: Record<string, string>;
   OriginalTitle?: string;
+  OfficialRating?: string;
 }
 
 const toItem = (raw: RawItem): JellyfinItem => ({
@@ -150,6 +153,7 @@ const toItem = (raw: RawItem): JellyfinItem => ({
   tmdbId: raw.ProviderIds?.Tmdb || null,
   anilistId: raw.ProviderIds?.AniList || null,
   originalTitle: raw.OriginalTitle || null,
+  officialRating: raw.OfficialRating || null,
 });
 
 interface RawStream {

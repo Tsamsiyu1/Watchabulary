@@ -72,7 +72,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
       </p>
       <p v-if="loading" class="muted">Loading …</p>
       <div v-else-if="media.length === 0" class="card empty">
-        <p>Nothing imported yet.</p>
+        <p>{{ currentUser?.isAdmin ? "Nothing imported yet." : "There is nothing here for you yet. An admin can import titles or share them with you." }}</p>
         <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'import' } }" class="button primary">
           Import series, movies or books
         </RouterLink>

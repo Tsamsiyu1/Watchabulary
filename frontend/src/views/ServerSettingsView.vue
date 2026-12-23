@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from "vue";
 
-import { api, type AdminUser, type ServerSettings } from "../api/client";
+import { describeAccess } from "../access";
+import { api, type Access, type AdminTitle, type AdminUser, type LoginMethod, type ServerSettings } from "../api/client";
 import { currentUser, loadConfig } from "../auth";
 import type { ConnectionTab } from "../connections";
+import AccessEditor from "../components/AccessEditor.vue";
+import AgeRatings from "../components/AgeRatings.vue";
 import ConnectionSettings from "../components/ConnectionSettings.vue";
 import DictionarySection from "../components/DictionarySection.vue";
 import ImportSection from "../components/ImportSection.vue";
 import SubtitleManager from "../components/SubtitleManager.vue";
 import WordManager from "../components/WordManager.vue";
 
-type Section = "import" | "subtitles" | "words" | "dictionary" | "users" | "registration" | "connections";
+type Section = "import" | "subtitles" | "words" | "dictionary" | "users" | "registration" | "ratings" | "connections";
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab }>(), { tab: "media" });
 const sections: { id: Section; label: string }[] = [
   { id: "import", label: "Import" },
@@ -18,7 +21,8 @@ const sections: { id: Section; label: string }[] = [
   { id: "words", label: "Words" },
   { id: "dictionary", label: "Dictionary" },
   { id: "users", label: "Users" },
-  { id: "registration", label: "Registration" },
+  { id: "registration", label: "New users" },
+  { id: "ratings", label: "Age ratings" },
   { id: "connections", label: "Connections" },
 ];
 
@@ -30,6 +34,12 @@ const busy = ref(false);
 /** Wörter ohne Bedeutung, als Hinweis in der Navigation */
 const openWords = ref(0);
 
+/** Für die Auswahl einzelner Titel beim Zugriff */
+const titles = ref<AdminTitle[]>([]);
+const defaultAccess = ref<Access | null>(null);
+/** Nutzer, dessen Zugriff gerade bearbeitet wird */
+const accessFor = ref<number | null>(null);
+
 const newUser = reactive({ username: "", password: "", isAdmin: false });
 /** Nutzer, für den gerade ein neues Passwort eingegeben wird */
 const resetFor = ref<number | null>(null);
@@ -38,6 +48,17 @@ const resetPassword = ref("");
 const isLocked = (key: string) => settings.value?.locked.includes(key) ?? false;
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+const formatTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+const loginName = (method: LoginMethod) => ({ password: "Password", oidc: settings.value?.oidcName ?? "OIDC", jellyfin: "Jellyfin" })[method];
+const loginMethods = (user: AdminUser) =>
+  [user.hasPassword && loginName("password"), user.oidcLinked && loginName("oidc"), user.jellyfinLinked && loginName("jellyfin")].filter(Boolean).join(", ") || "Nothing set up";
+const lastLogin = (user: AdminUser) =>
+  user.lastLoginAt
+    ? `${formatTime(user.lastLoginAt)}${user.lastLoginMethod ? ` (${loginName(user.lastLoginMethod)})` : ""}`
+    : "Never";
 
 /** Führt eine Aktion aus und zeigt Erfolg oder Fehler oben auf der Seite. */
 async function run(action: () => Promise<unknown>, success?: string): Promise<boolean> {
@@ -103,6 +124,23 @@ async function submitReset(user: AdminUser) {
   if (done) openReset(user);
 }
 
+async function saveAccess(user: AdminUser, access: Access) {
+  if (await change(() => api.setUserAccess(user.id, access), `Access of ${user.displayName} saved.`)) {
+    accessFor.value = null;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+const saveDefaultAccess = (access: Access) =>
+  run(async () => {
+    defaultAccess.value = await api.saveDefaultAccess(access);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, "Access for new users saved. Existing accounts keep theirs.");
+
+const loadAccess = async () => {
+  [titles.value, defaultAccess.value] = await Promise.all([api.listTitles(), api.defaultAccess()]);
+};
+
 const toggleAdmin = (user: AdminUser) =>
   change(
     () => api.setUserAdmin(user.id, !user.isAdmin),
@@ -122,6 +160,9 @@ watch(
     message.value = null;
     error.value = null;
     resetFor.value = null;
+    accessFor.value = null;
+    // Inzwischen kann etwas importiert worden sein oder eine andere Altersfreigabe haben
+    if (props.section === "users" || props.section === "registration") run(() => Promise.all([loadUsers(), loadAccess()]));
     // Import und Wörterbuch ändern die Zahl, die Wörterseite meldet sie selbst
     if (props.section !== "words") loadOpenWords();
   },
@@ -140,7 +181,7 @@ onMounted(async () => {
 onMounted(loadOpenWords);
 onMounted(() =>
   run(async () => {
-    const [nextSettings] = await Promise.all([api.serverSettings(), loadUsers()]);
+    const [nextSettings] = await Promise.all([api.serverSettings(), loadUsers(), loadAccess()]);
     settings.value = nextSettings;
   }),
 );
@@ -171,6 +212,7 @@ onMounted(() =>
       <SubtitleManager v-else-if="section === 'subtitles'" />
       <WordManager v-else-if="section === 'words'" @open="openWords = $event" />
       <DictionarySection v-else-if="section === 'dictionary'" />
+      <AgeRatings v-else-if="section === 'ratings'" />
       <template v-else-if="settings">
         <section v-if="section === 'users'" class="card">
           <h2>Users</h2>
@@ -181,12 +223,24 @@ onMounted(() =>
                   <strong>{{ user.displayName }}</strong>
                   <span v-if="user.isAdmin" class="badge">Admin</span>
                   <span v-if="user.id === currentUser?.id" class="badge">You</span>
-                  <p class="muted">
-                    Joined {{ formatDate(user.createdAt) }} · {{ user.lastActiveAt ? `Last active ${formatDate(user.lastActiveAt)}` : "Not signed in" }} · {{ user.words }}
-                    {{ user.words === 1 ? "word" : "words" }}<template v-if="user.jellyfinLinked"> · Jellyfin</template><template v-if="user.oidcLinked"> · {{ settings.oidcName }}</template>
-                  </p>
+                  <dl class="user-facts muted">
+                    <dt>Last sign-in</dt>
+                    <dd>{{ lastLogin(user) }}</dd>
+                    <dt>Signs in with</dt>
+                    <dd>{{ loginMethods(user) }}</dd>
+                    <dt>Access</dt>
+                    <dd v-if="user.isAdmin">Everything, as an admin</dd>
+                    <dd v-else>{{ describeAccess(user.access) }} ({{ user.access.visibleTitles }} of {{ titles.length }} titles)</dd>
+                    <dt>Learning</dt>
+                    <dd>
+                      {{ user.words }} {{ user.words === 1 ? "word" : "words" }}, joined {{ formatDate(user.createdAt) }}<template v-if="user.lastActiveAt">, last active {{ formatDate(user.lastActiveAt) }}</template>
+                    </dd>
+                  </dl>
                 </div>
                 <div v-if="user.id !== currentUser?.id" class="user-actions">
+                  <button v-if="!user.isAdmin" type="button" :disabled="busy" :aria-expanded="accessFor === user.id" @click="accessFor = accessFor === user.id ? null : user.id">
+                    {{ accessFor === user.id ? "Cancel" : "Change access" }}
+                  </button>
                   <button type="button" :disabled="busy" @click="openReset(user)">Reset password</button>
                   <button type="button" :disabled="busy" @click="toggleAdmin(user)">
                     {{ user.isAdmin ? "Remove admin" : "Make admin" }}
@@ -194,6 +248,7 @@ onMounted(() =>
                   <button type="button" class="danger" :disabled="busy" @click="removeUser(user)">Delete</button>
                 </div>
               </div>
+              <AccessEditor v-if="accessFor === user.id" :access="user.access" :titles="titles" :busy="busy" @save="saveAccess(user, $event)" />
               <form v-if="resetFor === user.id" class="stack" @submit.prevent="submitReset(user)">
                 <label>
                   New password for {{ user.displayName }} (at least 8 characters)
@@ -205,6 +260,7 @@ onMounted(() =>
           </ul>
 
           <h3>Add user</h3>
+          <p class="muted hint">Starts with the access set under <RouterLink :to="{ name: 'settings', params: { section: 'registration' } }">New users</RouterLink>.</p>
           <form class="stack" @submit.prevent="addUser">
             <label>
               Username
@@ -222,7 +278,8 @@ onMounted(() =>
           </form>
         </section>
 
-        <section v-else-if="section === 'registration'" class="card">
+        <div v-else-if="section === 'registration'" class="import-section">
+        <section class="card">
           <h2>Registration</h2>
           <div class="stack">
             <label class="check">
@@ -238,6 +295,12 @@ onMounted(() =>
           <p v-if="isLocked('allowRegistration')" class="muted hint">Set by the environment variable ALLOW_REGISTRATION.</p>
           <p v-if="settings.jellyfinUrl" class="muted hint">Anyone with a Jellyfin account on your server can always sign in.</p>
         </section>
+        <section class="card">
+          <h2>Access for new users</h2>
+          <p class="muted">What an account can see when it is created, no matter how the user signs in. Change existing accounts under Users.</p>
+          <AccessEditor v-if="defaultAccess" :access="defaultAccess" :titles="titles" :busy="busy" @save="saveDefaultAccess" />
+        </section>
+        </div>
 
         <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" :update="update" />
       </template>

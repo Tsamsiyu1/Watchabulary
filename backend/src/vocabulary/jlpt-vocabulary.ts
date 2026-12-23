@@ -5,6 +5,7 @@ import { learningProgress, lemmas, mediaUnits, occurrences, subtitles, wordForms
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { better } from "../study/jlpt-cards.js";
 import { isStudied } from "../study/studied.js";
+import { isVisible } from "../users/access.js";
 import { addMeanings, type EpisodeVocabularyItem } from "./episode-vocabulary.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { stageOf, type Stage } from "./learnable.js";
@@ -32,7 +33,7 @@ export async function getJlptVocabulary(db: Db, userId: number, mode: LearningMo
   return items.filter((item) => item.occurrenceCount > 0).sort((a, b) => b.occurrenceCount - a.occurrenceCount || a.lemmaId - b.lemmaId);
 }
 
-/** Alle Wörter (Grundformen), auf die `where` zutrifft, mit Lernstand und Zahl der Fundstellen, auch solche ohne. */
+/** Alle Wörter (Grundformen), auf die `where` zutrifft, mit Lernstand und Zahl der Fundstellen, die der Nutzer sehen darf, auch solche ohne. */
 export async function describeWords(db: Db, userId: number, mode: LearningMode, where: SQL): Promise<JlptVocabularyItem[]> {
   const forms = await db
     .select({
@@ -43,9 +44,9 @@ export async function describeWords(db: Db, userId: number, mode: LearningMode, 
       baseForm: lemmas.baseForm,
       reading: lemmas.reading,
       pos: lemmas.pos,
-      count: sql<number>`count(${occurrences.id})`.mapWith(Number),
+      count: sql<number>`count(CASE WHEN ${isVisible(userId)} THEN 1 END)`.mapWith(Number),
       isBase: sql<number>`CASE WHEN ${wordForms.surface} = ${lemmas.baseForm} THEN 1 ELSE 0 END`,
-      hasVideo: sql<number>`max(CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL AND ${isStudied(userId)} THEN 1 ELSE 0 END)`,
+      hasVideo: sql<number>`max(CASE WHEN ${mediaUnits.jellyfinItemId} IS NOT NULL AND ${isStudied(userId)} AND ${isVisible(userId)} THEN 1 ELSE 0 END)`,
     })
     .from(lemmas)
     .innerJoin(wordForms, eq(wordForms.lemmaId, lemmas.id))

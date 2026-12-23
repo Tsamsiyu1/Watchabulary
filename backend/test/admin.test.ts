@@ -172,7 +172,7 @@ describe("Benutzerverwaltung", () => {
       { username: "anna", isAdmin: false },
     ]);
     expect(new Date(response.json()[0].lastActiveAt).getFullYear()).toBe(new Date().getFullYear());
-    expect(response.body).not.toMatch(/token|"password"/i);
+    expect(response.body).not.toMatch(/token|"password":/i);
   });
 
   it("zählt Wörter und letzte Aktivität je Konto", async () => {

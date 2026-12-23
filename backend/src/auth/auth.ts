@@ -5,7 +5,8 @@ import { genericOAuth, username } from "better-auth/plugins";
 import { and, eq, ne } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { accounts, learningProgress, sessions, users, verifications } from "../db/schema.js";
+import { accounts, learningProgress, sessions, users, verifications, type LoginMethod } from "../db/schema.js";
+import { applyDefaultAccess } from "../users/access.js";
 import type { JellyfinClient } from "../jellyfin/client.js";
 import { AUTH_BASE_PATH } from "./constants.js";
 import { placeholderEmail, uniqueUsername, watchabulary } from "./jellyfin-plugin.js";
@@ -177,13 +178,30 @@ function buildAuth(options: AuthOptions, oidc: OidcSettings | null) {
       user: {
         create: {
           after: async (user) => {
+            await applyDefaultAccess(db, Number(user.id));
             await takeOverLegacyUser(db, Number(user.id));
             if (await promoteFirstUser(db, Number(user.id))) options.onSetup?.();
           },
         },
       },
+      session: {
+        create: {
+          after: async (session, ctx) => {
+            const method = loginMethodOf(ctx?.path);
+            if (!method) return;
+            await db.update(users).set({ lastLoginAt: new Date(), lastLoginMethod: method }).where(eq(users.id, Number(session.userId))).run();
+          },
+        },
+      },
     },
   });
+}
+
+/** Womit sich jemand anmeldet. null: neue Sitzung ohne Anmeldung, z. B. nach einem Passwortwechsel */
+function loginMethodOf(path = ""): LoginMethod | null {
+  if (path === "/sign-in/jellyfin") return "jellyfin";
+  if (path.startsWith("/sign-in/") || path.startsWith("/sign-up/")) return "password";
+  return path.includes("/callback/") ? "oidc" : null;
 }
 
 /**

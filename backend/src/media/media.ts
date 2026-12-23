@@ -1,8 +1,15 @@
-import { asc, count, eq, inArray, sql, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql, or, type SQLWrapper } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
 import { media, mediaCovers, mediaUnits, subtitles } from "../db/schema.js";
+import { isVisible } from "../users/access.js";
+
+/*
+ * Mit `userId` liefern die Abfragen hier nur, was dieser Nutzer sehen darf (siehe users/access.ts).
+ * Ohne ist alles da, das ist nur für Admins und interne Abläufe gedacht.
+ */
+const visibleTo = (userId: number | undefined, mediaId: SQLWrapper) => (userId === undefined ? undefined : isVisible(userId, mediaId));
 
 export interface MediaUnitSummary {
   id: number;
@@ -29,12 +36,14 @@ export interface MediaSummary {
   /** "tv" oder "movie", falls bei TMDB gefunden */
   tmdbType: string | null;
   tmdbId: number | null;
+  /** Altersfreigabe in Jahren, null = unbekannt */
+  ageRating: number | null;
   units: MediaUnitSummary[];
 }
 
 /** Alle Serien, Filme und Bücher mit ihren Episoden, alphabetisch bzw. nach Staffel/Folge. */
-export async function listMedia(db: Db): Promise<MediaSummary[]> {
-  const mediaRows = await db.select().from(media).orderBy(asc(media.title)).all();
+export async function listMedia(db: Db, userId?: number): Promise<MediaSummary[]> {
+  const mediaRows = await db.select().from(media).where(visibleTo(userId, media.id)).orderBy(asc(media.title)).all();
   const unitRows = await listUnits(db);
 
   return mediaRows.map((m) => toSummary(m, unitRows.filter((u) => u.mediaId === m.id)));
@@ -49,21 +58,22 @@ const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): Med
   artwork: mediaArtwork(m),
   tmdbType: m.tmdbType,
   tmdbId: m.tmdbId,
+  ageRating: m.ageRating,
   units,
 });
 
 /** Eine Serie bzw. ein Film mit allen Folgen. */
-export async function getMedia(db: Db, id: number): Promise<MediaSummary | null> {
-  const row = await db.select().from(media).where(eq(media.id, id)).get();
+export async function getMedia(db: Db, id: number, userId?: number): Promise<MediaSummary | null> {
+  const row = await db.select().from(media).where(and(eq(media.id, id), visibleTo(userId, media.id))).get();
   if (!row) return null;
   return toSummary(row, (await listUnits(db)).filter((u) => u.mediaId === id));
 }
 
-export async function getMediaUnit(db: Db, id: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string }) | null> {
+export async function getMediaUnit(db: Db, id: number, userId?: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string }) | null> {
   const unit = (await listUnits(db, id))[0];
   if (!unit) return null;
-  const parent = await db.select({ title: media.title, type: media.type }).from(media).where(eq(media.id, unit.mediaId)).get();
-  return { ...unit, mediaTitle: parent?.title ?? "", mediaType: parent?.type ?? "" };
+  const parent = await db.select({ title: media.title, type: media.type }).from(media).where(and(eq(media.id, unit.mediaId), visibleTo(userId, media.id))).get();
+  return parent ? { ...unit, mediaTitle: parent.title, mediaType: parent.type } : null;
 }
 
 /** Löscht eine Episode samt Untertiteln, mit der letzten auch die Serie oder den Film. */
@@ -82,8 +92,8 @@ export async function deleteMedia(db: Db, id: number): Promise<boolean> {
   return (await db.delete(media).where(eq(media.id, id)).returning({ id: media.id }).all()).length > 0;
 }
 
-export async function getCover(db: Db, id: number): Promise<{ contentType: string; data: Uint8Array } | null> {
-  const row = await db.select().from(mediaCovers).where(eq(mediaCovers.mediaId, id)).get();
+export async function getCover(db: Db, id: number, userId: number): Promise<{ contentType: string; data: Uint8Array } | null> {
+  const row = await db.select().from(mediaCovers).where(and(eq(mediaCovers.mediaId, id), isVisible(userId, mediaCovers.mediaId))).get();
   return row ? { contentType: row.contentType, data: Buffer.from(row.data, "base64") } : null;
 }
 
@@ -140,19 +150,19 @@ export async function linkMediaUnitToJellyfin(db: Db, id: number, itemId: string
     .run();
 }
 
-/** Welche Jellyfin-Items schon importiert sind: Item-ID → media_unit-ID. */
-/** Gehört das Bild zu etwas Importiertem: Serie, Film, Staffel oder Folge? */
-export async function isLibraryImage(db: Db, itemId: string): Promise<boolean> {
+/** Gehört das Bild zu etwas Importiertem, das der Nutzer sehen darf: Serie, Film, Staffel oder Folge? */
+export async function isLibraryImage(db: Db, itemId: string, userId: number): Promise<boolean> {
   const unit = await db
     .select({ id: mediaUnits.id })
     .from(mediaUnits)
     .innerJoin(media, eq(mediaUnits.mediaId, media.id))
-    .where(or(eq(mediaUnits.jellyfinItemId, itemId), eq(mediaUnits.jellyfinSeasonId, itemId), eq(media.jellyfinItemId, itemId)))
+    .where(and(or(eq(mediaUnits.jellyfinItemId, itemId), eq(mediaUnits.jellyfinSeasonId, itemId), eq(media.jellyfinItemId, itemId)), isVisible(userId)))
     .limit(1)
     .get();
   return unit !== undefined;
 }
 
+/** Welche Jellyfin-Items schon importiert sind: Item-ID → media_unit-ID. */
 export async function unitsByJellyfinItem(db: Db, itemIds: string[]): Promise<Map<string, number>> {
   if (itemIds.length === 0) return new Map();
   const rows = await db

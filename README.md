@@ -23,7 +23,7 @@ backend/
     lib/japanese/        Tokenizer (Lindera + UniDic), Grammatik-Erkennung, JMdict
     lib/subtitles/       SRT/VTT-Parser, Bereinigung, Satz-Kontext
     lists/               Eigene Vokabellisten, Export und Import als Datei
-    users/               Nutzereinstellungen (Lernmodus)
+    users/               Nutzereinstellungen (Lernmodus), Benutzerverwaltung, Zugriff auf Medien
     vocabulary/          Vokabellisten pro Episode
   test/                  Vitest
   drizzle/               SQL-Migrationen für SQLite
@@ -309,6 +309,20 @@ Nur Admins können Untertitel und Bücher importieren und die gemeinsame Bibliot
 Jeder Nutzer braucht ein Konto. Die Anmeldung läuft über [Better Auth](https://www.better-auth.com) (`backend/src/auth`). Standard ist ein eigenes Konto mit Benutzername und Passwort (Sitzung per HttpOnly-Cookie, 30 Tage gültig, Anmeldeversuche begrenzt).
 Untertitel und Wörter sind für alle gemeinsam, Lernstand und Lernmodus gehören jedem Nutzer selbst.
 
+#### Zugriff je Benutzer
+
+Unter „Server settings“ → „Users“ steht zu jedem Konto die letzte Anmeldung, womit es sich anmeldet (Passwort, OIDC, Jellyfin) und was es sehen darf. Der Zugriff lässt sich je Konto einschränken, alles zusammen gilt gleichzeitig:
+
+- **Bibliotheken**: alle oder nur bestimmte (Anime, Serien, Filme, Bücher). Gemeint sind die Medienarten in Watchabulary, nicht die Bibliotheken in Jellyfin.
+- **Altersfreigabe**: nur Titel bis zu einem Alter. Titel ohne Freigabe sind dann verborgen, außer man erlaubt sie ausdrücklich.
+- **Einzelne Titel**: „Always“ oder „Never“ geht vor Bibliothek und Altersfreigabe. Wer nur bestimmte Serien erlauben will, schaltet alle Bibliotheken ab und setzt diese auf „Always“.
+
+Admins sehen immer alles. Die Rechte prüft der Server: Ein verborgener Titel fehlt auch in Beispielsätzen, Szenen, Bildern, Zahlen und neuen Karten (`backend/src/users/access.ts`; neue Abfragen auf Medien brauchen `isVisible`). Schon begonnene Karten bleiben im Trainer, nur ohne Sätze aus dem Titel. Wird er wieder erlaubt, kommen auch seine neuen Wörter zurück.
+
+Womit neue Konten beginnen, steht unter „New users“, egal ob sie durch Registrierung, OIDC, Jellyfin oder einen Admin entstehen. Bestehende Konten ändert das nicht.
+
+Altersfreigaben kommen beim Import aus Jellyfin, sonst von TMDB (zuerst die des Landes aus `TMDB_LANGUAGE`, dann Deutschland und USA). Unter „Age ratings“ lädt ein Admin sie für schon importierte Titel und ändert sie von Hand. Für Bücher gibt es keine Quelle.
+
 Optional lässt sich ein Jellyfin-Server anbinden (`JELLYFIN_URL`). Unter „Server settings“ → „Connections“ → „Media“ meldet ein Admin dafür ein Jellyfin-Konto an. Darüber laufen Importe, Bilder und Szenen für alle Nutzer. Gespeichert wird nur das Token, nicht das Passwort. Am besten eignet sich ein eigener Jellyfin-Benutzer, der nur die Anime-Bibliothek sieht. Nutzer ohne Admin-Rechte können nur die kurzen Szenen zu den Untertitelzeilen abspielen: Der Server gibt nur die Videostücke heraus, in denen die Szene liegt (wenige Sekunden mehr als der Satz). Ganze Folgen und andere Videos sehen nur Admins.
 
 Jellyfin muss nur für den Watchabulary-Server erreichbar sein, nicht für den Browser. Wer ein Jellyfin-Konto hat, kann sich damit auch bei Watchabulary anmelden (beim ersten Mal wird ein Konto angelegt).
@@ -447,6 +461,11 @@ Unter „Server settings“ → „Connections“ → „Media“ → „Scenes�
 | `GET` | `/api/admin/version` | Laufende Version, im Docker-Image auch der Commit (nur Admins) |
 | `GET`/`POST` | `/api/admin/users` | Benutzer auflisten / anlegen (nur Admins) |
 | `PATCH`/`DELETE` | `/api/admin/users/:id` | Admin-Rechte ändern (`isAdmin`) / Konto löschen (nur Admins) |
+| `PUT` | `/api/admin/users/:id/access` | Zugriff ändern: `{ libraries, maxAge, allowUnrated, titles: [{ mediaId, allowed }] }`, `libraries: null` = alle (nur Admins) |
+| `GET`/`PUT` | `/api/admin/default-access` | Zugriff neuer Konten, gleicher Aufbau (nur Admins) |
+| `GET` | `/api/admin/titles` | Alle Titel mit Altersfreigabe (nur Admins) |
+| `PUT` | `/api/admin/titles/:id/age-rating` | Altersfreigabe setzen: `{ ageRating }`, `null` = automatisch (nur Admins) |
+| `POST` | `/api/admin/titles/age-ratings` | Altersfreigaben aus Jellyfin und von TMDB laden (nur Admins) |
 | `POST` | `/api/admin/users/:id/password` | Neues Passwort setzen (`newPassword`), beendet alle Sitzungen (nur Admins) |
 
 Alle Routen außer `/api/health` und `/api/auth/*` verlangen eine Anmeldung.

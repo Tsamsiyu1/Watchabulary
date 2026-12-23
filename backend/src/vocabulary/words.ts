@@ -4,6 +4,7 @@ import type { Db } from "../db/index.js";
 import { lemmaMeanings, lemmas, mediaUnits, wordForms } from "../db/schema.js";
 import { findPlaces, type ReviewExample } from "../review/review.js";
 import { isStudied } from "../study/studied.js";
+import { isVisible } from "../users/access.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { lemmaHasMeaning } from "./learnable.js";
 
@@ -135,7 +136,7 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
  * Folgen, die der Nutzer lernt.
  */
 export async function findScene(db: Db, id: number, { previous, userId }: { previous?: number; userId?: number } = {}): Promise<ReviewExample | null> {
-  const studied = userId === undefined ? undefined : isStudied(userId);
+  const studied = userId === undefined ? undefined : and(isStudied(userId), isVisible(userId));
   const places = (await findPlaces(db, and(eq(wordForms.lemmaId, id), isNotNull(mediaUnits.jellyfinItemId), studied)!)).map((p) => p.example);
   const others = places.filter((place) => place.subtitleId !== previous);
   const choices = others.length ? others : places;
@@ -145,7 +146,7 @@ export async function findScene(db: Db, id: number, { previous, userId }: { prev
 /** So viele Stellen zeigt die Liste eines Wortes höchstens */
 export const PLACES_SHOWN = 50;
 
-/** Stellen eines Wortes in allen Medien, die mit Video zuerst. Ein Video haben nur Folgen, die der Nutzer lernt. */
+/** Stellen eines Wortes in allen Medien, die der Nutzer sehen darf, die mit Video zuerst. Ein Video haben nur Folgen, die der Nutzer lernt. */
 export async function listPlaces(db: Db, userId: number, id: number): Promise<{ total: number; places: ReviewExample[] }> {
   const places = await findPlaces(db, eq(wordForms.lemmaId, id), {
     userId,

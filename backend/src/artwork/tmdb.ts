@@ -17,6 +17,8 @@ export interface TmdbClient {
   search(type: "tv" | "movie", query: string): Promise<TmdbSearchResult | null>;
   details(type: "tv" | "movie", id: number): Promise<TmdbSearchResult | null>;
   season(tvId: number, season: number): Promise<TmdbSeason | null>;
+  /** Altersfreigaben wie "16" oder "TV-14", die des eingestellten Landes zuerst, dann Deutschland und USA */
+  ratings(type: "tv" | "movie", id: number): Promise<string[]>;
 }
 
 export class TmdbError extends Error {}
@@ -76,6 +78,16 @@ export function createTmdbClient(
         posterPath: body.poster_path ?? null,
         episodes: (body.episodes ?? []).map((e) => ({ number: e.episode_number, stillPath: e.still_path ?? null })),
       };
+    },
+    async ratings(type, id) {
+      type Country = { iso_3166_1: string; rating?: string; release_dates?: { certification?: string }[] };
+      const body = await get<{ results?: Country[] }>(`/${type}/${id}/${type === "tv" ? "content_ratings" : "release_dates"}`);
+      const countries = [language.split("-")[1], "DE", "US"];
+      const rank = (country: Country) => (countries.indexOf(country.iso_3166_1) + countries.length + 1) % (countries.length + 1);
+      return (body?.results ?? [])
+        .sort((a, b) => rank(a) - rank(b))
+        .flatMap((country) => [country.rating, ...(country.release_dates ?? []).map((release) => release.certification)])
+        .filter((rating) => rating !== undefined && rating !== "") as string[];
     },
   };
 }

@@ -105,6 +105,18 @@ describe("OIDC-Anmeldung", () => {
     expect((await put(connection())).statusCode).toBe(200);
   });
 
+  it("merkt sich, wann und womit sich jemand zuletzt angemeldet hat", async () => {
+    await put({ allowRegistration: true });
+    await call("PUT", "/api/admin/default-access", admin, { libraries: ["anime"], maxAge: 12, allowUnrated: false, titles: [] });
+    await flow();
+    const list = (await call("GET", "/api/admin/users", admin)).json() as { username: string; lastLoginAt: string }[];
+    expect(list).toMatchObject([
+      { username: "marcel", lastLoginMethod: "password", access: { libraries: null } },
+      { username: "anna", lastLoginMethod: "oidc", access: { libraries: ["anime"], maxAge: 12 } },
+    ]);
+    expect(Date.now() - Date.parse(list[1].lastLoginAt)).toBeLessThan(60_000);
+  });
+
   it("legt beim ersten Mal ein Konto an, auch bei geschlossener Registrierung, und nutzt es danach wieder", async () => {
     await put({ allowRegistration: false });
     const first = await flow();

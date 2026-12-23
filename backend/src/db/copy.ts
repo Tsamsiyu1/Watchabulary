@@ -13,6 +13,8 @@ export const copiedTables: SQLiteTable[] = [
   schema.verifications,
   schema.media,
   schema.mediaCovers,
+  schema.userLibraries,
+  schema.userTitles,
   schema.mediaUnits,
   schema.subtitles,
   schema.lineTranslations,

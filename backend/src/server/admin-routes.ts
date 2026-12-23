@@ -6,6 +6,8 @@ import type { Db } from "../db/index.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
+import { isRatingSourceError, listTitles, refreshAgeRating, refreshAgeRatings, setAgeRating, type RatingSources } from "../media/ratings.js";
+import { accessSchema, getDefaultAccess, MAX_AGE, setAccess, setDefaultAccess } from "../users/access.js";
 import { syncStudies } from "../study/studies.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
@@ -36,6 +38,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     auth: Auth;
     settings: ServerSettings | null;
     translator: LineTranslator;
+    /** Woher Altersfreigaben kommen */
+    ratingSources: () => RatingSources;
     /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
     readonly deepl: DeeplClient | null;
     dictionaryService?: DictionaryService;
@@ -50,7 +54,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     } catch (error) {
       if (error instanceof UserAdminError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof SettingsError) return reply.code(400).send({ error: error.message });
-      if (error instanceof DeeplError) return reply.code(502).send({ error: error.message });
+      if (error instanceof DeeplError || isRatingSourceError(error)) return reply.code(502).send({ error: error.message });
       if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request" });
       throw error;
     }
@@ -164,7 +168,57 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     run(reply, async () => {
       const { isAdmin } = z.object({ isAdmin: z.boolean() }).parse(request.body);
       await setAdmin(db, request.userId, idSchema.parse(request.params.id), isAdmin);
+      // Admins sehen alles, für alle anderen gilt ihr Zugriff
+      await syncStudies(db, { userId: idSchema.parse(request.params.id) });
       return reply.code(204).send();
+    }),
+  );
+
+  /** Welche Titel der Nutzer sehen darf */
+  app.put<{ Params: { id: string } }>("/api/admin/users/:id/access", (request, reply) =>
+    run(reply, async () => {
+      const userId = idSchema.parse(request.params.id);
+      if (!(await setAccess(db, userId, accessSchema.parse(request.body)))) return reply.code(404).send({ error: "User not found" });
+      // Was gelernt wird und jetzt wieder sichtbar ist, kommt zurück in den Trainer
+      await syncStudies(db, { userId });
+      return reply.code(204).send();
+    }),
+  );
+
+  /** Zugriff, mit dem neue Konten beginnen */
+  app.get("/api/admin/default-access", async () => await getDefaultAccess(db));
+  app.put("/api/admin/default-access", (request, reply) =>
+    run(reply, async () => {
+      await setDefaultAccess(db, accessSchema.parse(request.body));
+      return await getDefaultAccess(db);
+    }),
+  );
+
+  app.get("/api/admin/titles", async () => await listTitles(db));
+
+  /** Altersfreigabe von Hand setzen, null = wieder automatisch */
+  app.put<{ Params: { id: string } }>("/api/admin/titles/:id/age-rating", (request, reply) =>
+    run(reply, async () => {
+      const id = idSchema.parse(request.params.id);
+      const { ageRating } = z.object({ ageRating: z.int().min(0).max(MAX_AGE).nullable() }).parse(request.body);
+      if (!(await setAgeRating(db, id, ageRating))) return reply.code(404).send({ error: "Not found" });
+      if (ageRating === null) {
+        await refreshAgeRating(db, deps.ratingSources(), id).catch((error) => {
+          // Ohne Quelle hat der Titel dann eben keine Freigabe
+          if (!isRatingSourceError(error)) throw error;
+        });
+      }
+      await syncStudies(db);
+      return await listTitles(db);
+    }),
+  );
+
+  /** Altersfreigaben aller Titel aus Jellyfin und von TMDB laden */
+  app.post("/api/admin/titles/age-ratings", (_request, reply) =>
+    run(reply, async () => {
+      const changed = await refreshAgeRatings(db, deps.ratingSources());
+      if (changed) await syncStudies(db);
+      return { changed, titles: await listTitles(db) };
     }),
   );
 

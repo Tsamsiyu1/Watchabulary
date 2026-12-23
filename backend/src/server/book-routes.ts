@@ -76,7 +76,7 @@ export function registerBookRoutes(
 
   app.get<{ Params: { id: string } }>("/api/media/:id/cover", (request, reply) =>
     // Die Adresse enthält die Prüfsumme des Bilds und ändert sich mit ihm
-    run(reply, async () => sendImage(reply, await getCover(db, idSchema.parse(request.params.id)), 31_536_000)),
+    run(reply, async () => sendImage(reply, await getCover(db, idSchema.parse(request.params.id), request.userId), 31_536_000)),
   );
 
   // --- BookOrbit -------------------------------------------------------
