@@ -85,6 +85,10 @@ Words with the status "Learning" end up in the trainer. The easiest way is "+ St
 - Scheduling uses [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (model FSRS-7, target retention 90%, learning steps of 1 and 10 minutes). If nothing else is due, cards in the learning steps wait until they are due again and then appear automatically. "Repeat … now" brings forward those of the next 20 minutes, each of them once.
 - New cards are limited per day (20 by default, adjustable under "Account"). As in Anki, the learning day starts at 4 a.m.
 - You learn in the learning mode you have set (forms or base forms), optionally for one episode only.
+- The exam comes on top of reviewing (`backend/src/review/exam.ts`). Once at least 5 words are past the learning steps and not due, the home page and the trainer offer an exam on exactly those words, limited to the same episode, show, list or level as the review.
+  - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word into the sentence (same rules as "Fill the gap"), the rest by choosing the meaning of a word or the word missing from a sentence out of four.
+  - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos and other words that fit.
+  - At the end you see the score and the words you got wrong. Each word is saved as you go on, so if you stop halfway, the rest stay for the next exam.
 - Every rating is stored in `review_logs`, so that the FSRS parameters can later be optimized for your own history.
 
 ## On your phone
@@ -574,6 +578,8 @@ rest:
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Next card and counters (new, learning, review), optionally only for an episode, show or season (`season=none`: without a season) or JLPT level (`jlpt`: `1` to `5` or `all`). `prepare=true` with `mediaUnitId`: only the most useful words of the episode. `list`: only the words of a vocabulary list |
 | `GET` | `/api/review/:progressId/scene?previous=` | The next video scene for the card's word after the subtitle line `previous`, in turn |
 | `GET` | `/api/review/counts?mediaUnitId=&mediaId=&season=&jlpt=&list=&dayStart=` | Only the counters |
+| `GET` | `/api/exam?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=` | Exam on words past the learning steps: tasks with card, options and the right answer, empty with fewer than 5 words |
+| `POST` | `/api/exam/:progressId` | Save the result of a word in the exam (`passed`) |
 | `POST` | `/api/review/:progressId` | Rate a card (`rating`: `again`, `hard`, `good`, `easy`) |
 | `GET`, `POST` | `/api/lists` | List your own vocabulary lists with progress / create one (`name`, `description`, `author`) |
 | `GET`, `PUT`, `DELETE` | `/api/lists/:id` | Read, change or delete a list with its words |

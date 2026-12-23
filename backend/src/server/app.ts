@@ -56,6 +56,7 @@ import { jlptCards, listCards } from "../study/jlpt-cards.js";
 import { preparationCards } from "../study/preparation-cards.js";
 import { listStudies, startStudy, stopStudy, studyingMedia, studyingSeason, studyingUnit, syncStudies, type StudyTarget } from "../study/studies.js";
 import { addExtraNewCards, answerCard, getNextCard, getOtherScene, getUpcomingExample, getReviewCounts, ratings, ReviewError } from "../review/review.js";
+import { finishExamWord, getExam } from "../review/exam.js";
 import { checkTypedAnswer } from "../review/typed-answer.js";
 import { getComprehension } from "../vocabulary/comprehension.js";
 import { getLearningStats, timeZoneFrom } from "../stats/stats.js";
@@ -499,6 +500,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
     },
   );
+
+  /** Prüfung über fertig geübte Wörter, leer, wenn es zu wenige sind */
+  app.get<ReviewQuery>("/api/exam", async (request) => {
+    const tasks = await getExam(db, request.userId, await reviewScope(request));
+    return await Promise.all(tasks.map(async (task) => ({ ...task, card: { ...task.card, examples: await withFurigana(request.userId, task.card.examples) } })));
+  });
+
+  /** Ergebnis eines Worts in der Prüfung */
+  app.post<{ Params: { progressId: string }; Body: { passed?: boolean } }>("/api/exam/:progressId", async (request, reply) => {
+    const progressId = toId(request.params.progressId);
+    const passed = request.body?.passed;
+    if (!progressId || typeof passed !== "boolean") return reply.code(400).send({ error: "Invalid request" });
+    return (await finishExamWord(db, request.userId, progressId, passed)) ? reply.code(204).send() : reply.code(404).send({ error: "Card not found" });
+  });
 
   /** Eine Folge lernen (PUT) oder nicht mehr lernen (DELETE) */
   app.route<{ Params: { id: string } }>({

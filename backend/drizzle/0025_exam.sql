@@ -1,0 +1,1 @@
+ALTER TABLE `learning_progress` ADD `exam_passed_at` integer;

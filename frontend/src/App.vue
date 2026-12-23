@@ -69,11 +69,11 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
   </header>
   <main class="container">
     <!-- Nicht beim Lernen, dort gehört der Platz der Karte -->
-    <InstallOffer v-if="route.name && !['review', 'watch'].includes(String(route.name)) && languagesChosen" />
+    <InstallOffer v-if="route.name && !['review', 'exam', 'watch'].includes(String(route.name)) && languagesChosen" />
     <RouterView />
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
-  <BottomNav v-if="currentUser && languagesChosen && route.name !== 'review'" :due="dueTotal" />
+  <BottomNav v-if="currentUser && languagesChosen && !['review', 'exam'].includes(String(route.name))" :due="dueTotal" />
   <KanjiDialog v-if="kanjiTrail.length" :character="kanjiTrail[kanjiTrail.length - 1]" />
   <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>

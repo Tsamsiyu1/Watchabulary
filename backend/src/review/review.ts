@@ -67,6 +67,9 @@ function reviveCard(stored: StoredCard): FsrsCard {
 
 const cardState = (card: StoredCard | null): number => (card ? Number(card.state ?? 0) : 0);
 
+/** Ab so vielen fertig geübten Wörtern bietet die App eine Prüfung an (exam.ts) */
+export const EXAM_MIN_WORDS = 5;
+
 /** Welche Folgen gemeint sind. Ohne Angabe alles, was importiert ist. */
 export interface EpisodeScope {
   /** Nur diese Episode */
@@ -126,6 +129,8 @@ export interface ReviewCounts {
   learningSoon: number;
   /** Fällige Wiederholungen */
   review: number;
+  /** Fertig geübte Wörter, die noch in keiner Prüfung gewusst wurden. 0, solange es für eine Prüfung zu wenige sind. */
+  exam: number;
   /** Wann die nächste Karte fällig wird, wenn gerade nichts ansteht */
   nextDueAt: string | null;
   /** Uhrzeit des Servers, für `ahead` */
@@ -212,6 +217,22 @@ const dueSoon = (now: Date) =>
     or(eq(cardStateOf(learningProgress.card), 1), eq(cardStateOf(learningProgress.card), 3)),
   );
 
+/**
+ * Karten für die Prüfung: Die Lernschritte sind geschafft, gerade ist keine Wiederholung fällig, und das Wort wurde seit
+ * dem letzten „Again“ noch in keiner Prüfung gewusst.
+ */
+export function examFilter(db: Db, userId: number, scope: ReviewScope, now: Date): SQL | undefined {
+  // Bei der Vorbereitung auf eine Folge fallen gelernte Wörter aus `cards` heraus, dann zählen alle aus der Folge
+  const cards = scope.cardsInOrder ? undefined : scope.cards;
+  return and(
+    scopeFilter(db, userId, { ...scope, cards }),
+    eq(learningProgress.status, "learning"),
+    eq(cardStateOf(learningProgress.card), 2),
+    gt(learningProgress.nextReviewAt, now),
+    isNull(learningProgress.examPassedAt),
+  );
+}
+
 export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope): Promise<ReviewCounts> {
   const now = scope.now ?? new Date();
   const filter = scopeFilter(db, userId, scope);
@@ -243,6 +264,13 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     .where(and(filter, dueSoon(now), gt(learningProgress.nextReviewAt, now)))
     .get();
 
+  const exam =
+    (await db
+      .select({ count: sql<number>`count(*)` })
+      .from(learningProgress)
+      .where(examFilter(db, userId, scope, now))
+      .get())?.count ?? 0;
+
   const newToday = Math.min(newAvailable, await newCardsLeftToday(db, userId, scope.dayStart));
   return {
     new: newToday,
@@ -250,6 +278,7 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
     learning: due.filter((d) => [1, 3].includes(cardState(d.card))).length,
     learningSoon: soon?.count ?? 0,
     review: due.filter((d) => cardState(d.card) === 2).length,
+    exam: exam >= EXAM_MIN_WORDS ? exam : 0,
     nextDueAt: next?.at ? next.at.toISOString() : null,
     now: now.toISOString(),
   };
@@ -646,6 +675,25 @@ export async function getNextCard(
   return await describeCard(db, pick.id, pick.card, { now, episodes: episodeFilter(scope), video: Boolean(scope.cards), allVideos: scope.allVideos, series });
 }
 
+/** Mehrere begonnene Karten auf einmal, in der Reihenfolge von `ids` */
+export async function describeCards(db: Db, userId: number, ids: number[], scope: ReviewScope): Promise<ReviewCard[]> {
+  if (!ids.length) return [];
+  const series = seriesRankOnce(db, userId, scope.mode);
+  const rows = await db
+    .select({ id: learningProgress.id, card: learningProgress.card })
+    .from(learningProgress)
+    .where(and(eq(learningProgress.userId, userId), inArray(learningProgress.id, ids)))
+    .all();
+  const stored = new Map(rows.map((row) => [row.id, row.card]));
+  const cards: ReviewCard[] = [];
+  for (const id of ids) {
+    if (!stored.has(id)) continue;
+    const card = await describeCard(db, id, stored.get(id)!, { now: scope.now ?? new Date(), episodes: episodeFilter(scope), allVideos: scope.allVideos, series });
+    if (card) cards.push(card);
+  }
+  return cards;
+}
+
 async function describeCard(
   db: Db,
   progressId: number,
@@ -889,6 +937,7 @@ export async function answerCard(db: Db, userId: number, progressId: number, rat
         card: stored,
         nextReviewAt: new Date(card.dueAt as unknown as Date),
         lastSeenAt: now,
+        ...(rating === Rating.Again ? { examPassedAt: null } : {}),
         correctCount: sql`${learningProgress.correctCount} + ${rating === Rating.Again ? 0 : 1}`,
         wrongCount: sql`${learningProgress.wrongCount} + ${rating === Rating.Again ? 1 : 0}`,
       })

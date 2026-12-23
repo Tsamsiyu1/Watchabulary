@@ -102,6 +102,7 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
           lastSeenAt: progress.lastSeenAt?.toISOString() ?? null,
           addedAt: progress.addedAt?.toISOString() ?? null,
           card: progress.card as BackupWord["card"],
+          examPassedAt: progress.examPassedAt?.toISOString() ?? null,
           reviews: reviews.get(progress.id) ?? [],
         })),
       lists: lists.map(({ id, language, name, description, author, createdAt }) => ({

@@ -60,6 +60,8 @@ const word = lemma.extend({
   lastSeenAt: date.nullable(),
   addedAt: date.nullable(),
   card: card.nullable(),
+  /** Fehlt in Sicherungen aus der Zeit vor der Prüfung */
+  examPassedAt: date.nullable().optional(),
   reviews: z.array(review),
 });
 

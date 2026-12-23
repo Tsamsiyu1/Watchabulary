@@ -298,6 +298,8 @@ export interface ReviewCounts {
   /** Lernkarten, die gleich wiederkommen und sich vorziehen lassen */
   learningSoon: number;
   review: number;
+  /** Fertig geübte Wörter für eine Prüfung, 0, solange es zu wenige sind */
+  exam: number;
   nextDueAt: string | null;
   /** Uhrzeit des Servers */
   now: string;
@@ -354,6 +356,15 @@ export interface ReviewCard {
   /** Stellen mit Video, zwischen denen man auf der Karte wechseln kann */
   sceneCount: number;
   intervals: Record<Rating, string>;
+}
+
+/** Aufgabe der Prüfung. gap: das fehlende Wort tippen, meaning: seine Bedeutung wählen, word: das fehlende Wort wählen */
+export interface ExamTask {
+  kind: "gap" | "meaning" | "word";
+  card: ReviewCard;
+  options: { text: string; reading: string | null }[];
+  /** Welche Auswahl stimmt */
+  answer: number;
 }
 
 export type NewCardOrder = "appearance" | "easy" | "common";
@@ -979,6 +990,8 @@ export const api = {
     request<void>(`/api/review/${progressId}/report`, json("POST", { reason, note, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
   checkTyped: (progressId: number, text: string, example?: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
     request<TypedResult>(`/api/review/${progressId}/typed`, json("POST", { text, subtitleId: example?.subtitleId, positionStart: example?.positionStart })),
+  exam: (scope?: StudyScope) => request<ExamTask[]>(`/api/exam?${reviewQuery(scope)}`),
+  finishExamWord: (progressId: number, passed: boolean) => request<void>(`/api/exam/${progressId}`, json("POST", { passed })),
   answerReview: (progressId: number, rating: Rating) =>
     request<{ progressId: number; dueAt: string; state: string }>(`/api/review/${progressId}`, json("POST", { rating })),
   /** Lernen: Alle Wörter daraus kommen in den Trainer, auch die späterer Folgen */
