@@ -1,13 +1,14 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { createTmdbClient, TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import { BookOrbitError, createBookOrbitClient, type BookOrbitClient } from "../bookorbit/client.js";
 import { checkOidcIssuer, normalizeIssuer, type OidcSettings } from "../auth/oidc.js";
 import type { Db } from "../db/index.js";
-import { serverSettings } from "../db/schema.js";
+import { serverSettings, users } from "../db/schema.js";
 import { createJellyfinClient, JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 import { DEFAULT_SCENE_SETTINGS, MAX_SCENE_MARGIN, videoQualities, type SceneSettings } from "../jellyfin/scene.js";
+import { learningLanguages, type LearningLanguage } from "../languages.js";
 import { createJimakuClient } from "../subtitle-providers/jimaku.js";
 import { createOpenSubtitlesClient } from "../subtitle-providers/opensubtitles.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
@@ -16,6 +17,8 @@ import { createDeeplClient, DeeplError, type DeeplClient } from "../translation/
 export interface ServerSettingsValues extends SceneSettings {
   /** Dürfen sich neue Nutzer selbst registrieren? */
   allowRegistration: boolean;
+  /** Sprachen, die man auf diesem Server lernen kann, mindestens eine */
+  activeLanguages: LearningLanguage[];
   jellyfinUrl: string | null;
   /** Zugang für Importe, Bilder und Szenen aller Nutzer */
   jellyfinApiKey: string | null;
@@ -46,6 +49,7 @@ export interface ServerSettingsValues extends SceneSettings {
 
 const KEYS = [
   "allowRegistration",
+  "activeLanguages",
   "jellyfinUrl",
   "jellyfinApiKey",
   "tmdbApiKey",
@@ -69,6 +73,7 @@ const KEYS = [
 ] as const;
 const DEFAULTS: ServerSettingsValues = {
   allowRegistration: true,
+  activeLanguages: [...learningLanguages],
   jellyfinUrl: null,
   jellyfinApiKey: null,
   tmdbApiKey: null,
@@ -112,6 +117,12 @@ const marginSchema = z.number(MARGIN_ERROR).min(0, MARGIN_ERROR).max(MAX_SCENE_M
 
 const patchSchema = z.strictObject({
   allowRegistration: z.boolean().optional(),
+  activeLanguages: z
+    .array(z.enum(learningLanguages, "Unknown language"))
+    .min(1, "At least one language must stay active")
+    // Immer in derselben Reihenfolge und jede nur einmal
+    .transform((active) => learningLanguages.filter((language) => active.includes(language)))
+    .optional(),
   jellyfinUrl: z
     .preprocess(emptyToNull, z.url({ protocol: /^https?$/, error: "Jellyfin URL must start with http:// or https://" }).nullable())
     .optional(),
@@ -395,6 +406,10 @@ export async function createServerSettings(
           // null = zurück auf den Standard
           await tx.delete(serverSettings).where(eq(serverSettings.key, key)).run();
           if (value !== null) await tx.insert(serverSettings).values({ key, value }).run();
+        }
+        // Wer eine abgeschaltete Sprache lernt, wählt neu. Der Lernstand bleibt und ist wieder da, wenn sie zurückkommt.
+        if (patch.activeLanguages) {
+          await tx.update(users).set({ learningLanguage: null }).where(notInArray(users.learningLanguage, patch.activeLanguages)).run();
         }
       });
       await load();

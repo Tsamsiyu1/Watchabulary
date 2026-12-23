@@ -1,13 +1,21 @@
 import { ref } from "vue";
 
 import { api, type LearningMode, type NewCardOrder, type ReviewCounts, type Settings } from "./api/client";
-import type { LearningLanguage, NativeLanguage } from "./languages";
+import { canLearn, learningLanguages, type LearningLanguage, type NativeLanguage } from "./languages";
 import { useTheme } from "./theme";
 
 /** Eigene Sprache: Bedeutungen und Übersetzungen */
 export const nativeLanguage = ref<NativeLanguage>("en");
 /** Was gelernt wird. Nur Medien und Wörter dieser Sprache sind zu sehen. */
 export const learningLanguage = ref<LearningLanguage>("ja");
+/** Lernsprachen, die der Admin freigegeben hat */
+export const activeLanguages = ref<readonly LearningLanguage[]>(learningLanguages);
+/** Davon die, in denen es schon etwas zu lernen gibt. Nur sie stehen zur Auswahl. */
+export const availableLanguages = ref<readonly LearningLanguage[]>([]);
+/** Die eigene Sprache ist gewählt */
+export const nativeChosen = ref(true);
+/** Es gibt eine Lernsprache. Ein neuer Server ohne Medien hat noch keine zur Auswahl. */
+export const hasLearningLanguage = ref(true);
 /** false: Der Nutzer muss die Sprachen erst noch wählen */
 export const languagesChosen = ref(true);
 /** Lernmodus des Nutzers, app-weit geteilt. */
@@ -21,10 +29,19 @@ export const largePlayer = ref(false);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 
+/** Was jemand mit dieser eigenen Sprache hier lernen kann */
+export const choicesFor = (native: NativeLanguage) => availableLanguages.value.filter((language) => canLearn(native, language));
+
 function useLanguages(settings: Settings) {
   nativeLanguage.value = settings.nativeLanguage ?? "en";
   learningLanguage.value = settings.learningLanguage ?? "ja";
-  languagesChosen.value = settings.nativeLanguage !== null && settings.learningLanguage !== null;
+  activeLanguages.value = settings.activeLanguages;
+  availableLanguages.value = settings.availableLanguages;
+  const { nativeLanguage: native, learningLanguage: learning } = settings;
+  nativeChosen.value = native !== null;
+  hasLearningLanguage.value = learning !== null && settings.availableLanguages.includes(learning);
+  // Ohne Auswahl gibt es nichts zu fragen, das kommt nach dem ersten Import
+  languagesChosen.value = native !== null && (hasLearningLanguage.value || !choicesFor(native).length);
 }
 
 let loaded: { userId: number; done: Promise<void> } | null = null;
@@ -61,7 +78,16 @@ export async function refreshDueCounts() {
   dueCounts.value = await api.reviewCounts();
 }
 
-export async function saveLanguages(values: { nativeLanguage: NativeLanguage; learningLanguage: LearningLanguage }) {
+/** Womit die Server-Einstellungen beginnen: die eigene Lernsprache, wenn sie aktiv ist */
+export const adminLanguage = () => activeLanguages.value.find((language) => language === learningLanguage.value) ?? activeLanguages.value[0];
+
+/** Nach einem Import oder einer Änderung des Admins kann es andere Sprachen zur Auswahl geben */
+export async function refreshLanguages() {
+  useLanguages(await api.getSettings());
+}
+
+/** learningLanguage null: Es gibt noch nichts zu lernen */
+export async function saveLanguages(values: { nativeLanguage: NativeLanguage; learningLanguage: LearningLanguage | null }) {
   useLanguages(await api.saveSettings(values));
   await refreshDueCounts();
 }

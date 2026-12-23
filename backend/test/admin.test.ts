@@ -233,6 +233,7 @@ describe("Server-Einstellungen", () => {
     const response = await put({ allowRegistration: false, jellyfinUrl: "https://jellyfin.test/", tmdbApiKey: "good-key" });
     expect(response.json()).toEqual({
       allowRegistration: false,
+      activeLanguages: ["ja", "en"],
       jellyfinUrl: "https://jellyfin.test",
       jellyfinApiKeySet: false,
       jellyfinAccount: null,

@@ -3,26 +3,29 @@ import { computed, onMounted, ref, watch } from "vue";
 
 import { api, type Access, type AdminTitle, type ServerSettings } from "../api/client";
 import { loadConfig } from "../auth";
-import { learningLanguage } from "../settings";
+import type { LearningLanguage } from "../languages";
+import { adminLanguage, refreshLanguages } from "../settings";
 import AccessEditor from "../components/AccessEditor.vue";
 import AgeRatings from "../components/AgeRatings.vue";
 import { connectionTabs, type ConnectionTab } from "../connections";
 import ConnectionSettings from "../components/ConnectionSettings.vue";
 import DictionarySection from "../components/DictionarySection.vue";
 import ImportSection from "../components/ImportSection.vue";
+import LanguageSettings from "../components/LanguageSettings.vue";
 import ServerStatistics from "../components/ServerStatistics.vue";
 import SubtitleManager from "../components/SubtitleManager.vue";
 import UserManager from "../components/UserManager.vue";
 import WordManager from "../components/WordManager.vue";
 import { userTabs, type UserTab } from "../users";
 
-type Section = "statistics" | "import" | "subtitles" | "words" | "dictionary" | "users" | "ratings" | "connections";
+type Section = "statistics" | "import" | "subtitles" | "words" | "languages" | "dictionary" | "users" | "ratings" | "connections";
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab; userTab?: UserTab }>(), { tab: "media", userTab: "accounts" });
 const sections: { id: Section; label: string }[] = [
   { id: "statistics", label: "Statistics" },
   { id: "import", label: "Import" },
   { id: "subtitles", label: "Subtitles & books" },
   { id: "words", label: "Words" },
+  { id: "languages", label: "Languages" },
   { id: "dictionary", label: "Dictionary" },
   { id: "users", label: "Users" },
   { id: "ratings", label: "Age ratings" },
@@ -76,6 +79,13 @@ async function saveRegistration(event: Event) {
   if (!saved) input.checked = settings.value?.allowRegistration ?? !allow;
 }
 
+async function saveActiveLanguages(active: LearningLanguage[]) {
+  if (!(await save({ activeLanguages: active }, "Languages saved."))) return;
+  // Gilt auch für die eigene Auswahl
+  await refreshLanguages().catch(() => {});
+  await loadOpenWords();
+}
+
 const saveDefaultAccess = (access: Access) =>
   run(async () => {
     defaultAccess.value = await api.saveDefaultAccess(access);
@@ -93,14 +103,14 @@ watch(
     message.value = null;
     error.value = null;
     // Inzwischen kann etwas importiert worden sein oder eine andere Altersfreigabe haben
-    if (props.section === "users" && props.userTab === "new") run(loadAccess);
+    if (props.section === "languages" || (props.section === "users" && props.userTab === "new")) run(loadAccess);
     // Import und Wörterbuch ändern die Zahl, die Wörterseite meldet sie selbst
     if (props.section !== "words") loadOpenWords();
   },
 );
 
 const loadOpenWords = async () => {
-  const page = await api.listWords(learningLanguage.value, "attention").catch(() => null);
+  const page = await api.listWords(adminLanguage(), "attention").catch(() => null);
   if (page) openWords.value = page.counts.attention;
 };
 
@@ -164,7 +174,8 @@ onMounted(() =>
       <DictionarySection v-else-if="section === 'dictionary'" />
       <AgeRatings v-else-if="section === 'ratings'" />
       <template v-else-if="settings">
-        <UserManager v-if="section === 'users' && userTab === 'accounts'" :oidc-name="settings.oidcName" />
+        <LanguageSettings v-if="section === 'languages'" :active="settings.activeLanguages" :titles="titles" :busy="busy" @save="saveActiveLanguages" />
+        <UserManager v-else-if="section === 'users' && userTab === 'accounts'" :oidc-name="settings.oidcName" />
         <div v-else-if="section === 'users'" class="import-section">
           <section class="card">
             <h2>Registration</h2>
