@@ -48,6 +48,14 @@ export async function setTheme(db: Db, userId: number, values: { theme?: Theme; 
   await db.update(users).set(values).where(eq(users.id, userId)).run();
 }
 
+export async function getProgressPositions(db: Db, userId: number): Promise<boolean> {
+  return (await db.select({ value: users.progressPositions }).from(users).where(eq(users.id, userId)).get())?.value ?? true;
+}
+
+export async function setProgressPositions(db: Db, userId: number, value: boolean) {
+  await db.update(users).set({ progressPositions: value }).where(eq(users.id, userId)).run();
+}
+
 /** Nur vollständige Farben als #rrggbb, sie landen im Frontend in CSS-Variablen. */
 export function isThemeColors(value: unknown): value is ThemeColors {
   if (typeof value !== "object" || value === null) return false;

@@ -42,11 +42,13 @@ import { progressStatuses, setProgress, type ProgressStatus } from "../users/use
 import {
   getAvailableLanguages, getChosenLanguages, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
   getNewCardsPerDay,
+  getProgressPositions,
   getTheme,
   isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
   setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
+  setProgressPositions,
   setTheme,
 } from "../users/settings.js";
 import { jlptCards, listCards } from "../study/jlpt-cards.js";
@@ -64,6 +66,7 @@ import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
+import { getPositions } from "../vocabulary/positions.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
 const reportSchema = z.object({
@@ -259,13 +262,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       newCardOrder: await getNewCardOrder(db, userId),
       largePlayer: await getLargePlayer(db, userId),
       ...(await getTheme(db, userId)),
+      progressPositions: await getProgressPositions(db, userId),
     };
   };
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors } = request.body ?? {};
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions } = request.body ?? {};
     const current = await getChosenLanguages(db, request.userId);
     const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native ?? DEFAULT_NATIVE_LANGUAGE));
     // null: Es gibt noch nichts zu lernen, die Sprache wird später gewählt
@@ -291,6 +295,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (largePlayer !== undefined && typeof largePlayer !== "boolean") {
       return reply.code(400).send({ error: "largePlayer must be true or false" });
     }
+    if (progressPositions !== undefined && typeof progressPositions !== "boolean") {
+      return reply.code(400).send({ error: "progressPositions must be true or false" });
+    }
     if (theme !== undefined && !themes.includes(theme)) {
       return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
     }
@@ -311,6 +318,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (newCardsPerDay !== undefined) await setNewCardsPerDay(db, request.userId, newCardsPerDay);
     if (newCardOrder !== undefined) await setNewCardOrder(db, request.userId, newCardOrder);
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
+    if (progressPositions !== undefined) await setProgressPositions(db, request.userId, progressPositions);
     if (theme !== undefined || themeColors !== undefined) {
       await setTheme(db, request.userId, {
         theme,
@@ -532,6 +540,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         studying: studyingSeason(studied, entry.id, season === NO_SEASON ? null : season),
       })),
     };
+  });
+
+  /** Wo in den Folgen die gelernten Wörter liegen. Eigene Anfrage, damit die Seite nicht darauf wartet. */
+  app.get<{ Params: { id: string } }>("/api/media/:id/positions", async (request, reply) => {
+    const id = toId(request.params.id);
+    const positions = id && (await getPositions(db, request.userId, await getLearningMode(db, request.userId), { mediaId: id }));
+    return positions || reply.code(404).send({ error: "Not found" });
+  });
+
+  /** Dasselbe für eine Folge */
+  app.get<{ Params: { id: string } }>("/api/media-units/:id/positions", async (request, reply) => {
+    const id = toId(request.params.id);
+    const positions = id && (await getPositions(db, request.userId, await getLearningMode(db, request.userId), { unitId: id }));
+    return positions ? positions.media : reply.code(404).send({ error: "Episode not found" });
   });
 
   /** Alles Importierte in allen Sprachen, für die Verwaltung */

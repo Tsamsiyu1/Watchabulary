@@ -21,6 +21,20 @@ export interface VocabularyProgress {
   percent: number;
 }
 
+/** Je Abschnitt des Balkens, wie viele Wörter dort auf dieser Stufe sind: "0" bis "z", "-" = nichts Lernbares */
+export interface WordPositions {
+  learned: string;
+  learning: string;
+  planned: string;
+}
+
+export interface MediaPositions {
+  /** Alle Folgen hintereinander */
+  media: WordPositions;
+  /** Nach ID der Folge */
+  units: Record<number, WordPositions>;
+}
+
 export interface MediaUnit {
   id: number;
   mediaId: number;
@@ -330,6 +344,8 @@ export interface Settings {
   theme: Theme;
   /** Zuletzt gewählte eigene Farben, auch wenn gerade ein anderer Style gilt */
   themeColors: ThemeColors | null;
+  /** Balken zeigen, wo in der Folge die Wörter liegen */
+  progressPositions: boolean;
 }
 
 /** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */
@@ -870,6 +886,9 @@ export const api = {
   adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),
   listMedia: () => request<Media[]>("/api/media"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),
+  /** Wo in den Folgen die gelernten Wörter liegen */
+  getMediaPositions: (id: number) => request<MediaPositions>(`/api/media/${id}/positions`),
+  getUnitPositions: (id: number) => request<WordPositions>(`/api/media-units/${id}/positions`),
   jlptStats: () => request<JlptLevelStats[]>("/api/jlpt"),
   jlptVocabulary: (level: number) => request<{ mode: LearningMode; items: JlptVocabularyItem[] }>(`/api/jlpt/${level}/vocabulary`),
   lists: () => request<VocabularyListSummary[]>("/api/lists"),

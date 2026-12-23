@@ -103,6 +103,15 @@ Die Startseite zeigt Serien, Filme und Bücher als Poster (wie in Jellyfin), jew
 - Bei einer Serie zählt jede Vokabel einmal, auch wenn sie in vielen Folgen vorkommt. Funktionswörter (Partikel, Hilfsverben) sind ausgenommen.
 - Gezählt wird im eingestellten Lernmodus (Formen oder Grundformen).
 
+### Balken nach Position
+
+Die Balken von Folgen, Filmen, Kapiteln und ganzen Werken füllen sich nicht von links, sondern zeigen wie bei einem Torrent, wo die Wörter liegen (`backend/src/vocabulary/positions.ts`, `frontend/src/positions.ts`).
+
+- Der Balken hat 100 Abschnitte. Von jeder Farbe gibt es so viel, wie der Prozentwert sagt, und zwar dort, wo die Wörter dieser Stufe am dichtesten liegen. Wo nichts Lernbares gesprochen wird, geht die Farbe davor weiter.
+- Bei einer Serie oder einem Buch liegen alle Folgen bzw. Kapitel hintereinander.
+- Die Stellen kommen nach der Seite in einer eigenen Anfrage je Werk, eine nach der anderen, auf der Startseite erst für sichtbare Poster. Geladen wird nur neu, wenn sich der Fortschritt geändert hat. Bis dahin und bei Fehlern gilt der gefüllte Balken.
+- Abschalten lässt es sich unter „Account“ → „Appearance“ → „Progress bars“ (`users.progress_positions`). Dann entfällt auch die Berechnung.
+
 ### Auf eine Folge vorbereiten
 
 Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter man schon versteht, und die 20 Wörter, die in dieser Folge am meisten bringen (`backend/src/vocabulary/comprehension.ts`).
@@ -470,6 +479,7 @@ rest:
 | --- | --- | --- |
 | `GET` | `/api/media` | Serien/Filme mit Episoden und Lernfortschritt (`progress`) |
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
+| `GET` | `/api/media/:id/positions`, `/api/media-units/:id/positions` | Wo im Werk und seinen Folgen bzw. in einer Folge die Wörter welcher Lernstufe liegen |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
 | `GET` | `/api/progress` | Gesamtfortschritt über alle importierten Vokabeln |
 | `GET` | `/api/stats?timeZone=` | Serie an Lerntagen, Wiederholungen pro Tag und Vorschau, `timeZone` z. B. `Europe/Berlin` |

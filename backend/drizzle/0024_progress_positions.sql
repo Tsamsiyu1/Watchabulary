@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `progress_positions` integer DEFAULT true NOT NULL;

@@ -7,11 +7,16 @@ import ProgressBar from "../components/ProgressBar.vue";
 import StudyBar from "../components/StudyBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import { currentUser } from "../auth";
+import { useMediaPositions } from "../positions";
 import { learningLanguage, learningMode } from "../settings";
 
 const props = defineProps<{ id: number }>();
 
 const media = ref<MediaDetails | null>(null);
+const positions = useMediaPositions(
+  () => media.value?.id,
+  () => media.value?.progress,
+);
 const error = ref<string | null>(null);
 const tmdbAvailable = ref(false);
 const tmdbId = ref("");
@@ -126,7 +131,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             {{ media.progress.learned }} of {{ media.progress.total - media.progress.ignored }} {{ vocabWord }} learned
           </span>
         </div>
-        <ProgressBar :progress="media.progress" />
+        <ProgressBar :progress="media.progress" :positions="positions?.media" />
         <div v-if="tmdbAvailable && currentUser?.isAdmin && !book" class="series-actions">
           <button type="button" :disabled="artworkBusy" @click="loadArtwork">
             {{ artworkBusy ? "Loading …" : "Load images from TMDB" }}
@@ -156,7 +161,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
             <span class="muted">
               {{ countLabel(unit.subtitleCount, "sentence") }}<template v-if="unit.progress"> · {{ unit.progress.learned }} / {{ unit.progress.total - unit.progress.ignored }} {{ vocabWord }} learned</template>
             </span>
-            <ProgressBar v-if="unit.progress" :progress="unit.progress" compact />
+            <ProgressBar v-if="unit.progress" :progress="unit.progress" :positions="positions?.units[unit.id]" compact />
           </RouterLink>
           <StudyButton
             book
@@ -224,6 +229,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
                   : undefined
               "
               :progress="unit.progress"
+              :positions="positions?.units[unit.id]"
             />
           </RouterLink>
           <StudyButton

@@ -82,6 +82,8 @@ export const users = sqliteTable("users", {
   theme: text("theme", { enum: themes }).notNull().default("system"),
   /** Bleibt stehen, wenn jemand wieder hell oder dunkel wählt. Leer = noch nie eigene Farben gewählt */
   themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
+  /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen, statt sich von links zu füllen */
+  progressPositions: integer("progress_positions", { mode: "boolean" }).notNull().default(true),
   /** Letzte Anmeldung und womit, bleibt anders als die Sitzung nach dem Abmelden stehen */
   lastLoginAt: timestamp("last_login_at"),
   lastLoginMethod: text("last_login_method", { enum: loginMethods }),

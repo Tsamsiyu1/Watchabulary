@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref } from "vue";
 
 import type { Theme, ThemeColors } from "../api/client";
+import { progressPositions, saveProgressPositions } from "../settings";
 import { previewTheme, resetTheme, saveTheme, theme, themeColors } from "../theme";
 
 const options: { value: Theme; label: string }[] = [
@@ -29,6 +30,15 @@ async function save(value: Theme, colors: ThemeColors = themeColors.value) {
   unsaved = false;
   try {
     await saveTheme(value, { background: colors.background, accent: colors.accent });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function saveBars(value: boolean) {
+  error.value = null;
+  try {
+    await saveProgressPositions(value);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
@@ -79,6 +89,13 @@ onBeforeUnmount(() => {
       </div>
       <p class="muted">Text adjusts by itself so it stays readable. The colors of the learning stages stay the same in every style.</p>
     </template>
+
+    <h3>Progress bars</h3>
+    <div class="theme-options" role="group" aria-label="Progress bars">
+      <button type="button" :aria-pressed="progressPositions" @click="saveBars(true)">Where the words are</button>
+      <button type="button" :aria-pressed="!progressPositions" @click="saveBars(false)">Filled from the left</button>
+    </div>
+    <p class="muted">Shows the words you learn at the point in the episode, movie or book where they appear.</p>
 
     <p v-if="error" class="error">{{ error }}</p>
   </section>

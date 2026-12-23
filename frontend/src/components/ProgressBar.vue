@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import type { VocabularyProgress } from "../api/client";
+import type { VocabularyProgress, WordPositions } from "../api/client";
+import { placeStages, sectionsImage } from "../positions";
 
-const props = defineProps<{ progress: VocabularyProgress; compact?: boolean }>();
+/** Mit `positions` liegen die Farben dort, wo die Wörter in der Folge vorkommen, sonst füllt sich der Balken von links. */
+const props = defineProps<{ progress: VocabularyProgress; positions?: WordPositions | null; compact?: boolean }>();
+
+const image = computed(() => (props.positions ? sectionsImage(placeStages(props.progress, props.positions)) : null));
 
 /** Breiten der Abschnitte: gelernt (blau), schon abgefragt (gelb), ausgewählt (orange), Rest grau. Ignorierte zählen nicht mit. */
 const segments = computed(() => {
@@ -25,7 +29,8 @@ const title = computed(
 </script>
 
 <template>
-  <div :class="['progress-bar', { compact }]" :title="title">
+  <div v-if="image" :class="['progress-bar', { compact }]" :style="{ backgroundImage: image }" :title="title" />
+  <div v-else :class="['progress-bar', { compact }]" :title="title">
     <div class="segment learned" :style="{ width: `${segments.learned}%` }" />
     <div class="segment learning" :style="{ width: `${segments.learning}%` }" />
     <div class="segment planned" :style="{ width: `${segments.planned}%` }" />
