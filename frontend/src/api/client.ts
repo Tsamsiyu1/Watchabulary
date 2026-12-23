@@ -553,6 +553,22 @@ export interface LineTranslation {
   word: string;
 }
 
+/** Ein Wort im Satz der Lernkarte */
+export interface SentenceWord {
+  /** UTF-16-Offsets im Satz */
+  start: number;
+  end: number;
+  text: string;
+  baseForm: string;
+  reading: string | null;
+  grammar: string | null;
+  meanings: string[];
+  /** Nur bei gebeugten Bedeutungen: die der Grundform */
+  baseMeanings: string[];
+  /** Partikel, Hilfsverben, Artikel usw. */
+  functionWord: boolean;
+}
+
 /** Was der Player abspielen soll: ein Jellyfin-Video, optional nur eine Szene. */
 export interface SceneRequest {
   itemId: string;
@@ -670,6 +686,8 @@ export const api = {
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>
     request<LineTranslation>(`/api/subtitles/${example.subtitleId}/translation?start=${example.positionStart}&end=${example.positionEnd}`),
+  /** Alle Wörter eines Satzes mit Bedeutungen in der eigenen Sprache */
+  sentenceWords: (subtitleId: number) => request<SentenceWord[]>(`/api/subtitles/${subtitleId}/words`),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
   createUser: (user: { username: string; password: string; isAdmin: boolean }) =>
     request<{ id: number }>("/api/admin/users", json("POST", user)),

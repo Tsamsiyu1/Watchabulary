@@ -59,6 +59,7 @@ import { getJlptStats } from "../vocabulary/jlpt.js";
 import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
+import { getSentenceWords } from "../vocabulary/sentence-words.js";
 import { emptyProgress, getKnownWords, getOverallProgress, getProgress, NO_SEASON } from "../vocabulary/progress.js";
 import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js";
 
@@ -375,6 +376,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       }
     },
   );
+
+  /** Wörter einer Untertitelzeile mit Bedeutungen, zum Anklicken im Satz der Lernkarte */
+  app.get<{ Params: { id: string } }>("/api/subtitles/:id/words", async (request, reply) => {
+    const id = toId(request.params.id);
+    if (!id) return reply.code(400).send({ error: "Invalid ID" });
+    if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
+    return await getSentenceWords(db, id, await getNativeLanguage(db, request.userId));
+  });
 
   app.post<{ Params: { progressId: string }; Body: { rating?: string } }>(
     "/api/review/:progressId",
