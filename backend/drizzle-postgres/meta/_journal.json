@@ -120,6 +120,13 @@
       "when": 1798037192587,
       "tag": "0016_exam",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798037753771,
+      "tag": "0017_exam_tasks",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { z } from "zod";
 
 import type { Db } from "../db/index.js";
-import { BOOK, BOOK_UNIT, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
+import { BOOK, BOOK_UNIT, examTaskTypes, learningModes, newCardOrders, reportReasons, themes, type NewCardOrder, type ExamTaskType, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
 import { createAutoImport } from "../import/auto-import.js";
 import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
@@ -41,13 +41,14 @@ import type { ServerSettings } from "./settings.js";
 import { createPushSender, type PushSender } from "../reminders/push.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getAvailableLanguages, getChosenLanguages, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
+  getAvailableLanguages, getChosenLanguages, getExamTasks, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
   getNewCardsPerDay,
   getProgressPositions,
   getTheme,
+  isExamTasks,
   isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
-  setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
+  setExamTasks, setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
   setProgressPositions,
   setTheme,
@@ -275,13 +276,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       largePlayer: await getLargePlayer(db, userId),
       ...(await getTheme(db, userId)),
       progressPositions: await getProgressPositions(db, userId),
+      examTasks: await getExamTasks(db, userId),
     };
   };
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions } = request.body ?? {};
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean; examTasks?: ExamTaskType[] } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions, examTasks } = request.body ?? {};
     const current = await getChosenLanguages(db, request.userId);
     const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native ?? DEFAULT_NATIVE_LANGUAGE));
     // null: Es gibt noch nichts zu lernen, die Sprache wird später gewählt
@@ -310,6 +312,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (progressPositions !== undefined && typeof progressPositions !== "boolean") {
       return reply.code(400).send({ error: "progressPositions must be true or false" });
     }
+    if (examTasks !== undefined && !isExamTasks(examTasks)) {
+      return reply.code(400).send({ error: `examTasks needs at least one of ${examTaskTypes.join(", ")}` });
+    }
     if (theme !== undefined && !themes.includes(theme)) {
       return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
     }
@@ -331,6 +336,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (newCardOrder !== undefined) await setNewCardOrder(db, request.userId, newCardOrder);
     if (largePlayer !== undefined) await setLargePlayer(db, request.userId, largePlayer);
     if (progressPositions !== undefined) await setProgressPositions(db, request.userId, progressPositions);
+    if (examTasks !== undefined) await setExamTasks(db, request.userId, examTasks);
     if (theme !== undefined || themeColors !== undefined) {
       await setTheme(db, request.userId, {
         theme,

@@ -44,6 +44,10 @@ export interface ThemeColors {
   accent: string;
 }
 
+/** Aufgabenarten der Prüfung (review/exam.ts). gap: Lückentext zum Tippen, choice: Multiple Choice */
+export const examTaskTypes = ["gap", "choice"] as const;
+export type ExamTaskType = (typeof examTaskTypes)[number];
+
 export const loginMethods = ["password", "oidc", "jellyfin"] as const;
 export type LoginMethod = (typeof loginMethods)[number];
 
@@ -84,6 +88,8 @@ export const users = sqliteTable("users", {
   themeColors: text("theme_colors", { mode: "json" }).$type<ThemeColors>(),
   /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen, statt sich von links zu füllen */
   progressPositions: integer("progress_positions", { mode: "boolean" }).notNull().default(true),
+  /** Gewünschte Aufgabenarten in der Prüfung, leer = alle */
+  examTasks: text("exam_tasks", { mode: "json" }).$type<ExamTaskType[]>(),
   /** Letzte Anmeldung und womit, bleibt anders als die Sitzung nach dem Abmelden stehen */
   lastLoginAt: timestamp("last_login_at"),
   lastLoginMethod: text("last_login_method", { enum: loginMethods }),

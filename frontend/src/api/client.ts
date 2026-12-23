@@ -358,6 +358,9 @@ export interface ReviewCard {
   intervals: Record<Rating, string>;
 }
 
+/** gap: Lückentext zum Tippen, choice: Multiple Choice */
+export type ExamTaskType = "gap" | "choice";
+
 /** Aufgabe der Prüfung. gap: das fehlende Wort tippen, meaning: seine Bedeutung wählen, word: das fehlende Wort wählen */
 export interface ExamTask {
   kind: "gap" | "meaning" | "word";
@@ -395,6 +398,8 @@ export interface Settings {
   themeColors: ThemeColors | null;
   /** Balken zeigen, wo in der Folge die Wörter liegen */
   progressPositions: boolean;
+  /** Aufgabenarten in der Prüfung, mindestens eine */
+  examTasks: ExamTaskType[];
 }
 
 /** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */

@@ -87,6 +87,7 @@ Words with the status "Learning" end up in the trainer. The easiest way is "+ St
 - You learn in the learning mode you have set (forms or base forms), optionally for one episode only.
 - The exam comes on top of reviewing (`backend/src/review/exam.ts`). Once at least 5 words are past the learning steps and not due, the home page and the trainer offer an exam on exactly those words, limited to the same episode, show, list or level as the review.
   - It has up to 20 words, the most recently practised first, each asked once: half of them by typing the missing word into the sentence (same rules as "Fill the gap"), the rest by choosing the meaning of a word or the word missing from a sentence out of four.
+  - Under "Account" → "Exam", everyone can choose the tasks: "Fill the gap", "Multiple choice" or both (the default). With only one of them, the whole exam consists of it.
   - A right answer leaves the schedule as it is, and the word is not examined again. A wrong one counts as "Again": the word comes back after about 10 minutes and then in another exam. "Count as correct" is there for typos and other words that fit.
   - At the end you see the score and the words you got wrong. Each word is saved as you go on, so if you stop halfway, the rest stay for the next exam.
 - Every rating is stored in `review_logs`, so that the FSRS parameters can later be optimized for your own history.

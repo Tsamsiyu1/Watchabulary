@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { learningModes, newCardOrders, studyKinds, themes, type ThemeColors } from "../db/schema.js";
+import { learningModes, newCardOrders, studyKinds, themes, type ExamTaskType, type ThemeColors } from "../db/schema.js";
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, nativeLanguages } from "../languages.js";
 import { MAX_WORDS_PER_LIST } from "../lists/lists.js";
-import { isThemeColors, MAX_NEW_CARDS_PER_DAY } from "../users/settings.js";
+import { isExamTasks, isThemeColors, MAX_NEW_CARDS_PER_DAY } from "../users/settings.js";
 import { progressStatuses } from "../users/users.js";
 
 /**
@@ -111,6 +111,7 @@ export const backupSchema = z.object({
     theme: z.enum(themes).optional(),
     themeColors: z.custom<ThemeColors>(isThemeColors).optional(),
     progressPositions: z.boolean().optional(),
+    examTasks: z.custom<ExamTaskType[]>(isExamTasks).optional(),
   }),
   studies: z.array(study),
   words: z.array(word),

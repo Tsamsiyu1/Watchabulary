@@ -1,6 +1,6 @@
 import { ref } from "vue";
 
-import { api, type LearningMode, type NewCardOrder, type ReviewCounts, type Settings } from "./api/client";
+import { api, type ExamTaskType, type LearningMode, type NewCardOrder, type ReviewCounts, type Settings } from "./api/client";
 import { canLearn, learningLanguages, type LearningLanguage, type NativeLanguage } from "./languages";
 import { browserLanguage, setUiLanguage } from "./i18n";
 import { useTheme } from "./theme";
@@ -29,6 +29,8 @@ export const newCardOrder = ref<NewCardOrder>("appearance");
 export const largePlayer = ref(false);
 /** Fortschrittsbalken zeigen, wo in der Folge die gelernten Wörter liegen */
 export const progressPositions = ref(true);
+/** Aufgabenarten in der Prüfung */
+export const examTasks = ref<ExamTaskType[]>(["gap", "choice"]);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 
@@ -77,6 +79,7 @@ export async function loadSettings() {
   newCardOrder.value = settings.newCardOrder;
   largePlayer.value = settings.largePlayer;
   progressPositions.value = settings.progressPositions;
+  examTasks.value = settings.examTasks;
   useTheme(settings.theme, settings.themeColors);
   await refreshDueCounts();
 }
@@ -106,6 +109,10 @@ export async function saveLearningMode(mode: LearningMode) {
 
 export async function saveProgressPositions(value: boolean) {
   progressPositions.value = (await api.saveSettings({ progressPositions: value })).progressPositions;
+}
+
+export async function saveExamTasks(value: ExamTaskType[]) {
+  examTasks.value = (await api.saveSettings({ examTasks: value })).examTasks;
 }
 
 export async function saveTrainerSettings(values: { newCardsPerDay: number; newCardOrder: NewCardOrder; largePlayer: boolean }) {

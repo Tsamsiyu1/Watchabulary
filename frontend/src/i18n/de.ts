@@ -408,6 +408,13 @@ const texts = {
   "You have finished practising {n} word.|You have finished practising {n} words.": "Du hast {n} Wort fertig geübt.|Du hast {n} Wörter fertig geübt.",
   "Start exam": "Prüfung starten",
 
+  // components/ExamSettings.vue
+  Exam: "Prüfung",
+  "Which tasks you want in an exam. At least one stays selected.": "Welche Aufgaben du in der Prüfung möchtest. Mindestens eine bleibt ausgewählt.",
+  "Type the missing word into the sentence": "Das fehlende Wort in den Satz tippen",
+  "Multiple choice": "Multiple Choice",
+  "Pick the meaning or the missing word out of four answers": "Die Bedeutung oder das fehlende Wort aus vier Antworten wählen",
+
   // components/ImportForm.vue
   "Import subtitles": "Untertitel importieren",
   "SRT, ASS or VTT with {language} text. The format is detected automatically.": "SRT, ASS oder VTT mit Text auf {language}. Das Format wird automatisch erkannt.",
@@ -930,7 +937,6 @@ const texts = {
   "{learned} of {total} learned": "{learned} von {total} gelernt",
 
   // views/ExamView.vue
-  Exam: "Prüfung",
   "{position} of {total}": "{position} von {total}",
   "What does this word mean?": "Was bedeutet dieses Wort?",
   "Which word is missing?": "Welches Wort fehlt?",

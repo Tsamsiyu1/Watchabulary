@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { learningModes, users, type LearningMode, type NewCardOrder, type Theme, type ThemeColors } from "../db/schema.js";
+import { examTaskTypes, learningModes, users, type ExamTaskType, type LearningMode, type NewCardOrder, type Theme, type ThemeColors } from "../db/schema.js";
 import { canLearn, DEFAULT_LEARNING_LANGUAGE, DEFAULT_NATIVE_LANGUAGE, type LearningLanguage, type NativeLanguage } from "../languages.js";
 
 export async function getLearningMode(db: Db, userId: number): Promise<LearningMode> {
@@ -38,6 +38,18 @@ export async function getLargePlayer(db: Db, userId: number): Promise<boolean> {
 export async function setLargePlayer(db: Db, userId: number, value: boolean) {
   await db.update(users).set({ largePlayer: value }).where(eq(users.id, userId)).run();
 }
+
+export async function getExamTasks(db: Db, userId: number): Promise<ExamTaskType[]> {
+  return (await db.select({ value: users.examTasks }).from(users).where(eq(users.id, userId)).get())?.value ?? [...examTaskTypes];
+}
+
+export async function setExamTasks(db: Db, userId: number, value: readonly ExamTaskType[]) {
+  await db.update(users).set({ examTasks: examTaskTypes.filter((type) => value.includes(type)) }).where(eq(users.id, userId)).run();
+}
+
+/** Mindestens eine Aufgabenart, sonst bliebe die Prüfung leer */
+export const isExamTasks = (value: unknown): value is ExamTaskType[] =>
+  Array.isArray(value) && value.length > 0 && value.every((type) => examTaskTypes.includes(type));
 
 export async function getTheme(db: Db, userId: number): Promise<{ theme: Theme; themeColors: ThemeColors | null }> {
   const row = await db.select({ theme: users.theme, themeColors: users.themeColors }).from(users).where(eq(users.id, userId)).get();
