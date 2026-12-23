@@ -1,0 +1,6 @@
+{
+  // Eigene Prüfung: Die Tests lesen das Backend mit, beim Bauen des Images liegt nur das Frontend da
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": ["**/*.ts"]
+}

@@ -7,6 +7,7 @@
 .env.*
 data
 backend/test
+frontend/test
 **/*.log
 compose*.yaml
 Dockerfile
