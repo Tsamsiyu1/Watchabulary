@@ -16,6 +16,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let left = false;
 
 const number = (value: number) => value.toLocaleString("en-US");
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const words = (value: number) => `${number(value)} ${value === 1 ? "word" : "words"}`;
 
 async function load() {
@@ -29,6 +30,8 @@ async function load() {
     status.value = next;
     if (wasRunning && !next.running) emit("done");
     if (next.running) timer = setTimeout(load, 1500);
+    // Den neuen Versuch mitbekommen, solange die Seite offen ist
+    else if (next.waiting) timer = setTimeout(load, Math.max(2000, new Date(next.waiting.until).getTime() - Date.now() + 2000));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -91,7 +94,7 @@ onBeforeUnmount(() => {
         <template v-else>Set up DeepL to also translate {{ words(status.estimate.words) }} without a meaning.</template>
       </p>
       <p v-if="canTranslate && status.usage && status.usage.left !== null && status.estimate.characters > status.usage.left" class="error">
-        That is more than your quota. It stops when the quota is used up, and you can continue later.
+        That is more than your quota. It pauses when the quota is used up and continues by itself when there is some again.
       </p>
       <div class="user-actions">
         <button type="button" class="primary" :disabled="busy" @click="start">Start</button>
@@ -100,10 +103,16 @@ onBeforeUnmount(() => {
     </template>
     <button v-else type="button" :disabled="busy" @click="ask">Process all words again</button>
     <template v-if="status && !status.running && !asking">
-      <p v-if="status.result" class="muted" role="status">
+      <template v-if="status.error">
+        <p class="error" role="alert">{{ status.error.replace(/ Try again in a moment\.$/, "") }}</p>
+        <p class="muted">
+          <template v-if="status.waiting">{{ words(status.waiting.words) }} left without a meaning. It continues by itself at {{ time(status.waiting.until) }}.</template>
+          Everything translated so far is saved and not paid for twice.
+        </p>
+      </template>
+      <p v-else-if="status.result" class="muted" role="status">
         {{ words(status.result.found) }} got a meaning, {{ number(status.result.left) }} still {{ status.result.left === 1 ? "has" : "have" }} none.
       </p>
-      <p v-if="status.error" class="error" role="alert">Stopped: {{ status.error }}. What was found so far is saved.</p>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </div>

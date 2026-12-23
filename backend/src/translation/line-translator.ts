@@ -6,7 +6,7 @@ import { lemmaMeanings, lemmas, lineTranslations, media, mediaUnits, occurrences
 import { MEANING_LANGUAGES, translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { isVisible } from "../users/access.js";
 import { getSentenceWords } from "../vocabulary/sentence-words.js";
-import type { DeeplClient } from "./deepl.js";
+import { MAX_TEXTS, type DeeplClient, type Patience } from "./deepl.js";
 import { fitsMeaning, groupByMeaning } from "./meaning-fit.js";
 
 /** So viele Zeilen davor und danach gehen als Kontext mit */
@@ -46,6 +46,16 @@ export interface SentenceMeaning {
   examples: TranslatedExample[];
 }
 
+/** Ein Wort ohne Bedeutung mit dem Satz, in dem es steht */
+export interface UnknownWord {
+  id: number;
+  baseForm: string;
+  subtitleId: number;
+  text: string;
+  start: number;
+  end: number;
+}
+
 interface Line {
   id: number;
   mediaUnitId: number;
@@ -63,6 +73,10 @@ const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 const escapeXml = (text: string) => text.replace(/[&<>]/g, (char) => ENTITIES[char]);
 const NAMED: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
 const unescapeXml = (text: string) => text.replace(/&(lt|gt|quot|apos|amp);/g, (_, name: string) => NAMED[name]);
+
+/** Die Zeile für DeepL mit markiertem Wort */
+const markedSource = (text: string, { start, end }: { start: number; end: number }, language: LearningLanguage) =>
+  oneLine(`${escapeXml(text.slice(0, start))}<w>${escapeXml(oneLine(text.slice(start, end), language))}</w>${escapeXml(text.slice(end))}`, language);
 
 /** Zerlegt "Er <w>steht</w> früh <w>auf</w>." in den Satz, das Wort "steht … auf" und seine Stellen. */
 function parseMarked(xml: string): { sentence: string; word: string; marks: [number, number][] } {
@@ -167,15 +181,15 @@ export function createLineTranslator(db: Db) {
     const key = markedKey(start, end);
     const saved = await savedFor(found.id, languages.to, [key, surface]);
     const { before, after } = await context(found, languages.from);
-    const source = oneLine(`${escapeXml(found.text.slice(0, start))}<w>${escapeXml(surface)}</w>${escapeXml(found.text.slice(end))}`, languages.from);
+    const source = markedSource(found.text, position, languages.from);
     const translation = parseMarked(
       saved.get(key) ?? (await translate(deepl, found.id, key, source, [...before, ...after], languages, { xml: true })),
     );
 
     const sentence = oneLine(found.text, languages.from);
-    if (!isLost(translation, surface, sentence)) return { ...translation, word: withoutDot(translation.word), surface, lost: false };
+    if (!isLost(translation, surface, sentence)) return { ...translation, word: withoutDot(translation.word), surface };
     const alone = saved.get(surface) ?? (await translate(deepl, found.id, surface, surface, [...before, sentence, ...after], languages));
-    return { sentence: translation.sentence, word: withoutDot(alone), marks: [], surface, lost: true };
+    return { sentence: translation.sentence, word: withoutDot(alone), marks: [], surface };
   }
 
   /** Bedeutungen aus dem Wörterbuch, die zur Übersetzung im Satz passen. `null`, wenn es nichts zu vergleichen gibt. */
@@ -328,19 +342,79 @@ export function createLineTranslator(db: Db) {
       .limit(limit)
       .all();
 
+  /** Übersetzt gebündelt, was noch nicht gespeichert ist, und speichert jedes Bündel sofort. Bezahlt wird so nichts doppelt. */
+  async function translateMissing(deepl: DeeplClient, items: { subtitleId: number; surface: string; text: string }[], languages: Languages, options: { xml?: boolean; patience?: Patience }) {
+    const keyOf = (item: { subtitleId: number; surface: string }) => `${item.subtitleId}:${item.surface}`;
+    const result = new Map<string, string>();
+    const missing = new Map<string, (typeof items)[number]>();
+    for (let i = 0; i < items.length; i += MAX_TEXTS) {
+      const some = items.slice(i, i + MAX_TEXTS);
+      const rows = await db
+        .select({ subtitleId: lineTranslations.subtitleId, surface: lineTranslations.surface, translation: lineTranslations.translation })
+        .from(lineTranslations)
+        .where(
+          and(
+            eq(lineTranslations.language, languages.to),
+            inArray(lineTranslations.subtitleId, some.map((item) => item.subtitleId)),
+            inArray(lineTranslations.surface, some.map((item) => item.surface)),
+          ),
+        )
+        .all();
+      for (const row of rows) result.set(keyOf(row), row.translation);
+      for (const item of some) if (!result.has(keyOf(item))) missing.set(keyOf(item), item);
+    }
+
+    const open = [...missing.values()];
+    for (let i = 0; i < open.length; i += MAX_TEXTS) {
+      const batch = open.slice(i, i + MAX_TEXTS);
+      const translations = await deepl.translateMany(batch.map((item) => item.text), languages, options);
+      const done = batch.flatMap(({ subtitleId, surface }, n) => {
+        const translation = translations[n];
+        return translation === null ? [] : [{ subtitleId, surface, language: languages.to, translation }];
+      });
+      for (const row of done) result.set(keyOf(row), row.translation);
+      // Untertitel können inzwischen gelöscht oder ersetzt worden sein
+      const existing = new Set(
+        (await db.select({ id: subtitles.id }).from(subtitles).where(inArray(subtitles.id, batch.map((item) => item.subtitleId))).all()).map((row) => row.id),
+      );
+      const rows = done.filter((row) => existing.has(row.subtitleId));
+      if (rows.length) await db.insert(lineTranslations).values(rows).onConflictDoNothing().run();
+    }
+    return (subtitleId: number, surface: string) => result.get(keyOf({ subtitleId, surface }));
+  }
+
   /**
-   * Bedeutung für ein Wort ohne Wörterbucheintrag, der man ohne Nachsehen trauen kann: Für sich übersetzt heißt es
-   * dasselbe wie im Satz. Sonst `null`.
+   * Bedeutungen für Wörter ohne Wörterbucheintrag, denen man ohne Nachsehen trauen kann: Für sich übersetzt heißen sie
+   * dasselbe wie im Satz. Wer fehlt, braucht einen Menschen. Die Nachbarzeilen gehen hier nicht mit, weil DeepL nur
+   * einen Kontext je Anfrage kennt.
    */
-  async function check(deepl: DeeplClient, lemmaId: number, native: NativeLanguage): Promise<string | null> {
-    const [found] = await linesOf(lemmaId, 1);
-    if (!found) return null;
-    const languages = { from: found.language, to: translationLanguage(native, found.language) };
-    const inSentence = await marked(deepl, found, found, languages);
-    const meaning = await alone(deepl, found, found.baseForm, languages);
-    // Unübersetzt Zurückgegebenes stimmt mit sich selbst überein, sagt aber nichts
-    if (inSentence.lost || CJK.test(meaning) || (found.language !== "ja" && meaning.toLowerCase() === found.baseForm.toLowerCase())) return null;
-    return fitsMeaning(inSentence.word, meaning, languages.to) ? meaning : null;
+  async function checkMany(deepl: DeeplClient, words: UnknownWord[], from: LearningLanguage, to: NativeLanguage, patience?: Patience): Promise<Map<number, string>> {
+    const languages = { from, to };
+    const inSentence = await translateMissing(
+      deepl,
+      words.map((word) => ({ subtitleId: word.subtitleId, surface: markedKey(word.start, word.end), text: markedSource(word.text, word, from) })),
+      languages,
+      { xml: true, patience },
+    );
+    const alone = await translateMissing(
+      deepl,
+      words.map(({ subtitleId, baseForm }) => ({ subtitleId, surface: baseForm, text: baseForm })),
+      languages,
+      { patience },
+    );
+
+    const found = new Map<number, string>();
+    for (const { id, baseForm, subtitleId, text, start, end } of words) {
+      const translated = inSentence(subtitleId, markedKey(start, end));
+      const meaning = withoutDot(alone(subtitleId, baseForm) ?? "");
+      if (!translated || !meaning) continue;
+      const parsed = parseMarked(translated);
+      if (isLost(parsed, oneLine(text.slice(start, end), from), oneLine(text, from))) continue;
+      // Unübersetzt Zurückgegebenes stimmt mit sich selbst überein, sagt aber nichts
+      if (CJK.test(meaning) || (from !== "ja" && meaning.toLowerCase() === baseForm.toLowerCase())) continue;
+      if (fitsMeaning(withoutDot(parsed.word), meaning, to)) found.set(id, meaning);
+    }
+    return found;
   }
 
   /**
@@ -372,7 +446,7 @@ export function createLineTranslator(db: Db) {
     };
   }
 
-  return { line, meanings, word, check };
+  return { line, meanings, word, checkMany };
 }
 
 export type LineTranslator = ReturnType<typeof createLineTranslator>;

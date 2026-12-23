@@ -619,6 +619,8 @@ export interface DeeplUsage {
 export interface ProcessingStatus {
   running: { step: string; percent: number } | null;
   error: string | null;
+  /** Nach einem Fehler: wann es von selbst weitergeht */
+  waiting: { until: string; words: number } | null;
   result: { found: number; left: number } | null;
   estimate: { words: number; characters: number } | null;
   usage: DeeplUsage | null;

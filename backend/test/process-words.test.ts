@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 
 import type { Db } from "../src/db/index.js";
-import { lemmaMeanings, lemmas } from "../src/db/schema.js";
+import { lemmaMeanings, lemmas, serverSettings } from "../src/db/schema.js";
 import type { DictionaryService } from "../src/dictionary/service.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -23,6 +23,23 @@ describe("Wörter ohne Wörterbucheintrag", () => {
   let deepl: DeeplClient | null;
   let dictionary: Dictionary | null;
   let rechecked: number;
+  let wordRetryMs: number | undefined;
+
+  let batches: string[][];
+  /** Fehler für die nächsten Anfragen, danach geht es wieder */
+  let failures: DeeplError[];
+  let left: number;
+  const working: DeeplClient = {
+    translate: async (text) => (await working.translateMany([text], { from: "ja", to: "en" }))[0]!,
+    translateMany: async (texts) => {
+      const failure = failures.shift();
+      if (failure) throw failure;
+      batches.push(texts);
+      calls.push(...texts);
+      return texts.map((text) => answers[text] ?? text);
+    },
+    usage: async () => ({ plan: "free" as const, used: 500 - left, limit: 500, key: null, left, periodEnd: null }),
+  };
 
   beforeAll(async () => {
     tokenizer = await Tokenizer.create();
@@ -32,6 +49,10 @@ describe("Wörter ohne Wörterbucheintrag", () => {
   beforeEach(async () => {
     db = await createTestDb();
     calls = [];
+    batches = [];
+    failures = [];
+    left = 400;
+    wordRetryMs = undefined;
     rechecked = 0;
     answers = {
       "<w>猫</w>が好き。": "I like <w>cats</w>.",
@@ -40,14 +61,15 @@ describe("Wörter ohne Wörterbucheintrag", () => {
       犬: "Dog.",
     };
     // Unbekanntes bleibt unübersetzt, wie es DeepL bei Lautmalerei macht
-    deepl = {
-      translate: async (text) => {
-        calls.push(text);
-        return answers[text] ?? text;
-      },
-      usage: async () => ({ plan: "free" as const, used: 100, limit: 500, key: null, left: 400, periodEnd: null }),
-    };
+    deepl = working;
     dictionary = { lookup: async (word) => (word === "好き" ? { jmdictId: null, reading: null, meanings: [{ language: "eng", text: "liked" }] } : null) };
+    await open();
+    cookie = await signUp("marcel");
+  });
+  afterEach(() => app.close());
+
+  /** Startet den Server, auch noch einmal mit derselben Datenbank */
+  async function open() {
     const dictionaryService = {
       busy: false,
       complete: () => {},
@@ -59,6 +81,7 @@ describe("Wörter ohne Wörterbucheintrag", () => {
       db,
       tokenizer,
       dictionaryService,
+      wordRetryMs,
       get dictionary() {
         return dictionary;
       },
@@ -67,9 +90,8 @@ describe("Wörter ohne Wörterbucheintrag", () => {
         return deepl;
       },
     });
-    cookie = await signUp("marcel");
-  });
-  afterEach(() => app.close());
+    await app.ready();
+  }
 
   const signUp = async (username: string) =>
     cookieOf(await app.inject({ method: "POST", url: "/api/auth/sign-up/email", headers: { origin: ORIGIN }, payload: { username, password: "geheim123" } }));
@@ -122,7 +144,7 @@ describe("Wörter ohne Wörterbucheintrag", () => {
     deepl = null;
     await importText("猫が好き。");
     await db.update(lemmas).set({ removed: true }).where(eq(lemmas.baseForm, "好き")).run();
-    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 100, limit: 500, key: null, left: 400, periodEnd: null }) };
+    deepl = working;
 
     const anna = await signUp("anna");
     expect((await start({ cookie: anna })).statusCode).toBe(403);
@@ -140,33 +162,85 @@ describe("Wörter ohne Wörterbucheintrag", () => {
     await importText("猫が好き。");
     const { id } = (await db.select().from(lemmas).where(eq(lemmas.baseForm, "猫")).get())!;
     await db.insert(lemmaMeanings).values({ lemmaId: id, language: "eng", meaning: "kitty" }).run();
-    deepl = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }) };
+    deepl = working;
     await start();
     await finished();
     expect(await meaningsOf("猫")).toEqual(["kitty"]);
     expect(calls).toEqual([]);
   });
 
-  it("hört auf, wenn das Kontingent ausgeht, und macht später weiter", async () => {
+  const quota = () => new DeeplError("The DeepL quota is used up", 456);
+  const tooMany = () => new DeeplError("Too many requests to DeepL. Try again in a moment.", 429);
+
+  it("schickt Wörter und Sätze gebündelt", async () => {
     deepl = null;
     await importText("犬を押す。");
     await importText("猫が好き。", "Zwei");
-    const working: DeeplClient = { translate: async (text) => (calls.push(text), answers[text] ?? text), usage: async () => ({ plan: "free" as const, used: 0, limit: 1, key: null, left: 1, periodEnd: null }) };
+    deepl = working;
+    await start();
+    await finished();
+    expect(batches).toHaveLength(2);
+    expect(batches[0].every((text) => text.includes("<w>"))).toBe(true);
+    expect([...batches[1]].sort()).toEqual(["犬", "猫", "押す"].sort());
+  });
+
+  it("macht nach zu vielen Anfragen von selbst weiter, ohne doppelt zu bezahlen", async () => {
+    await app.close();
+    wordRetryMs = 300;
+    await open();
+    deepl = null;
+    await importText("猫が好き。");
+    // Die Sätze kommen durch, die Wörter erst beim dritten Versuch
+    let count = 0;
     deepl = {
       ...working,
-      translate: async (...input) => {
-        if (calls.length >= 3) throw new DeeplError("The DeepL quota is used up");
-        return await working.translate(...input);
+      translateMany: async (...input) => {
+        count++;
+        if (count === 2 || count === 3) throw tooMany();
+        return await working.translateMany(...input);
       },
     };
     await start();
     await finished();
-    expect(await status()).toMatchObject({ error: "The DeepL quota is used up", result: { left: 3 } });
-    deepl = working;
-    await start();
+    expect(await status()).toMatchObject({ error: expect.stringContaining("Too many"), waiting: { words: 1 } });
+    expect(await meaningsOf("猫")).toEqual([]);
+    await expect.poll(() => meaningsOf("猫"), { timeout: 5000 }).toEqual(["Cat"]);
     await finished();
-    expect(await status()).toMatchObject({ error: null, result: { found: 1, left: 2 } });
-    // Schon Übersetztes wird nicht noch einmal bezahlt
-    expect(calls).toHaveLength(new Set(calls).size);
+    expect(await status()).toMatchObject({ error: null, waiting: null, result: { found: 1, left: 0 } });
+    expect(calls).toEqual(["<w>猫</w>が好き。", "猫"]);
+  });
+
+  it("macht nach einem Neustart weiter, auch bei neuen Wörtern eines Imports", async () => {
+    failures = [tooMany()];
+    await importText("猫が好き。");
+    await finished();
+    expect(await status()).toMatchObject({ waiting: { words: 1 } });
+    await app.close();
+    await open();
+    await expect.poll(() => meaningsOf("猫"), { timeout: 5000 }).toEqual(["Cat"]);
+    await finished();
+    // Alles erledigt, beim nächsten Start gibt es nichts mehr zu tun
+    expect((await db.select().from(serverSettings).all()).map((row) => row.key)).not.toContain("openWords");
+  });
+
+  it("pausiert bei aufgebrauchtem Kontingent, bis wieder etwas da ist", async () => {
+    await app.close();
+    wordRetryMs = 100;
+    await open();
+    failures = [quota()];
+    left = 0;
+    await importText("猫が好き。");
+    await new Promise((done) => setTimeout(done, 500));
+    expect(calls).toEqual([]);
+    expect(await status()).toMatchObject({ error: "The DeepL quota is used up", running: null });
+    left = 100;
+    await expect.poll(() => meaningsOf("猫"), { timeout: 5000 }).toEqual(["Cat"]);
+  });
+
+  it("fragt mit abgelehntem Schlüssel nicht weiter", async () => {
+    failures = [new DeeplError("DeepL rejected the API key", 403)];
+    await importText("猫が好き。");
+    await finished();
+    expect(await status()).toMatchObject({ error: "DeepL rejected the API key", waiting: null });
   });
 });
