@@ -15,6 +15,14 @@ const sceneSwitches: { key: keyof PlaybackSettings; label: string; hint: string 
   { key: "listening", label: "Listening", hint: "Hear the scene first and see the text only with the answer" },
 ];
 
+const typingSwitch = computed(() => ({
+  key: "typing",
+  label: "Fill the gap",
+  hint: "Type the missing word of the sentence yourself",
+  on: playback.value.typing,
+  toggle: () => togglePlayback("typing"),
+}));
+
 const furiganaSwitch = computed(() => ({
   key: "furigana",
   label: "Furigana",
@@ -25,6 +33,7 @@ const furiganaSwitch = computed(() => ({
 
 const switches = computed(() => [
   ...(props.scenes ? sceneSwitches.map((entry) => ({ ...entry, on: playback.value[entry.key], toggle: () => togglePlayback(entry.key) })) : []),
+  typingSwitch.value,
   // Nur Kanji haben eine Lesung
   ...(learningLanguage.value === "ja" ? [furiganaSwitch.value] : []),
 ]);

@@ -58,10 +58,16 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 
 ## Vokabeltrainer (Spaced Repetition)
 
-Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auf der Karte stehen höchstens drei Beispielsätze. Kommt das Wort öfter vor, sind es drei zufällige, bei jeder Wiederholung andere; gewählte Folgen, gelernte Titel und Stellen mit Video gehen vor. Unter „Account“ lässt sich das mit „Order of new words“ ändern: „Easy words first“ sortiert die neuen Wörter der Serie, Staffel oder Folge nach JLPT-Stufe (N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie). „Most common words first“ beginnt mit denen, die dort am häufigsten vorkommen, ohne Auswahl über alle Serien hinweg. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
+Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Auf der Karte stehen höchstens drei Beispielsätze. Kommt das Wort öfter vor, sind es drei zufällige, bei jeder Wiederholung andere; gewählte Folgen, gelernte Titel und Stellen mit Video gehen vor. Darunter kommen zuerst Sätze, in denen du alle anderen Wörter schon kennst (gelernt oder im Trainer über die Lernschritte hinaus), sonst die mit den wenigsten neuen Wörtern. Unter „Account“ lässt sich das mit „Order of new words“ ändern: „Easy words first“ sortiert die neuen Wörter der Serie, Staffel oder Folge nach JLPT-Stufe (N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie). „Most common words first“ beginnt mit denen, die dort am häufigsten vorkommen, ohne Auswahl über alle Serien hinweg. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und bis zu zwei weitere Beispielsätze mit Fundstelle.
 - Nach dem Aufdecken lässt sich jedes Wort im Satz anklicken, auch in den weiteren Beispielsätzen. Darunter erscheinen Grundform, Lesung, Grammatik und Bedeutungen in der eigenen Sprache (fehlen sie dort im Wörterbuch, die englischen). Mit DeepL steht auch da, was das Wort in diesem Satz heißt und welche Bedeutung aus dem Wörterbuch dazu passt. Eigennamen, die das Wörterbuch nicht kennt, und vom Admin entfernte Wörter bleiben außen vor.
+- Unter „Grammar in this sentence“ stehen die Satzmuster des oberen Satzes, etwa 〜てしまう oder 〜なければならない, mit kurzer Bedeutung und zum Aufklappen mit Erklärung in der eigenen Sprache. Bisher nur für Japanisch. Die Regeln stehen in `backend/src/lib/japanese/patterns.ts`, die Texte in `pattern-texts.ts`. Mehrdeutiges bleibt absichtlich ohne Hinweis. Ein neues Muster braucht beides und einen Satz in `backend/test/patterns.test.ts`.
+- „Fill the gap“ über der Karte macht daraus einen Lückentext: Man hört die Szene, das Wort fehlt im Satz und wird getippt (`backend/src/review/typed-answer.ts`).
+  - Japanisch geht in Kanji, Kana oder Romaji, in allen üblichen Umschriften (shi/si, tsu/tu, ō/ou/oo). Lange Vokale und doppelte Konsonanten müssen stimmen, „tokyo“ reicht für とうきょう also nicht. Andere Schreibungen desselben Worts zählen (分かる für わかる), gleich klingende Wörter in falschen Kanji nicht.
+  - Bei Sätzen ohne Ton, etwa aus Büchern, steht die Bedeutung als Hinweis dabei. Mit Ton zeigt sie „Show meaning“. Enter im leeren Feld spielt die Szene noch einmal.
+  - Danach deckt sich die Karte auf und sagt, ob es stimmt oder nur die Form eine andere war. Bewertet wird weiterhin selbst, die passende Bewertung ist umrandet und liegt auf Leertaste und Enter.
+  - Der Schalter gilt pro Gerät. Zusammen mit „Listening“ bleibt bis zur Antwort das Bild weg, der Satz mit Lücke steht trotzdem da.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
 - Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Steht sonst nichts an, warten Karten in den Lernschritten, bis sie wieder fällig sind, und erscheinen dann von selbst. Mit „Repeat … now“ lassen sich die der nächsten 20 Minuten vorziehen, jede einmal.
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
@@ -130,6 +136,14 @@ Die Folgenseite zeigt vor dem Schauen, wie viel Prozent der gesprochenen Wörter
 - Partikel, Namen aus JMnedict, ignorierte Wörter und Wörter ohne Bedeutung zählen nicht mit.
 - Die 20 Wörter sind die häufigsten unverstandenen der Folge, bei Gleichstand zuerst die, die auch sonst oft vorkommen. „Know it“ markiert eines als bekannt, dann rückt das nächste nach.
 - „Learn these words“ fragt nur diese Wörter ab, das wichtigste zuerst. Das Tageslimit gilt wie sonst auch, und in den übrigen Trainer kommen sie mit der ersten Antwort.
+
+### Was als Nächstes?
+
+„What’s next?“ auf der Startseite sortiert Serien, Filme und Bücher danach, wie viel man schon versteht, das Leichteste zuerst (`backend/src/vocabulary/up-next.ts`). „Episodes“ zeigt dieselbe Reihenfolge für einzelne Folgen und Kapitel.
+
+- Gezählt wird wie auf der Folgenseite. Bei einer Serie zählen alle Folgen zusammen, darunter steht die leichteste.
+- Die Werte aller Folgen kommen aus einer einzigen Abfrage und nur, wenn jemand die Seite öffnet oder dort den Lernmodus wechselt. Es wird nichts zusätzlich gespeichert.
+- Titel ohne lernbare Wörter fehlen in der Liste.
 
 ### Statistik
 
@@ -488,6 +502,7 @@ rest:
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
 | `GET` | `/api/media` | Serien/Filme mit Episoden und Lernfortschritt (`progress`) |
+| `GET` | `/api/up-next` | Serien, Filme und Bücher mit ihren Folgen, sortiert nach dem Anteil, den man schon versteht |
 | `GET` | `/api/media/:id` | Eine Serie bzw. ein Film mit Folgen, Bildern (`artwork`) und Fortschritt |
 | `GET` | `/api/media/:id/positions`, `/api/media-units/:id/positions` | Wo im Werk und seinen Folgen bzw. in einer Folge die Wörter welcher Lernstufe liegen |
 | `POST` | `/api/media/:id/artwork` | Bilder von TMDB (neu) laden, optional `{ "tmdbId": 123, "type": "tv" }` |
