@@ -93,6 +93,11 @@ describe("WikDict", () => {
     expect(await meanings("run", "NOUN")).toEqual(["ger:Lauf"]);
   });
 
+  it("nimmt die gebräuchlichste zuerst und findet britische Schreibungen unter der amerikanischen", async () => {
+    expect(await meanings("color", "NOUN")).toEqual(["ger:Farbe", "ger:Tinktur"]);
+    expect(await meanings("colour", "NOUN")).toEqual(["ger:Farbe", "ger:Tinktur"]);
+  });
+
   it("nimmt sonst irgendeine Wortart und andere Schreibung", async () => {
     expect(await meanings("dog", "VERB")).toEqual(["ger:Hund"]);
     // "Adverb" ist kein Verb

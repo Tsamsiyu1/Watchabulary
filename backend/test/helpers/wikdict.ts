@@ -15,9 +15,10 @@ export function wikdictFile(path: string) {
     ["eng/dog__Noun__1", "1", "dog", "Hund", 90],
     ["eng/quickly__Adverb__1", "1", "quickly", "schnell", 30],
     ["eng/German__Noun__1", "1", "German", "Deutsch", 30],
+    ["eng/color__Noun__1", "1", "color", "Tinktur | Farbe", 40],
   ];
   for (const row of rows) translation.run(...row);
   const simple = sqlite.prepare("INSERT INTO simple_translation VALUES (?, ?, 1, 1)");
-  for (const [word, list] of [["run", "laufen | rennen | Lauf"], ["dog", "Hund"], ["quickly", "schnell"], ["German", "Deutsch"]]) simple.run(word, list);
+  for (const [word, list] of [["run", "laufen | rennen | Lauf"], ["dog", "Hund"], ["quickly", "schnell"], ["German", "Deutsch"], ["color", "Farbe | Tinktur | färben"], ["colour", "Couleur"]]) simple.run(word, list);
   sqlite.close();
 }

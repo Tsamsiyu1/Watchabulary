@@ -41,17 +41,21 @@ const SPELLINGS: [RegExp, string][] = [
   [/og$/, "ogue"],
 ];
 
-/** Schreibweisen, unter denen gesucht wird, die eigene zuerst */
-const spellingsOf = (word: string): Set<string> => {
+const casesOf = (word: string): string[] => [...new Set([word, word.toLowerCase(), word.charAt(0).toUpperCase() + word.slice(1)])];
+
+const otherSpellings = (word: string): string[] => {
   const lower = word.toLowerCase();
-  const other = SPELLINGS.filter(([ending]) => ending.test(lower)).map(([ending, replacement]) => lower.replace(ending, replacement));
-  return new Set([word, lower, word.charAt(0).toUpperCase() + word.slice(1), ...other]);
+  return SPELLINGS.filter(([ending]) => ending.test(lower)).map(([ending, replacement]) => lower.replace(ending, replacement));
 };
 
 interface Row {
   lexentry: string | null;
   translations: string | null;
 }
+
+const split = (rows: Row[]): string[] => [
+  ...new Set(rows.flatMap((row) => row.translations?.split(SEPARATOR) ?? []).map((text) => text.trim()).filter(Boolean)),
+];
 
 /** Englisch-deutsches Wörterbuch von WikDict (aus Wiktionary), eine SQLite-Datei. */
 export class WikdictDictionary implements Dictionary {
@@ -61,7 +65,7 @@ export class WikdictDictionary implements Dictionary {
   private constructor(private readonly sqlite: Database.Database) {
     this.bySense = sqlite.prepare(
       `SELECT lexentry, trans_list AS translations FROM translation
-       WHERE written_rep = ? AND trans_list IS NOT NULL ORDER BY coalesce(importance, 0) DESC, coalesce(score, 0) DESC, sense_num`,
+       WHERE written_rep = ? AND trans_list IS NOT NULL ORDER BY coalesce(score, 0) DESC, sense_num`,
     );
     this.simple = sqlite.prepare("SELECT NULL AS lexentry, trans_list AS translations FROM simple_translation WHERE written_rep = ?");
   }
@@ -77,16 +81,36 @@ export class WikdictDictionary implements Dictionary {
   }
 
   async lookup(baseForm: string, pos: string): Promise<DictionaryEntry | null> {
-    for (const word of spellingsOf(baseForm)) {
-      // Passt die Wortart nirgends, hilft die Übersetzung einer anderen immer noch weiter
-      const matching = this.bySense.all(word).filter((row) => isWordClass(row.lexentry ?? "", pos));
-      const rows = matching.length > 0 ? matching : this.simple.all(word);
-      const texts = rows.flatMap((row) => row.translations?.split(SEPARATOR) ?? []).map((text) => text.trim()).filter(Boolean);
-      if (texts.length > 0) {
-        return { jmdictId: null, reading: null, meanings: [...new Set(texts)].slice(0, MAX_MEANINGS).map((text) => ({ language: "ger", text })) };
-      }
+    const own = casesOf(baseForm);
+    const other = otherSpellings(baseForm);
+    // Zu "colour" steht nur "Couleur" ohne Wortart da, die richtigen Übersetzungen stehen unter "color".
+    // Passt die Wortart nirgends, hilft die Übersetzung einer anderen immer noch weiter.
+    const texts =
+      this.first(own, (word) => this.ofWordClass(word, pos)) ??
+      this.first(other, (word) => this.ofWordClass(word, pos)) ??
+      this.first([...own, ...other], (word) => this.common(word));
+    return texts && { jmdictId: null, reading: null, meanings: texts.slice(0, MAX_MEANINGS).map((text) => ({ language: "ger", text })) };
+  }
+
+  private first(words: string[], find: (word: string) => string[]): string[] | null {
+    for (const word of words) {
+      const texts = find(word);
+      if (texts.length > 0) return texts;
     }
     return null;
+  }
+
+  /** Übersetzungen einer Wortart, die gebräuchlichsten zuerst */
+  private ofWordClass(word: string, pos: string): string[] {
+    const texts = split(this.bySense.all(word).filter((row) => isWordClass(row.lexentry ?? "", pos)));
+    if (texts.length < 2) return texts;
+    // Die Kurzfassung ist nach Gebräuchlichkeit sortiert, mischt aber die Wortarten
+    const common = this.common(word).filter((text) => texts.includes(text));
+    return [...new Set([...common, ...texts])];
+  }
+
+  private common(word: string): string[] {
+    return split(this.simple.all(word));
   }
 
   async close() {
