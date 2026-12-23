@@ -10,7 +10,7 @@ import { EnglishTokenizer } from "../src/lib/english/tokenize.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
-import type { SentenceWord } from "../src/vocabulary/sentence-words.js";
+import type { LearnerWord as SentenceWord } from "../src/vocabulary/sentence-words.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
 

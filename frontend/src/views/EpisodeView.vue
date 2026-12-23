@@ -1,20 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, countLabel, isChapter, unitLabel, type MediaUnit, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
+import { api, countLabel, isChapter, unitLabel, type PreparationWord, type ReviewCounts, type VocabularyItem } from "../api/client";
 import EpisodePreparation from "../components/EpisodePreparation.vue";
 import ProgressBar from "../components/ProgressBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import VocabularyList from "../components/VocabularyList.vue";
-import { currentUser } from "../auth";
 import { useUnitPositions } from "../positions";
 import { videosAllowed } from "../videos";
-import { playScene } from "../scene";
 import { learningMode, refreshDueCounts } from "../settings";
 
 const props = defineProps<{ id: number }>();
 
-const unit = ref<(MediaUnit & { mediaTitle: string }) | null>(null);
+const unit = ref<Awaited<ReturnType<typeof api.getMediaUnit>> | null>(null);
 const positions = useUnitPositions(
   () => unit.value?.id ?? props.id,
   () => unit.value?.progress,
@@ -74,14 +72,9 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         </RouterLink>
         <h1>{{ unit.mediaTitle }}</h1>
         <p class="muted">{{ unitLabel(unit) }} · {{ countLabel(unit.subtitleCount, chapter ? "sentence" : "subtitle line") }}</p>
-        <button
-          v-if="unit.jellyfinItemId && currentUser?.isAdmin && videosAllowed"
-          type="button"
-          class="watch-button"
-          @click="playScene({ itemId: unit.jellyfinItemId, mediaSourceId: unit.jellyfinMediaSourceId, title: `${unit.mediaTitle} · ${unitLabel(unit)}` })"
-        >
-          ▶ Watch episode
-        </button>
+        <RouterLink v-if="unit.watchable && videosAllowed" :to="{ name: 'watch', params: { id: unit.id } }" class="button watch-button">
+          ▶ Watch {{ kind }}
+        </RouterLink>
       </div>
       <div class="stat">
         <template v-if="unit.progress">
