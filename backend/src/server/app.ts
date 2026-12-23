@@ -343,7 +343,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return {
       mode,
       ...(listId ? { listId, cards: await listCards(db, request.userId, mode, listId) } : {}),
-      ...(level ? { cards: await jlptCards(db, request.userId, mode, level) } : {}),
+      ...(level ? { cards: await jlptCards(db, request.userId, mode, level), allVideos: true } : {}),
       ...(prepare ? { cards: await preparationCards(db, request.userId, mode, mediaUnitId), cardsInOrder: true } : {}),
       mediaUnitId,
       mediaId,

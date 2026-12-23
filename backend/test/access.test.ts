@@ -6,7 +6,7 @@ import { createTmdbClient } from "../src/artwork/tmdb.js";
 import { createBackup } from "../src/backup/create.js";
 import { packBackup } from "../src/backup/file.js";
 import type { Db } from "../src/db/index.js";
-import { learningProgress, media, mediaCovers, mediaUnits, users } from "../src/db/schema.js";
+import { jlptWords, learningProgress, media, mediaCovers, mediaUnits, users } from "../src/db/schema.js";
 import { importSubtitles } from "../src/import/import-subtitles.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
@@ -267,5 +267,30 @@ describe("Altersfreigaben", () => {
     expect(await ratingOf(open.mediaId)).toBe(12);
     await refreshAgeRating(db, { ...sources, tmdb: tmdb("en-US") }, open.mediaId);
     expect(await ratingOf(open.mediaId)).toBe(14);
+  });
+});
+
+describe("Videos im JLPT-Modus", () => {
+  it("kommen aus allem, was freigegeben ist, und nie aus anderem", async () => {
+    // 猫 kommt auch im gesperrten Titel vor, beide haben ein Video, keinen davon lernt das Kind
+    const hidden = await add("Auch geheim", "anime", "猫だ。", 18);
+    for (const { mediaUnitId } of [open, hidden]) {
+      await db.update(mediaUnits).set({ jellyfinItemId: `item-${mediaUnitId}` }).where(eq(mediaUnits.id, mediaUnitId)).run();
+    }
+    await db.delete(jlptWords).run();
+    await db.insert(jlptWords).values(["猫", "犬"].map((word) => ({ jmdictId: word, level: 5, kanji: word, kana: word }))).run();
+    await allow({ maxAge: 12 });
+
+    const { card, counts } = await get("/api/review/next?jlpt=5");
+    expect(card).toMatchObject({ text: "猫", sceneCount: 1, examples: [{ mediaUnitId: open.mediaUnitId, jellyfinItemId: `item-${open.mediaUnitId}` }] });
+    expect(card.examples).toHaveLength(1);
+    expect(counts).toMatchObject({ new: 1, newLater: 0 });
+    const scene = (previous: number) => call("GET", `/api/review/${card.progressId}/scene?jlpt=5&previous=${previous}`, kid);
+    expect((await scene(card.examples[0].subtitleId)).statusCode).toBe(404);
+
+    // Freigegeben kommt die zweite Szene dazu, außerhalb des JLPT-Modus aber keine
+    await allow({});
+    expect((await scene(card.examples[0].subtitleId)).json()).toMatchObject({ mediaUnitId: hidden.mediaUnitId });
+    expect((await call("GET", `/api/review/${card.progressId}/scene`, kid)).statusCode).toBe(404);
   });
 });

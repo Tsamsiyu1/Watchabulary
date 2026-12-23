@@ -55,19 +55,29 @@ export const listCards = (db: Db, userId: number, mode: LearningMode, listId: nu
 
 /** Karten aller Wörter (lemmas als l), auf die `filter` zutrifft. Mit `unused` auch solche ohne Fundstelle. */
 async function wordCards(db: Db, userId: number, mode: LearningMode, filter: SQL, { unused = false } = {}): Promise<number[]> {
-  const join = unused ? sql`LEFT JOIN` : sql`JOIN`;
-  const forms = await db.rows<Form>(sql`
-    SELECT wf.id, wf.lemma_id AS "lemmaId", count(mu.id) AS count,
-      CASE WHEN wf.surface = l.base_form THEN 1 ELSE 0 END AS "isBase",
-      max(CASE WHEN mu.jellyfin_item_id IS NOT NULL THEN 1 ELSE 0 END) AS "hasVideo"
-    FROM lemmas l
-    JOIN word_forms wf ON wf.lemma_id = l.id
-    ${join} occurrences o ON o.form_id = wf.id
-    ${join} subtitles s ON s.id = o.subtitle_id
-    ${join} media_units mu ON mu.id = s.media_unit_id AND ${isVisible(userId, sql`mu.media_id`)}
-    WHERE ${filter} AND ${lemmaIsLearnable(sql`l.id`, userId)}
-    GROUP BY wf.id, wf.lemma_id, wf.surface, l.base_form
-  `);
+  // Die Suche nach einer Stelle hört beim ersten Treffer auf. Alle zu prüfen dauert bei häufigen Wörtern Sekunden,
+  // deshalb zählt `count` auch Stellen, die der Nutzer nicht sehen darf. Es entscheidet nur zwischen Formen eines Wortes.
+  const visiblePlace = (condition: SQL) => sql`EXISTS (
+    SELECT 1 FROM occurrences o
+    JOIN subtitles s ON s.id = o.subtitle_id
+    JOIN media_units mu ON mu.id = s.media_unit_id
+    WHERE o.form_id = wf.id AND ${condition} AND ${isVisible(userId, sql`mu.media_id`)}
+  )`;
+  const forms = (
+    await db.rows<Form & { isVisible: number }>(sql`
+      SELECT wf.id, wf.lemma_id AS "lemmaId",
+        (SELECT count(*) FROM occurrences o WHERE o.form_id = wf.id) AS count,
+        CASE WHEN wf.surface = l.base_form THEN 1 ELSE 0 END AS "isBase",
+        CASE WHEN ${visiblePlace(sql`1 = 1`)} THEN 1 ELSE 0 END AS "isVisible",
+        CASE WHEN EXISTS (SELECT 1 FROM media_units WHERE jellyfin_item_id IS NOT NULL)
+          AND ${visiblePlace(sql`mu.jellyfin_item_id IS NOT NULL`)} THEN 1 ELSE 0 END AS "hasVideo"
+      FROM lemmas l
+      JOIN word_forms wf ON wf.lemma_id = l.id
+      WHERE ${filter} AND ${lemmaIsLearnable(sql`l.id`, userId)}
+    `)
+  )
+    .filter((form) => unused || form.isVisible)
+    .map((form) => (form.isVisible ? form : { ...form, count: 0 }));
   const words = new Map<number, Form[]>();
   for (const form of forms) words.set(form.lemmaId, [...(words.get(form.lemmaId) ?? []), form]);
 
