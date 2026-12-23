@@ -36,7 +36,7 @@ async function submit() {
   <div class="auth">
     <form class="card auth-card" @submit.prevent="submit">
       <h1>Welcome to Watchabulary</h1>
-      <p class="muted hint">Create the admin account first. Watchabulary then downloads its dictionary (about 40 MB) and you are ready to go.</p>
+      <p class="muted hint">Create the admin account first. Then choose your languages, and Watchabulary downloads the dictionary for them.</p>
 
       <label>
         Username

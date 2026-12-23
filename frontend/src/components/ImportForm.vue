@@ -3,12 +3,14 @@ import { computed, ref } from "vue";
 
 import { api, ApiError, type ImportResult } from "../api/client";
 
-const props = defineProps<{ knownTitles: string[] }>();
+import { languageNames, type LearningLanguage } from "../languages";
+
+const props = defineProps<{ language: LearningLanguage; knownTitles: string[] }>();
 const emit = defineEmits<{ imported: [ImportResult] }>();
 
 const file = ref<File | null>(null);
 const title = ref("");
-const type = ref("anime");
+const type = ref(props.language === "ja" ? "anime" : "series");
 const season = ref<number | null>(1);
 const episode = ref<number | null>(1);
 const isMovie = ref(false);
@@ -34,6 +36,7 @@ async function submit(replace = false) {
   conflictUnitId.value = null;
 
   const form = new FormData();
+  form.append("language", props.language);
   form.append("title", title.value.trim());
   form.append("type", isMovie.value ? "movie" : type.value);
   if (!isMovie.value) {
@@ -61,7 +64,7 @@ async function submit(replace = false) {
 <template>
   <form class="card import-form" @submit.prevent="submit()">
     <h2>Import subtitles</h2>
-    <p class="muted">SRT, ASS or VTT. The format is detected automatically.</p>
+    <p class="muted">SRT, ASS or VTT with {{ languageNames[language] }} text. The format is detected automatically.</p>
 
     <label class="file-drop">
       <input type="file" accept=".srt,.ass,.ssa,.vtt,text/plain" @change="onFile" />
@@ -71,7 +74,7 @@ async function submit(replace = false) {
     <div class="form-grid">
       <label class="span-2">
         Title
-        <input v-model="title" list="known-titles" placeholder="e.g. Detective Conan" required />
+        <input v-model="title" list="known-titles" :placeholder="language === 'ja' ? 'e.g. Detective Conan' : 'e.g. Sherlock'" required />
         <datalist id="known-titles">
           <option v-for="known in props.knownTitles" :key="known" :value="known" />
         </datalist>

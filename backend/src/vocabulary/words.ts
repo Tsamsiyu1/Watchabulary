@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { lemmaMeanings, lemmas, mediaUnits, wordForms } from "../db/schema.js";
+import { MEANING_LANGUAGES, pickMeanings, translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { findPlaces, type ReviewExample } from "../review/review.js";
 import { isStudied } from "../study/studied.js";
 import { isVisible } from "../users/access.js";
@@ -57,7 +58,7 @@ const learnablePos = sql`l.pos NOT IN (${sql.join(
   sql`, `,
 )})`;
 
-export async function listWords(db: Db, options: { filter: WordFilter; search?: string; offset?: number }): Promise<WordPage> {
+export async function listWords(db: Db, options: { language: LearningLanguage; native: NativeLanguage; filter: WordFilter; search?: string; offset?: number }): Promise<WordPage> {
   const search = options.search?.trim();
   // Groß- und Kleinschreibung ist bei LIKE nur in SQLite egal
   const pattern = `%${search?.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
@@ -66,7 +67,7 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
         OR EXISTS (SELECT 1 FROM word_forms f WHERE f.lemma_id = l.id AND lower(f.surface) LIKE ${pattern} ESCAPE '\\')
         OR EXISTS (SELECT 1 FROM lemma_meanings m WHERE m.lemma_id = l.id AND lower(m.meaning) LIKE ${pattern} ESCAPE '\\'))`
     : sql``;
-  const from = sql`FROM lemmas l JOIN used ON used.id = l.id WHERE ${learnablePos}`;
+  const from = sql`FROM lemmas l JOIN used ON used.id = l.id WHERE l.language = ${options.language} AND ${learnablePos}`;
 
   const [counts] = await db.rows<Record<WordFilter, number>>(sql`
     WITH ${used} SELECT
@@ -123,7 +124,7 @@ export async function listWords(db: Db, options: { filter: WordFilter; search?: 
       ...row,
       removed: removed === 1,
       hasScene: hasScene === 1,
-      meanings: shownMeanings(meanings.get(row.id) ?? []),
+      meanings: pickMeanings(meanings.get(row.id) ?? [], options.native),
       example: { text, positionStart, positionEnd },
     })),
     total,
@@ -160,31 +161,30 @@ export async function listPlaces(db: Db, userId: number, id: number): Promise<{ 
   return { total: places.length, places: places.slice(0, PLACES_SHOWN).map((place) => place.example) };
 }
 
-/** Dieselben Bedeutungen, die auch die Vokabelliste zeigt. */
-const shownMeanings = (all: { language: string; meaning: string }[]) =>
-  all.filter((m) => m.language === "eng").map((m) => m.meaning);
-
-/** Gibt false zurück, wenn es das Wort nicht gibt. */
-export async function updateWord(db: Db, id: number, change: { reading: string | null; meanings: string[] }): Promise<boolean> {
+/**
+ * Ändert Lesung und Bedeutungen. Die Bedeutungen gelten für die eigene Sprache des Admins, die in anderen Sprachen
+ * bleiben. Ohne Bedeutung ist das Wort für niemanden mehr lernbar. Gibt false zurück, wenn es das Wort nicht gibt.
+ */
+export async function updateWord(db: Db, id: number, change: { reading: string | null; meanings: string[] }, native: NativeLanguage): Promise<boolean> {
   const meanings = [...new Set(change.meanings.map((m) => m.trim()).filter(Boolean))];
   return await db.transaction(async (tx) => {
     const found = await tx
       .update(lemmas)
       .set({ reading: change.reading?.trim() || null })
       .where(eq(lemmas.id, id))
-      .returning({ id: lemmas.id })
+      .returning({ id: lemmas.id, language: lemmas.language })
       .get();
     if (!found) return false;
 
     const stored = await tx.select().from(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).orderBy(lemmaMeanings.position).all();
-    // Unverändert: Bedeutungen in anderen Sprachen behalten
-    if (JSON.stringify(shownMeanings(stored)) === JSON.stringify(meanings)) return true;
+    // Unverändert. Auch wenn mangels eigener Sprache die englischen zu sehen waren
+    if (JSON.stringify(pickMeanings(stored, native)) === JSON.stringify(meanings)) return true;
 
-    // Die Eingabe ersetzt alles, sonst stünde daneben noch die alte Übersetzung
-    await tx.delete(lemmaMeanings).where(eq(lemmaMeanings.lemmaId, id)).run();
+    const language = MEANING_LANGUAGES[translationLanguage(native, found.language)];
+    await tx.delete(lemmaMeanings).where(and(eq(lemmaMeanings.lemmaId, id), meanings.length ? eq(lemmaMeanings.language, language) : undefined)).run();
     if (meanings.length) {
       await tx.insert(lemmaMeanings)
-        .values(meanings.map((meaning, position) => ({ lemmaId: id, language: "eng", meaning, position })))
+        .values(meanings.map((meaning, position) => ({ lemmaId: id, language, meaning, position })))
         .run();
     }
     return true;

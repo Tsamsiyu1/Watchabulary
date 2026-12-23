@@ -3,10 +3,11 @@ import { and, asc, count, eq, inArray, sql, or, type SQLWrapper } from "drizzle-
 import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
 import { media, mediaCovers, mediaUnits, subtitles } from "../db/schema.js";
+import type { LearningLanguage } from "../languages.js";
 import { isVisible } from "../users/access.js";
 
 /*
- * Mit `userId` liefern die Abfragen hier nur, was dieser Nutzer sehen darf (siehe users/access.ts).
+ * Mit `userId` liefern die Abfragen hier nur, was dieser Nutzer in seiner Lernsprache sehen darf (siehe users/access.ts).
  * Ohne ist alles da, das ist nur für Admins und interne Abläufe gedacht.
  */
 const visibleTo = (userId: number | undefined, mediaId: SQLWrapper) => (userId === undefined ? undefined : isVisible(userId, mediaId));
@@ -29,7 +30,7 @@ export interface MediaSummary {
   id: number;
   title: string;
   type: string;
-  language: string;
+  language: LearningLanguage;
   /** Nur bei Büchern */
   author: string | null;
   artwork: MediaArtwork;
@@ -69,11 +70,11 @@ export async function getMedia(db: Db, id: number, userId?: number): Promise<Med
   return toSummary(row, (await listUnits(db)).filter((u) => u.mediaId === id));
 }
 
-export async function getMediaUnit(db: Db, id: number, userId?: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string }) | null> {
+export async function getMediaUnit(db: Db, id: number, userId?: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string; mediaLanguage: LearningLanguage }) | null> {
   const unit = (await listUnits(db, id))[0];
   if (!unit) return null;
-  const parent = await db.select({ title: media.title, type: media.type }).from(media).where(and(eq(media.id, unit.mediaId), visibleTo(userId, media.id))).get();
-  return parent ? { ...unit, mediaTitle: parent.title, mediaType: parent.type } : null;
+  const parent = await db.select({ title: media.title, type: media.type, language: media.language }).from(media).where(and(eq(media.id, unit.mediaId), visibleTo(userId, media.id))).get();
+  return parent ? { ...unit, mediaTitle: parent.title, mediaType: parent.type, mediaLanguage: parent.language } : null;
 }
 
 /** Löscht eine Episode samt Untertiteln, mit der letzten auch die Serie oder den Film. */
@@ -97,10 +98,10 @@ export async function getCover(db: Db, id: number, userId: number): Promise<{ co
   return row ? { contentType: row.contentType, data: Buffer.from(row.data, "base64") } : null;
 }
 
-/** Welche Bücher aus BookOrbit schon importiert sind: ID dort → media-ID */
-export async function mediaByBookOrbitId(db: Db, ids: number[]): Promise<Map<number, number>> {
+/** Welche Bücher aus BookOrbit in dieser Sprache schon importiert sind: ID dort → media-ID */
+export async function mediaByBookOrbitId(db: Db, ids: number[], language: LearningLanguage): Promise<Map<number, number>> {
   if (ids.length === 0) return new Map();
-  const rows = await db.select({ id: media.id, bookorbitId: media.bookorbitId }).from(media).where(inArray(media.bookorbitId, ids)).all();
+  const rows = await db.select({ id: media.id, bookorbitId: media.bookorbitId }).from(media).where(and(inArray(media.bookorbitId, ids), eq(media.language, language))).all();
   return new Map(rows.map((row) => [row.bookorbitId!, row.id]));
 }
 
@@ -162,13 +163,14 @@ export async function isLibraryImage(db: Db, itemId: string, userId: number): Pr
   return unit !== undefined;
 }
 
-/** Welche Jellyfin-Items schon importiert sind: Item-ID → media_unit-ID. */
-export async function unitsByJellyfinItem(db: Db, itemIds: string[]): Promise<Map<string, number>> {
+/** Welche Jellyfin-Items in dieser Sprache schon importiert sind: Item-ID → media_unit-ID. */
+export async function unitsByJellyfinItem(db: Db, itemIds: string[], language: LearningLanguage): Promise<Map<string, number>> {
   if (itemIds.length === 0) return new Map();
   const rows = await db
     .select({ id: mediaUnits.id, itemId: mediaUnits.jellyfinItemId })
     .from(mediaUnits)
-    .where(inArray(mediaUnits.jellyfinItemId, itemIds))
+    .innerJoin(media, eq(mediaUnits.mediaId, media.id))
+    .where(and(inArray(mediaUnits.jellyfinItemId, itemIds), eq(media.language, language)))
     .all();
   return new Map(rows.map((row) => [row.itemId!, row.id]));
 }

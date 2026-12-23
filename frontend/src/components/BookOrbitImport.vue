@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api, bookOrbitCoverUrl, type BookImportResult, type BookOrbitBook } from "../api/client";
 
+import type { LearningLanguage } from "../languages";
+
 /** Bücher aus BookOrbit suchen und importieren */
+const props = defineProps<{ language: LearningLanguage }>();
 const emit = defineEmits<{ imported: [BookImportResult] }>();
 
 const search = ref("");
@@ -25,7 +28,7 @@ async function load(nextPage: number) {
   loading.value = true;
   error.value = null;
   try {
-    const result = await api.bookOrbitBooks(search.value, nextPage);
+    const result = await api.bookOrbitBooks(props.language, search.value, nextPage);
     if (request !== latest) return;
     books.value = nextPage === 0 ? result.books : [...books.value, ...result.books];
     total.value = result.total;
@@ -49,7 +52,7 @@ async function importBook(book: BookOrbitBook) {
   const { [book.id]: _, ...others } = failed.value;
   failed.value = others;
   try {
-    const result = await api.bookOrbitImport(book.id, replace);
+    const result = await api.bookOrbitImport(props.language, book.id, replace);
     book.mediaId = result.mediaId;
     emit("imported", result);
   } catch (e) {
@@ -69,6 +72,13 @@ const details = (book: BookOrbitBook) =>
     .join(" · ");
 
 onMounted(() => load(0));
+watch(
+  () => props.language,
+  () => {
+    failed.value = {};
+    load(0);
+  },
+);
 onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>
 
@@ -81,7 +91,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         <img v-if="book.hasCover" :src="bookOrbitCoverUrl(book.id)" alt="" loading="lazy" />
         <span v-else class="jf-placeholder" />
         <div>
-          <strong lang="ja">{{ book.title }}</strong>
+          <strong :lang="language">{{ book.title }}</strong>
           <span class="muted">{{ details(book) }}</span>
           <RouterLink v-if="book.mediaId" :to="{ name: 'series', params: { id: book.mediaId } }" class="text-link">Imported, open book</RouterLink>
           <span v-if="failed[book.id]" class="book-error" role="alert">{{ failed[book.id] }}</span>

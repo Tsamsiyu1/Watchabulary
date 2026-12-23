@@ -1,4 +1,4 @@
-import type { FuriganaPart } from "../lib/japanese/tokenize.js";
+import type { FuriganaPart } from "../lib/analyzer.js";
 
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
 

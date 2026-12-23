@@ -19,7 +19,8 @@ export interface DictionaryMeaning {
 }
 
 export interface DictionaryEntry {
-  jmdictId: string;
+  /** null bei Wörterbüchern anderer Sprachen, die keine Nummern haben */
+  jmdictId: string | null;
   reading: string | null;
   meanings: DictionaryMeaning[];
 }

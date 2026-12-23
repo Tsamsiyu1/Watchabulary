@@ -2,11 +2,13 @@ import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Db } from "../db/index.js";
+import { DEFAULT_LEARNING_LANGUAGE } from "../languages.js";
 import { media, mediaUnits, serverSettings, subtitles, userLibraries, users, userTitles } from "../db/schema.js";
 
 /**
  * Was ein Nutzer sehen darf. Ein Titel ist sichtbar, wenn seine Bibliothek erlaubt ist und die Altersfreigabe passt.
- * Einzeln erlaubte oder gesperrte Titel gehen vor. Admins sehen immer alles.
+ * Einzeln erlaubte oder gesperrte Titel gehen vor. Admins dürfen immer alles sehen. Gezeigt wird davon nur, was in der
+ * Lernsprache des Nutzers ist.
  */
 export interface Access {
   /** media.type der erlaubten Bibliotheken, null = alle, auch künftige */
@@ -28,23 +30,32 @@ export const accessSchema = z.object({
 
 const FULL_ACCESS: Access = { libraries: null, maxAge: null, allowUnrated: false, titles: [] };
 
-/** IDs aller Titel, die der Nutzer sehen darf, als Unterabfrage */
-const visibleMedia = (userId: number): SQL => sql`(
+/** IDs aller Titel, die der Nutzer sehen darf, als Unterabfrage. Mit `inLanguage` nur die in seiner Lernsprache. */
+const visibleMedia = (userId: number, inLanguage: boolean): SQL => sql`(
   SELECT vm.id FROM media vm
   JOIN users vu ON vu.id = ${userId}
   LEFT JOIN user_titles vt ON vt.user_id = vu.id AND vt.media_id = vm.id
-  WHERE vu.is_admin OR CASE
+  WHERE ${inLanguage ? sql`vm.language = coalesce(vu.learning_language, ${DEFAULT_LEARNING_LANGUAGE}) AND` : sql``} (vu.is_admin OR CASE
     WHEN vt.media_id IS NOT NULL THEN vt.allowed
     ELSE (vu.all_libraries OR EXISTS (SELECT 1 FROM user_libraries vl WHERE vl.user_id = vu.id AND vl.type = vm.type))
       AND (vu.max_age IS NULL OR CASE WHEN vm.age_rating IS NULL THEN vu.allow_unrated ELSE vm.age_rating <= vu.max_age END)
-  END
+  END)
 )`;
 
+/** Bedingung: Der Nutzer darf den Titel mit dieser ID sehen, egal in welcher Sprache er ist. Nur für Zahlen und Abgleich. */
+export const isAllowed = (userId: number, mediaId: SQLWrapper): SQL => sql`${mediaId} IN ${visibleMedia(userId, false)}`;
+
 /**
- * Bedingung: Der Nutzer darf den Titel mit dieser ID sehen. Gehört in jede Abfrage, die einem Nutzer etwas aus Medien
+ * Bedingung: Der Nutzer darf den Titel mit dieser ID sehen, und er ist in seiner Lernsprache. Gehört in jede Abfrage, die einem Nutzer etwas aus Medien
  * zeigt, auch Sätze und Zahlen.
  */
-export const isVisible = (userId: number, mediaId: SQLWrapper = mediaUnits.mediaId): SQL => sql`${mediaId} IN ${visibleMedia(userId)}`;
+export const isVisible = (userId: number, mediaId: SQLWrapper = mediaUnits.mediaId): SQL => sql`${mediaId} IN ${visibleMedia(userId, true)}`;
+
+/** Bedingung: Das Wort (Grundform) gehört zur Lernsprache des Nutzers. */
+export const inLearningLanguage = (userId: number, lemmaId: SQLWrapper): SQL => sql`EXISTS (
+  SELECT 1 FROM lemmas ll JOIN users lu ON lu.id = ${userId}
+  WHERE ll.id = ${lemmaId} AND ll.language = coalesce(lu.learning_language, ${DEFAULT_LEARNING_LANGUAGE})
+)`;
 
 /** Bedingung: Das Wort kommt in etwas vor, das der Nutzer sehen darf. */
 export const occursVisibly = (userId: number, mode: "form" | "lemma", target: SQLWrapper): SQL => sql`EXISTS (
@@ -79,7 +90,7 @@ export async function listAccess(db: Db): Promise<Map<number, Access & { visible
   const rows = await db.select({ id: users.id, allLibraries: users.allLibraries, maxAge: users.maxAge, allowUnrated: users.allowUnrated }).from(users).all();
   const result = new Map<number, Access & { visibleTitles: number }>();
   for (const { id, allLibraries, maxAge, allowUnrated } of rows) {
-    const [{ count }] = await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM media m WHERE ${isVisible(id, sql`m.id`)}`);
+    const [{ count }] = await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM media m WHERE ${isAllowed(id, sql`m.id`)}`);
     result.set(id, {
       libraries: allLibraries ? null : libraries.filter((row) => row.userId === id).map((row) => row.type),
       maxAge,

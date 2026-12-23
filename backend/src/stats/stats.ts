@@ -2,7 +2,8 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, reviewLogs, type LearningMode } from "../db/schema.js";
-import { stageOf, targetIsLearnable } from "../vocabulary/learnable.js";
+import { inLearningLanguage } from "../users/access.js";
+import { lemmaOf, stageOf, targetIsLearnable } from "../vocabulary/learnable.js";
 
 /** Der Lerntag beginnt wie im Trainer um 4 Uhr morgens Ortszeit (learningDayStart im Frontend). */
 const DAY_START_HOUR = 4;
@@ -145,8 +146,8 @@ export const historyUntil = (today: string, byDay: Map<string, ReviewDay>): Revi
   });
 
 /**
- * Statistik eines Nutzers. Serie und Verlauf zählen alle Wiederholungen, auch die aus dem anderen Lernmodus.
- * Die Vorschau gilt wie der Trainer nur für den eingestellten.
+ * Statistik eines Nutzers. Serie und Verlauf zählen alle Wiederholungen, auch die aus dem anderen Lernmodus und anderen Lernsprachen.
+ * Die Vorschau gilt wie der Trainer nur für den eingestellten und für die Lernsprache.
  */
 export async function getLearningStats(
   db: Db,
@@ -171,6 +172,7 @@ export async function getLearningStats(
         isNotNull(learningProgress.nextReviewAt),
         isNotNull(target),
         targetIsLearnable(mode, target),
+        inLearningLanguage(userId, lemmaOf(mode, target)),
       ),
     )
     .groupBy(dueSlot, stage)

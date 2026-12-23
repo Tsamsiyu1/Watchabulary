@@ -80,7 +80,7 @@ describe("Wörter nacharbeiten", () => {
   });
 
   it("lässt von Hand geänderte Bedeutungen in Ruhe", async () => {
-    await updateWord(db, (await iru()).id, { reading: null, meanings: ["to be there"] });
+    await updateWord(db, (await iru()).id, { reading: null, meanings: ["to be there"] }, "en");
     expect(await refreshWords(db, tokenizer, current)).toBe(0);
     expect(await meanings()).toEqual(["to be there"]);
   });

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningModes, users, type LearningMode, type NewCardOrder, type Theme, type ThemeColors } from "../db/schema.js";
+import { canLearn, DEFAULT_LEARNING_LANGUAGE, DEFAULT_NATIVE_LANGUAGE, type LearningLanguage, type NativeLanguage } from "../languages.js";
 
 export async function getLearningMode(db: Db, userId: number): Promise<LearningMode> {
   const row = await db
@@ -52,6 +53,31 @@ export function isThemeColors(value: unknown): value is ThemeColors {
   if (typeof value !== "object" || value === null) return false;
   const { background, accent } = value as Record<string, unknown>;
   return [background, accent].every((color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color));
+}
+
+export interface Languages {
+  native: NativeLanguage;
+  learning: LearningLanguage;
+}
+
+/** Eigene Sprache und Lernsprache, null = noch nicht gewählt */
+export async function getChosenLanguages(db: Db, userId: number): Promise<{ native: NativeLanguage | null; learning: LearningLanguage | null }> {
+  const row = await db.select({ native: users.nativeLanguage, learning: users.learningLanguage }).from(users).where(eq(users.id, userId)).get();
+  return row ?? { native: null, learning: null };
+}
+
+/** Wie getChosenLanguages, aber mit den Vorgaben für alle, die noch nicht gewählt haben */
+export async function getLanguages(db: Db, userId: number): Promise<Languages> {
+  const { native, learning } = await getChosenLanguages(db, userId);
+  return { native: native ?? DEFAULT_NATIVE_LANGUAGE, learning: learning ?? DEFAULT_LEARNING_LANGUAGE };
+}
+
+export const getLearningLanguage = async (db: Db, userId: number) => (await getLanguages(db, userId)).learning;
+export const getNativeLanguage = async (db: Db, userId: number) => (await getLanguages(db, userId)).native;
+
+export async function setLanguages(db: Db, userId: number, { native, learning }: Languages) {
+  if (!canLearn(native, learning)) throw new Error("Choose a language to learn that is not your own language");
+  await db.update(users).set({ nativeLanguage: native, learningLanguage: learning }).where(eq(users.id, userId)).run();
 }
 
 export const MAX_NEW_CARDS_PER_DAY = 500;

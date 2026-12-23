@@ -3,11 +3,15 @@ import { computed } from "vue";
 
 import type { JlptLevelStats } from "../api/client";
 
+import { levelName, levelTest } from "../languages";
+import { learningLanguage } from "../settings";
+
 const props = defineProps<{ stats: JlptLevelStats[] }>();
 
 const rows = computed(() =>
   props.stats.map((row) => ({
     ...row,
+    name: levelName(learningLanguage.value, row.level),
     learnedPct: row.listTotal ? (row.learned / row.listTotal) * 100 : 0,
     learningPct: row.listTotal ? (row.learning / row.listTotal) * 100 : 0,
     plannedPct: row.listTotal ? (row.planned / row.listTotal) * 100 : 0,
@@ -20,7 +24,7 @@ const rows = computed(() =>
 <template>
   <div class="card jlpt-overview">
     <div class="jlpt-head">
-      <h2>JLPT</h2>
+      <h2>{{ levelTest(learningLanguage) }}</h2>
       <RouterLink v-if="rows.some((row) => row.inMedia)" :to="{ name: 'review', query: { jlpt: 'all' } }" class="button small">Learn all</RouterLink>
     </div>
     <ul>
@@ -28,10 +32,10 @@ const rows = computed(() =>
         <RouterLink
           :to="{ name: 'jlpt', params: { level: row.level } }"
           :class="['jlpt-badge', `jlpt-n${row.level}`]"
-          :aria-label="`N${row.level} word list`"
-          :title="`Show the N${row.level} words in your media`"
+          :aria-label="`${row.name} word list`"
+          :title="`Show the ${row.name} words in your media`"
         >
-          N{{ row.level }}
+          {{ row.name }}
         </RouterLink>
         <div
           class="jlpt-bar"
@@ -49,8 +53,8 @@ const rows = computed(() =>
           v-if="row.inMedia"
           :to="{ name: 'review', query: { jlpt: row.level } }"
           class="button small"
-          :aria-label="`Learn N${row.level} words`"
-          :title="`Learn the N${row.level} words that appear in your series`"
+          :aria-label="`Learn ${row.name} words`"
+          :title="`Learn the ${row.name} words that appear in your series`"
         >
           Learn
         </RouterLink>
@@ -63,6 +67,6 @@ const rows = computed(() =>
       <li><span class="swatch seen" aria-hidden="true" />In your media, not picked yet</li>
       <li><span class="swatch" aria-hidden="true" />Not in your media</li>
     </ul>
-    <p class="muted hint">Click N5 to N1 for the word list. “Learn” takes words from all series, movies and books.</p>
+    <p class="muted hint">Click {{ rows[0]?.name }} to {{ rows.at(-1)?.name }} for the word list. “Learn” takes words from all series, movies and books.</p>
   </div>
 </template>

@@ -4,34 +4,57 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { jlptWords, type LearningMode } from "../db/schema.js";
+import { cefrWords, jlptWords, type LearningMode } from "../db/schema.js";
+import type { LearningLanguage } from "../languages.js";
+import { CEFR_FILE, ENGLISH_FUNCTION_POS } from "../lib/english/word-list.js";
 import { isVisible } from "../users/access.js";
+import { getLearningLanguage } from "../users/settings.js";
 import { stageOf } from "./learnable.js";
 
 export const JLPT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../resources/jlpt.csv");
 export const JLPT_LEVELS = [5, 4, 3, 2, 1] as const;
 
+/** Wie bei JLPT heißt mehr: leichter, 6 = A1 … 1 = C2 */
+export const CEFR_NAMES = ["C2", "C1", "B2", "B1", "A2", "A1"] as const;
+export const CEFR_LEVELS = [6, 5, 4, 3, 2, 1] as const;
+
+/** Alle Stufen einer Sprache, die leichteste zuerst */
+export const levelsOf = (language: LearningLanguage): readonly number[] => (language === "en" ? CEFR_LEVELS : JLPT_LEVELS);
+export const levelName = (language: LearningLanguage, level: number): string => (language === "en" ? CEFR_NAMES[level - 1] : `N${level}`);
+
+const readRows = (file: string) => readFileSync(file, "utf8").trim().split(/\r?\n/).slice(1).map((line) => line.split(","));
+
 /**
- * Lädt resources/jlpt.csv in die Tabelle jlpt_words, wenn sie leer ist oder
+ * Lädt resources/jlpt.csv und resources/cefr.csv in ihre Tabellen, wenn dort nichts steht oder
  * die Datei inzwischen mehr/weniger Einträge hat (z. B. nach einem Update).
  */
-export async function syncJlptWords(db: Db, file = JLPT_FILE) {
-  const lines = readFileSync(file, "utf8").trim().split(/\r?\n/).slice(1);
-  const current = (await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM jlpt_words`))[0]?.count ?? 0;
-  if (current === lines.length) return;
+export async function syncLevels(db: Db) {
+  await sync(
+    db,
+    jlptWords,
+    readRows(JLPT_FILE).map(([jmdictId, level, kanji, kana]) => ({ jmdictId, level: Number(level), kanji: kanji ?? "", kana: kana ?? "" })),
+  );
+  // Funktionswörter stehen nur für die Textanalyse in der Datei, lernen lassen sie sich nicht
+  await sync(
+    db,
+    cefrWords,
+    readRows(CEFR_FILE)
+      .filter(([, pos]) => pos !== ENGLISH_FUNCTION_POS)
+      .map(([baseForm, pos, level]) => ({ baseForm, pos, level: CEFR_NAMES.indexOf(level as (typeof CEFR_NAMES)[number]) + 1 })),
+  );
+}
 
-  const rows = lines.map((line) => {
-    const [jmdictId, level, kanji, kana] = line.split(",");
-    return { jmdictId, level: Number(level), kanji: kanji ?? "", kana: kana ?? "" };
-  });
+async function sync<T extends typeof jlptWords | typeof cefrWords>(db: Db, table: T, rows: T["$inferInsert"][]) {
+  const [{ count }] = await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM ${table}`);
+  if (count === rows.length) return;
   await db.transaction(async (tx) => {
-    await tx.delete(jlptWords).run();
-    for (let i = 0; i < rows.length; i += 500) await tx.insert(jlptWords).values(rows.slice(i, i + 500)).run();
+    await tx.delete(table).run();
+    for (let i = 0; i < rows.length; i += 500) await tx.insert(table).values(rows.slice(i, i + 500) as never).run();
   });
 }
 
 export interface JlptLevelStats {
-  /** 5 = N5 … 1 = N1 */
+  /** 5 = N5 … 1 = N1, bei Englisch 6 = A1 … 1 = C2 */
   level: number;
   /** Wörter der Stufe laut Liste */
   listTotal: number;
@@ -46,11 +69,12 @@ export interface JlptLevelStats {
 }
 
 /**
- * Wie viele Wörter je JLPT-Stufe in den Medien vorkommen, die der Nutzer sehen darf, und
- * gelernt sind. JLPT-Stufen gelten für Grundformen; im Formen-Modus zählt
+ * Wie viele Wörter je Stufe (JLPT bzw. CEFR) in den Medien vorkommen, die der Nutzer sehen darf, und
+ * gelernt sind, in seiner Lernsprache. Die Stufen gelten für Grundformen; im Formen-Modus zählt
  * eine Grundform als gelernt, sobald eine ihrer Formen gelernt ist.
  */
 export async function getJlptStats(db: Db, userId: number, mode: LearningMode): Promise<JlptLevelStats[]> {
+  const language = await getLearningLanguage(db, userId);
   const stage = stageOf(sql`lp.status`, sql`lp.card`);
   const progressJoin =
     mode === "lemma"
@@ -61,7 +85,7 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
   const rows = await db.rows<{ level: number; inMedia: number; learned: number; learning: number; planned: number }>(sql`
     WITH used AS (
       SELECT DISTINCT wf.lemma_id FROM occurrences o JOIN word_forms wf ON wf.id = o.form_id
-      JOIN lemmas l ON l.id = wf.lemma_id AND NOT l.removed
+      JOIN lemmas l ON l.id = wf.lemma_id AND NOT l.removed AND l.language = ${language}
       JOIN subtitles s ON s.id = o.subtitle_id
       JOIN media_units mu ON mu.id = s.media_unit_id
       WHERE ${isVisible(userId, sql`mu.media_id`)}
@@ -82,10 +106,10 @@ export async function getJlptStats(db: Db, userId: number, mode: LearningMode): 
     FROM per_lemma GROUP BY level
   `);
   const totals = await db.rows<{ level: number; total: number }>(
-    sql`SELECT level, count(*) AS total FROM jlpt_words GROUP BY level`,
+    sql`SELECT level, count(*) AS total FROM ${language === "en" ? cefrWords : jlptWords} GROUP BY level`,
   );
 
-  return JLPT_LEVELS.map((level) => {
+  return levelsOf(language).map((level) => {
     const row = rows.find((r) => r.level === level);
     return {
       level,

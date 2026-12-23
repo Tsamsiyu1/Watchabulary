@@ -10,13 +10,16 @@ import {
   wordForms,
   type LearningMode,
 } from "../db/schema.js";
+import { DEFAULT_NATIVE_LANGUAGE, MEANING_LANGUAGES, pickMeanings, type LearningLanguage, type NativeLanguage } from "../languages.js";
+import { ENGLISH_FUNCTION_POS } from "../lib/english/word-list.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
+import { getNativeLanguage } from "../users/settings.js";
 import { formMeanings } from "./form-meaning.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { stageOf, type Stage } from "./learnable.js";
 
 /** Wortarten, die man meist nicht als eigene Vokabel lernen will. */
-export const FUNCTION_WORD_POS = ["PARTICLE", "AUX", "SYMBOL", "OTHER"];
+export const FUNCTION_WORD_POS = ["PARTICLE", "AUX", "SYMBOL", "OTHER", ENGLISH_FUNCTION_POS];
 
 export interface EpisodeVocabularyItem {
   /** "form" → id ist eine word_forms.id, "lemma" → lemmas.id */
@@ -42,15 +45,15 @@ export interface EpisodeVocabularyItem {
   status: string;
   /** Lernstufe für die Anzeige, siehe stageOf */
   stage: Stage;
-  /** JLPT-Stufe der Grundform (5 = N5 … 1 = N1), sonst null */
+  /** JLPT- bzw. CEFR-Stufe der Grundform (5 = N5 … 1 = N1, 6 = A1 … 1 = C2), sonst null */
   jlpt: number | null;
 }
 
 export interface EpisodeVocabularyOptions {
   mode: LearningMode;
   userId?: number;
-  /** Bevorzugte Sprache der Bedeutungen, Fallback ist Englisch */
-  language?: string;
+  /** Sprache der Bedeutungen, sonst die eigene des Nutzers */
+  language?: NativeLanguage;
   includeFunctionWords?: boolean;
 }
 
@@ -64,7 +67,8 @@ export async function getEpisodeVocabulary(
   mediaUnitId: number,
   options: EpisodeVocabularyOptions,
 ): Promise<EpisodeVocabularyItem[]> {
-  const { mode, userId, language = "eng", includeFunctionWords = false } = options;
+  const { mode, userId, includeFunctionWords = false } = options;
+  const language = options.language ?? (userId === undefined ? DEFAULT_NATIVE_LANGUAGE : await getNativeLanguage(db, userId));
 
   const rows = await db
     .select({
@@ -153,13 +157,14 @@ export async function getEpisodeVocabulary(
 type Described = Pick<EpisodeVocabularyItem, "text" | "baseForm" | "pos" | "meanings" | "baseMeanings"> & { lemmaId: number; tags: string[] };
 
 /** Trägt die Bedeutungen ein, bei Formen passend gebeugt. `tags` ist die Grammatik der Form. */
-export async function addMeanings(db: Db, mode: LearningMode, items: Described[], language = "eng"): Promise<void> {
+export async function addMeanings(db: Db, mode: LearningMode, items: Described[], native: NativeLanguage): Promise<void> {
   // Bedeutungen der Grundformen laden
   const lemmaIds = [...new Set(items.map((i) => i.lemmaId))];
-  const meanings = new Map<number, { language: string; meaning: string }[]>();
+  const meanings = new Map<number, { wordLanguage: LearningLanguage; language: string; meaning: string }[]>();
   for (const row of await db
-    .select({ lemmaId: lemmaMeanings.lemmaId, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
+    .select({ lemmaId: lemmaMeanings.lemmaId, wordLanguage: lemmas.language, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
     .from(lemmaMeanings)
+    .innerJoin(lemmas, eq(lemmaMeanings.lemmaId, lemmas.id))
     .where(inArray(lemmaMeanings.lemmaId, lemmaIds))
     .orderBy(asc(lemmaMeanings.position))
     .all()) {
@@ -170,17 +175,18 @@ export async function addMeanings(db: Db, mode: LearningMode, items: Described[]
 
   for (const item of items) {
     const all = meanings.get(item.lemmaId) ?? [];
-    const preferred = all.filter((m) => m.language === language);
-    item.meanings = (preferred.length ? preferred : all.filter((m) => m.language === "eng")).map(
-      (m) => m.meaning,
-    );
-    if (mode === "form" && preferred.every((m) => m.language === "eng")) {
+    item.meanings = pickMeanings(all, native);
+    if (mode === "form" && all[0]?.wordLanguage === "ja" && isEnglish(all, native)) {
       const base = item.meanings;
       item.meanings = formMeanings({ surface: item.text, baseForm: item.baseForm, pos: item.pos, grammar: item.tags }, base);
       if (item.meanings.join() !== base.join()) item.baseMeanings = base;
     }
   }
 }
+
+/** Zeigt pickMeanings hier englische Bedeutungen? Nur die lassen sich beugen. */
+export const isEnglish = (all: readonly { language: string }[], native: NativeLanguage): boolean =>
+  all.some((m) => m.language === MEANING_LANGUAGES.en) && (native === "en" || !all.some((m) => m.language === MEANING_LANGUAGES[native]));
 
 /** Anzahl der Vokabeln einer Episode im jeweiligen Modus. */
 export async function countEpisodeVocabulary(db: Db, mediaUnitId: number, mode: LearningMode): Promise<number> {

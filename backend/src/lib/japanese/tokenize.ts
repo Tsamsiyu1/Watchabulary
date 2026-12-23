@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 
+import type { FuriganaPart, TextAnalyzer, TextUnit } from "../analyzer.js";
 import { describeGrammar, isTeParticle, type GrammarTag } from "./grammar.js";
 
 type LinderaModule = typeof import("lindera-wasm-unidic-nodejs");
@@ -35,32 +36,10 @@ export interface Token {
   end: number;
 }
 
-/** Eine Lerneinheit: eine Grundform plus ihre konkrete Form im Text. */
-export interface LearningUnit {
-  /** Form im Text, z. B. 食べました */
-  surface: string;
-  /** Grundform, z. B. 食べる */
-  baseForm: string;
-  /** Übliche Schreibung laut UniDic, z. B. 居る zu いる, null bei zusammengesetzten Wörtern */
-  dictionaryForm: string | null;
-  /** Lesung der Grundform in Hiragana, null bei reinen Kana-Wörtern */
-  reading: string | null;
-  pos: string;
-  /** Grammatik der Form, z. B. ["polite", "past"] */
+/** Eine Lerneinheit samt den UniDic-Wörtern, aus denen sie besteht. */
+export interface LearningUnit extends TextUnit {
   grammar: GrammarTag[];
-  /** UTF-16-Offsets in `TokenizedText.text` */
-  start: number;
-  end: number;
   tokens: Token[];
-}
-
-/** Lesung über einem Textstück mit Kanji */
-export interface FuriganaPart {
-  /** UTF-16-Offsets im Text */
-  start: number;
-  end: number;
-  /** Lesung in Hiragana, samt der Kana im Textstück: 食べ → たべ */
-  reading: string;
 }
 
 export interface TokenizedText {
@@ -109,7 +88,10 @@ const toHiragana = (text: string) =>
 
 const field = (value: string | undefined) => (value && value !== "*" ? value : "");
 
-export class Tokenizer {
+/** Textanalyse für Japanisch */
+export class Tokenizer implements TextAnalyzer {
+  readonly language = "ja";
+
   private constructor(private readonly lindera: LinderaTokenizer) {}
 
   static async create(): Promise<Tokenizer> {

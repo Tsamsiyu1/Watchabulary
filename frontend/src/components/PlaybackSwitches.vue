@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { showFurigana } from "../furigana";
+import { learningLanguage } from "../settings";
 import { playback, togglePlayback, type PlaybackSettings } from "../playback";
 
 /** Schalter über der Lernkarte. Die für die Szene gibt es nur mit verknüpftem Jellyfin. */
@@ -14,15 +15,18 @@ const sceneSwitches: { key: keyof PlaybackSettings; label: string; hint: string 
   { key: "listening", label: "Listening", hint: "Hear the scene first and see the text only with the answer" },
 ];
 
+const furiganaSwitch = computed(() => ({
+  key: "furigana",
+  label: "Furigana",
+  hint: "Show readings above kanji, also before the answer",
+  on: showFurigana.value,
+  toggle: () => (showFurigana.value = !showFurigana.value),
+}));
+
 const switches = computed(() => [
   ...(props.scenes ? sceneSwitches.map((entry) => ({ ...entry, on: playback.value[entry.key], toggle: () => togglePlayback(entry.key) })) : []),
-  {
-    key: "furigana",
-    label: "Furigana",
-    hint: "Show readings above kanji, also before the answer",
-    on: showFurigana.value,
-    toggle: () => (showFurigana.value = !showFurigana.value),
-  },
+  // Nur Kanji haben eine Lesung
+  ...(learningLanguage.value === "ja" ? [furiganaSwitch.value] : []),
 ]);
 
 function press(toggle: () => void, event: MouseEvent) {

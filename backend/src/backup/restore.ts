@@ -3,15 +3,16 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { learningProgress, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../db/schema.js";
 import { chunks, insertLemma, selectLemmas } from "../import/import-subtitles.js";
-import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import { learningLanguages } from "../languages.js";
+import type { TextAnalyzer } from "../lib/analyzer.js";
+import type { DictionaryEntry } from "../lib/japanese/dictionary.js";
+import type { ToolsFor } from "../lib/language-tools.js";
 import { listStudies, startStudy, studyingMedia, studyingSeason, studyingUnit, type StudyTarget } from "../study/studies.js";
-import { isVisible } from "../users/access.js";
+import { isAllowed } from "../users/access.js";
 import type { Backup, BackupStudy, BackupWord } from "./format.js";
 
 export interface RestoreOptions {
-  tokenizer: Tokenizer;
-  dictionary: Dictionary | null;
+  toolsFor: ToolsFor;
   /** Bisherigen Lernstand verwerfen, statt je Wort den neueren Stand zu behalten */
   replace: boolean;
   /**
@@ -34,7 +35,15 @@ export interface RestoreResult {
   missingMedia: string[];
 }
 
-const lemmaKey = (word: { baseForm: string; pos: string }) => `${word.pos}\u0000${word.baseForm}`;
+const lemmaKey = (word: { language: string; baseForm: string; pos: string }) => `${word.language}\u0000${word.pos}\u0000${word.baseForm}`;
+/** Die Grundformen auf diesem Server, je Sprache gesucht */
+async function findLemmas(db: Db, words: BackupWord[]) {
+  const found: { id: number; language: string; baseForm: string; pos: string }[] = [];
+  for (const language of learningLanguages) {
+    for (const lemma of await selectLemmas(db, language, words.filter((word) => word.language === language))) found.push({ ...lemma, language });
+  }
+  return found;
+}
 const wordKey = (word: BackupWord) => `${lemmaKey(word)}\u0000${word.form?.surface ?? ""}`;
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 /** Die Datenbank speichert Zeiten auf die Sekunde */
@@ -76,19 +85,20 @@ export async function restoreBackup(db: Db, userId: number, backup: Backup, opti
 }
 
 interface MissingLemma {
-  word: Pick<BackupWord, "baseForm" | "pos" | "reading" | "dictionaryForm">;
+  word: Pick<BackupWord, "language" | "baseForm" | "pos" | "reading" | "dictionaryForm">;
   entry: (Pick<DictionaryEntry, "meanings"> & { jmdictId: string | null }) | null;
 }
 /** Grammatik der Formen, die angelegt werden dürfen, nach wordKey */
 type FormGrammar = Map<string, string[]>;
 
 /** Was der Server noch nicht kennt und angelegt werden darf. Schlägt vor der Transaktion im Wörterbuch nach. */
-async function findMissing(db: Db, words: BackupWord[], { tokenizer, dictionary, trusted }: RestoreOptions) {
-  const known = new Set((await selectLemmas(db, words)).map(lemmaKey));
+async function findMissing(db: Db, words: BackupWord[], { toolsFor, trusted }: RestoreOptions) {
+  const known = new Set((await findLemmas(db, words)).map(lemmaKey));
   const missing = new Map<string, MissingLemma>();
   const forms: FormGrammar = new Map();
 
   for (const word of words) {
+    const { tokenizer, dictionary } = await toolsFor(word.language);
     const analyzed = trusted ? null : analyze(tokenizer, word);
     if (!trusted && !analyzed) continue;
     if (word.form) forms.set(wordKey(word), analyzed?.grammar ?? word.form.grammar);
@@ -99,7 +109,7 @@ async function findMissing(db: Db, words: BackupWord[], { tokenizer, dictionary,
     const own = trusted && word.meanings.length > 0;
     const entry = own ? word : ((await dictionary?.lookup(word.baseForm, word.pos, { reading, dictionaryForm })) ?? null);
     missing.set(key, {
-      word: { baseForm: word.baseForm, pos: word.pos, dictionaryForm, reading: reading ?? (own ? null : (entry as DictionaryEntry | null)?.reading) ?? null },
+      word: { language: word.language, baseForm: word.baseForm, pos: word.pos, dictionaryForm, reading: reading ?? (own ? null : (entry as DictionaryEntry | null)?.reading) ?? null },
       entry,
     });
   }
@@ -107,7 +117,7 @@ async function findMissing(db: Db, words: BackupWord[], { tokenizer, dictionary,
 }
 
 /** Das Wort, wie es ein Import anlegen würde. null, wenn die Textanalyse etwas anderes darin sieht. */
-function analyze(tokenizer: Tokenizer, word: BackupWord) {
+function analyze(tokenizer: TextAnalyzer, word: BackupWord) {
   const surface = word.form?.surface ?? word.baseForm;
   const { units } = tokenizer.tokenize(surface);
   const [unit] = units;
@@ -122,7 +132,7 @@ interface Target {
 
 /** Ordnet die Wörter den IDs auf diesem Server zu und legt fehlende Formen an. */
 async function createForms(tx: Db, wanted: Map<string, BackupWord>, allowed: FormGrammar): Promise<Target[]> {
-  const lemmaIds = new Map((await selectLemmas(tx, [...wanted.values()])).map((lemma) => [lemmaKey(lemma), lemma.id]));
+  const lemmaIds = new Map((await findLemmas(tx, [...wanted.values()])).map((lemma) => [lemmaKey(lemma), lemma.id]));
   const values = [...wanted].flatMap(([key, { form, ...word }]) => {
     const lemmaId = lemmaIds.get(lemmaKey(word));
     const grammar = allowed.get(key);
@@ -172,7 +182,7 @@ async function restoreStudies(tx: Db, userId: number, wanted: BackupStudy[]): Pr
 }
 
 async function findStudied(tx: Db, userId: number, study: BackupStudy): Promise<{ mediaId: number; unitId?: number; study: StudyTarget } | null> {
-  const entry = await tx.select({ id: media.id }).from(media).where(and(eq(media.title, study.title), eq(media.type, study.type), isVisible(userId, media.id))).get();
+  const entry = await tx.select({ id: media.id }).from(media).where(and(eq(media.title, study.title), eq(media.type, study.type), eq(media.language, study.language), isAllowed(userId, media.id))).get();
   if (!entry) return null;
   if (study.kind === "series") return { mediaId: entry.id, study: { mediaId: entry.id } };
   if (study.kind === "season") return { mediaId: entry.id, study: { mediaId: entry.id, season: study.season } };

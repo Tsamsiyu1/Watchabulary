@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { lemmaMeanings, lemmas, occurrences, serverSettings, subtitles, wordForms } from "../db/schema.js";
+import { lemmaMeanings, lemmas, media, mediaUnits, occurrences, serverSettings, subtitles, wordForms } from "../db/schema.js";
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import { isPotentialOf, type LearningUnit, type Tokenizer } from "../lib/japanese/tokenize.js";
 
@@ -12,7 +12,7 @@ const KEY = "wordDataVersion";
 const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /**
- * Bringt schon importierte Wörter einmalig auf den Stand der aktuellen
+ * Bringt schon importierte japanische Wörter einmalig auf den Stand der aktuellen
  * Analyse: Grammatik der Formen und der passende Eintrag bei gleich klingenden
  * Wörtern (いる = 居る, nicht 射る). Lernstand und von Hand geänderte
  * Bedeutungen bleiben. Gibt die Zahl der Wörter mit neuer Bedeutung zurück.
@@ -47,7 +47,14 @@ export async function refreshWords(
   const grammar = new Map<number, string[]>();
   const spellings = new Map<number, Map<string, number>>();
   const readings = new Map<number, string | null>();
-  const lines = await db.select({ id: subtitles.id, text: subtitles.text }).from(subtitles).orderBy(asc(subtitles.id)).all();
+  const lines = await db
+    .select({ id: subtitles.id, text: subtitles.text })
+    .from(subtitles)
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .innerJoin(media, eq(mediaUnits.mediaId, media.id))
+    .where(eq(media.language, tokenizer.language))
+    .orderBy(asc(subtitles.id))
+    .all();
   for (const [index, line] of lines.entries()) {
     if (index % 100 === 0) {
       onProgress(Math.floor((index / lines.length) * 50));
@@ -67,7 +74,7 @@ export async function refreshWords(
   }
 
   // 2. Einträge neu wählen, außer jemand hat die Bedeutung von Hand geändert
-  const words = await db.select().from(lemmas).all();
+  const words = await db.select().from(lemmas).where(eq(lemmas.language, tokenizer.language)).all();
   const meanings = new Map<number, string[]>();
   for (const row of await db.select().from(lemmaMeanings).orderBy(asc(lemmaMeanings.position)).all()) {
     meanings.set(row.lemmaId, [...(meanings.get(row.lemmaId) ?? []), row.meaning]);

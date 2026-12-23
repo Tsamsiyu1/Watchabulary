@@ -5,10 +5,13 @@ import { existsSync } from "node:fs";
 
 import type { Db } from "../db/index.js";
 import { BOOK, BOOK_UNIT, learningModes, newCardOrders, themes, type NewCardOrder, type LearningMode, type Theme, type ThemeColors } from "../db/schema.js";
-import { ImportConflictError, importSubtitles, NoJapaneseTextError, replaceSubtitles } from "../import/import-subtitles.js";
+import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageError } from "../import/import-subtitles.js";
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
+import { canLearn, nativeLanguages, toLearningLanguage } from "../languages.js";
+import { EnglishTokenizer } from "../lib/english/tokenize.js";
+import type { ImportWith, ToolsFor } from "../lib/language-tools.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
 import { deleteMedia, deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
@@ -35,12 +38,12 @@ import type { ServerSettings } from "./settings.js";
 import { createPushSender, type PushSender } from "../reminders/push.js";
 import { progressStatuses, setProgress, type ProgressStatus } from "../users/users.js";
 import {
-  getLargePlayer, getLearningMode, getNewCardOrder,
+  getChosenLanguages, getLanguages, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
   getNewCardsPerDay,
   getTheme,
   isThemeColors,
   MAX_NEW_CARDS_PER_DAY,
-  setLargePlayer, setLearningMode, setNewCardOrder,
+  setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay,
   setTheme,
 } from "../users/settings.js";
@@ -60,9 +63,12 @@ import { getOccurrences, getSubtitleContext } from "../vocabulary/occurrences.js
 
 export interface AppDependencies {
   db: Db;
+  /** Textanalyse und Wörterbuch für Japanisch */
   tokenizer: Tokenizer;
   dictionary: Dictionary | null;
-  /** Optional: Installation und Stand des Wörterbuchs für die Server-Einstellungen */
+  /** Englisch-deutsches Wörterbuch */
+  englishDictionary?: Dictionary | null;
+  /** Optional: Installation und Stand der Wörterbücher für die Server-Einstellungen */
   dictionaryService?: DictionaryService;
   /** Gebautes Frontend (frontend/dist), wird unter / ausgeliefert */
   staticDir?: string;
@@ -122,7 +128,25 @@ const optionalNumber = (value: string | undefined) => {
 };
 
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
-  const { db, tokenizer } = deps;
+  const { db } = deps;
+
+  // Die Wörterbücher bei jeder Anfrage lesen, sie können im laufenden Betrieb dazukommen
+  const toolsFor: ToolsFor = async (language) =>
+    language === "en"
+      ? { tokenizer: await EnglishTokenizer.create(), dictionary: deps.englishDictionary ?? null }
+      : { tokenizer: deps.tokenizer, dictionary: deps.dictionary };
+  const importWith: ImportWith = async (language, action) => {
+    const tools = await toolsFor(language);
+    const result = await action(tools);
+    if (!tools.dictionary) deps.dictionaryService?.complete(language);
+    return result;
+  };
+  /** Lesungen über dem Satz einer Lernkarte */
+  const withFurigana = async <T extends { text: string }>(userId: number, examples: T[]) => {
+    const { tokenizer } = await toolsFor(await getLearningLanguage(db, userId));
+    return examples.map((example) => ({ ...example, furigana: tokenizer.furigana(example.text) }));
+  };
+
   // Nicht jede Anfrage protokollieren (Statuscheck alle 30 Sekunden, Videostücke), nur was am Server schiefgeht
   const app = Fastify({ logger: deps.logger ?? false, logController: new LogController({ disableRequestLogging: true }) });
   app.addHook("onError", async (request, _reply, error) => {
@@ -191,18 +215,29 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Einstellungen ---------------------------------------------------
 
-  const settingsOf = async (userId: number) => ({
-    learningMode: await getLearningMode(db, userId),
-    newCardsPerDay: await getNewCardsPerDay(db, userId),
-    newCardOrder: await getNewCardOrder(db, userId),
-    largePlayer: await getLargePlayer(db, userId),
-    ...(await getTheme(db, userId)),
-  });
+  const settingsOf = async (userId: number) => {
+    // null, solange noch nichts gewählt ist. Dann fragt das Frontend gleich nach der ersten Anmeldung.
+    const { native: nativeLanguage, learning: learningLanguage } = await getChosenLanguages(db, userId);
+    return {
+      nativeLanguage,
+      learningLanguage,
+      learningMode: await getLearningMode(db, userId),
+      newCardsPerDay: await getNewCardsPerDay(db, userId),
+      newCardOrder: await getNewCardOrder(db, userId),
+      largePlayer: await getLargePlayer(db, userId),
+      ...(await getTheme(db, userId)),
+    };
+  };
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors } }>("/api/settings", async (request, reply) => {
     const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors } = request.body ?? {};
+    const current = await getLanguages(db, request.userId);
+    const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native));
+    const learning = toLearningLanguage(request.body?.learningLanguage ?? current.learning);
+    if (!native || !learning) return reply.code(400).send({ error: "Unknown language" });
+    if (!canLearn(native, learning)) return reply.code(400).send({ error: "Choose a language to learn that is not your own language" });
     if (mode !== undefined && !isMode(mode)) {
       return reply.code(400).send({ error: `learningMode must be ${learningModes.join(" or ")}` });
     }
@@ -224,6 +259,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (themeColors !== undefined && !isThemeColors(themeColors)) {
       return reply.code(400).send({ error: "themeColors needs background and accent as #rrggbb" });
     }
+    if (request.body?.nativeLanguage !== undefined || request.body?.learningLanguage !== undefined) {
+      await setLanguages(db, request.userId, { native, learning });
+      deps.dictionaryService?.installIfMissing(learning);
+      // Was in dieser Sprache gelernt wird, kann inzwischen neue Folgen haben
+      if (learning !== current.learning) await syncStudies(db, { userId: request.userId });
+    }
     if (mode !== undefined && mode !== (await getLearningMode(db, request.userId))) {
       await setLearningMode(db, request.userId, mode);
       // Formen und Grundformen sind eigene Karten
@@ -243,7 +284,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Vokabeltrainer --------------------------------------------------
 
-  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; prepare?: string; list?: string; dayStart?: string; ahead?: string; lang?: string } };
+  type ReviewQuery = { Querystring: { mediaUnitId?: string; mediaId?: string; season?: string; jlpt?: string; prepare?: string; list?: string; dayStart?: string; ahead?: string } };
 
   /** Lernbereich aus der Anfrage: Modus des Nutzers, optional Episode, Serie, Staffel, JLPT-Stufe, Vokabelliste oder Vorbereitung auf die Episode, Tagesbeginn beim Nutzer. */
   const reviewScope = async (request: { userId: number; query: ReviewQuery["Querystring"] }) => {
@@ -253,7 +294,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     fallback.setHours(0, 0, 0, 0);
     const mode = await getLearningMode(db, request.userId);
     const { jlpt } = request.query;
-    const level = jlpt === "all" ? jlpt : /^[1-5]$/.test(jlpt ?? "") ? Number(jlpt) : null;
+    const level = jlpt === "all" ? jlpt : /^[1-6]$/.test(jlpt ?? "") ? Number(jlpt) : null;
     const listId = request.query.list ? toId(request.query.list) : null;
     const mediaUnitId = request.query.mediaUnitId ? toId(request.query.mediaUnitId) : null;
     const mediaId = request.query.mediaId ? toId(request.query.mediaId) : null;
@@ -271,7 +312,6 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       season: toSeason(request.query.season),
       dayStart: Number.isNaN(dayStart.getTime()) ? fallback : dayStart,
       ahead: Number.isNaN(ahead.getTime()) ? null : ahead,
-      language: request.query.lang ?? "eng",
     };
   };
 
@@ -283,7 +323,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const scope = await reviewScope(request);
     const card = await getNextCard(db, request.userId, scope);
     return {
-      card: card && { ...card, examples: card.examples.map((example) => ({ ...example, furigana: tokenizer.furigana(example.text) })) },
+      card: card && { ...card, examples: await withFurigana(request.userId, card.examples) },
       counts: await getReviewCounts(db, request.userId, scope),
     };
   });
@@ -311,7 +351,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const id = toId(request.params.id);
     if (!id) return reply.code(400).send({ error: "Invalid ID" });
     const example = await getOtherScene(db, request.userId, id, await reviewScope(request), toId(request.query.previous ?? "") ?? undefined);
-    return example ? { ...example, furigana: tokenizer.furigana(example.text) } : reply.code(404).send({ error: "No other scene for this word" });
+    return example ? (await withFurigana(request.userId, [example]))[0] : reply.code(404).send({ error: "No other scene for this word" });
   });
 
   const translator = createLineTranslator(db);
@@ -327,7 +367,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (!id || start === null || end === null) return reply.code(400).send({ error: "Invalid request" });
       if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Word not found" });
       try {
-        return (await translator.line(deps.deepl, id, { start, end })) ?? reply.code(404).send({ error: "Word not found" });
+        return (await translator.line(deps.deepl, id, { start, end }, await getNativeLanguage(db, request.userId))) ?? reply.code(404).send({ error: "Word not found" });
       } catch (error) {
         if (error instanceof DeeplError) return reply.code(502).send({ error: error.message });
         throw error;
@@ -433,6 +473,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     };
   });
 
+  /** Alles Importierte in allen Sprachen, für die Verwaltung */
+  app.get("/api/admin/media", async () => await listMedia(db));
+
   /** Ein ganzes Werk löschen, z. B. ein Buch mit allen Kapiteln */
   app.delete<{ Params: { id: string } }>("/api/media/:id", { onRequest: requireAdmin }, async (request, reply) => {
     const id = toId(request.params.id);
@@ -440,10 +483,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return reply.code(204).send();
   });
 
-  app.get("/api/features", async () => ({
+  app.get("/api/features", async (request) => ({
     tmdb: Boolean(deps.tmdb),
     jellyfin: Boolean(deps.jellyfin),
-    dictionary: deps.dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
+    dictionary: (await toolsFor(await getLearningLanguage(db, request.userId))).dictionary ? "ready" : deps.dictionaryService?.busy ? "loading" : "missing",
     translation: Boolean(deps.deepl),
     bookorbit: Boolean(deps.bookorbit),
   }));
@@ -482,7 +525,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   /** Alle Wörter einer Stufe, die in den Medien vorkommen */
   app.get<{ Params: { level: string } }>("/api/jlpt/:level/vocabulary", async (request, reply) => {
-    if (!/^[1-5]$/.test(request.params.level)) return reply.code(404).send({ error: "Unknown JLPT level" });
+    if (!/^[1-6]$/.test(request.params.level)) return reply.code(404).send({ error: "Unknown level" });
     const mode = await getLearningMode(db, request.userId);
     return { mode, items: await getJlptVocabulary(db, request.userId, mode, Number(request.params.level)) };
   });
@@ -525,12 +568,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const file = await request.file();
     if (!file) return reply.code(400).send({ error: "No file uploaded" });
     const id = toId(request.params.id);
-    if (id && (await getMediaUnit(db, id))?.type === BOOK_UNIT) return reply.code(400).send({ error: "Books have no subtitles" });
+    const unit = id && (await getMediaUnit(db, id));
+    if (!unit) return reply.code(404).send({ error: "Episode not found" });
+    if (unit.type === BOOK_UNIT) return reply.code(400).send({ error: "Books have no subtitles" });
     try {
-      const result = id && (await replaceSubtitles(db, tokenizer, deps.dictionary, id, decodeSubtitleFile(await file.toBuffer())));
+      const content = decodeSubtitleFile(await file.toBuffer(), unit.mediaLanguage);
+      const result = await importWith(unit.mediaLanguage, ({ tokenizer, dictionary }) => replaceSubtitles(db, tokenizer, dictionary, unit.id, content));
       return result || reply.code(404).send({ error: "Episode not found" });
     } catch (error) {
-      if (error instanceof NoJapaneseTextError) return reply.code(422).send({ error: error.message });
+      if (error instanceof WrongLanguageError) return reply.code(422).send({ error: error.message });
       throw error;
     }
   });
@@ -539,7 +585,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   app.get<{
     Params: { id: string };
-    Querystring: { mode?: string; lang?: string; functionWords?: string };
+    Querystring: { mode?: string; functionWords?: string };
   }>("/api/media-units/:id/vocabulary", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
@@ -548,17 +594,17 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const items = await getEpisodeVocabulary(db, id, {
       mode,
       userId: request.userId,
-      language: request.query.lang ?? "eng",
+      language: await getNativeLanguage(db, request.userId),
       includeFunctionWords: request.query.functionWords === "true",
     });
     return { mode, items };
   });
 
   /** Wie viel vom Gesprochenen man versteht und welche Wörter vor dem Schauen am meisten bringen */
-  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>("/api/media-units/:id/comprehension", async (request, reply) => {
+  app.get<{ Params: { id: string } }>("/api/media-units/:id/comprehension", async (request, reply) => {
     const id = toId(request.params.id);
     if (!id || !(await getMediaUnit(db, id, request.userId))) return reply.code(404).send({ error: "Episode not found" });
-    return await getComprehension(db, request.userId, await getLearningMode(db, request.userId), id, request.query.lang);
+    return await getComprehension(db, request.userId, await getLearningMode(db, request.userId), id);
   });
 
   app.get<{ Params: { id: string; kind: string; itemId: string } }>(
@@ -601,13 +647,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
-  registerListRoutes(app, {
-    db,
-    tokenizer,
-    get dictionary() {
-      return deps.dictionary;
-    },
-  });
+  registerListRoutes(app, { db, toolsFor });
 
   // --- Import ----------------------------------------------------------
 
@@ -616,7 +656,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const file = await request.file();
     if (!file) return reply.code(400).send({ error: "No file uploaded" });
 
-    const content = decodeSubtitleFile(await file.toBuffer());
+    const data = await file.toBuffer();
     const field = (name: string) => {
       const value = file.fields[name];
       return value && !Array.isArray(value) && value.type === "field" ? String(value.value) : undefined;
@@ -628,12 +668,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const type = field("type") || "anime";
     if (type === BOOK) return reply.code(400).send({ error: "Books are imported from EPUB and MOBI files" });
 
+    const language = toLearningLanguage(field("language") || (await getLearningLanguage(db, request.userId)));
+    if (!language) return reply.code(400).send({ error: "Unknown language" });
+
     const season = optionalNumber(field("season"));
     const number = optionalNumber(field("episode"));
 
     try {
-      const result = await importSubtitles(db, tokenizer, deps.dictionary, {
-        content,
+      const result = await importWith(language, ({ tokenizer, dictionary }) => importSubtitles(db, tokenizer, dictionary, {
+        content: decodeSubtitleFile(data, language),
         media: { title, type },
         unit: {
           type: number === null ? "movie" : "episode",
@@ -642,7 +685,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
           title: field("unitTitle")?.trim() || null,
         },
         replace: field("replace") === "true",
-      });
+      }));
       // Poster im Hintergrund von TMDB holen, falls noch keins da ist, danach die Altersfreigabe zum selben Eintrag
       const entry = await getMedia(db, result.mediaId);
       if (tmdb && entry) {
@@ -656,16 +699,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (error instanceof ImportConflictError) {
         return reply.code(409).send({ error: error.message, mediaUnitId: error.mediaUnitId });
       }
+      if (error instanceof WrongLanguageError) return reply.code(422).send({ error: error.message });
       throw error;
     }
   });
 
   registerBookRoutes(app, {
     db,
-    tokenizer,
-    get dictionary() {
-      return deps.dictionary;
-    },
+    importWith,
     get bookorbit() {
       return deps.bookorbit ?? null;
     },
@@ -674,22 +715,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   // --- Backup und Anki -------------------------------------------------
 
-  registerBackupRoutes(app, {
-    db,
-    tokenizer,
-    get dictionary() {
-      return deps.dictionary;
-    },
-  });
+  registerBackupRoutes(app, { db, toolsFor });
 
   // --- Jellyfin -------------------------------------------------------
 
   await registerJellyfinRoutes(app, {
     db,
-    tokenizer,
-    get dictionary() {
-      return deps.dictionary;
-    },
+    importWith,
     requireAdmin,
     rateNewTitle,
     get jellyfin() {
@@ -718,9 +750,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     settings: deps.settings ?? null,
     ratingSources,
     dictionaryService: deps.dictionaryService,
-    get dictionary() {
-      return deps.dictionary;
-    },
+    toolsFor,
   });
 
   // --- Erinnerungen ---------------------------------------------------

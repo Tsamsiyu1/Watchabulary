@@ -4,7 +4,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "./index.js";
 import * as schema from "./schema.js";
 
-/** Reihenfolge nach Fremdschlüsseln. Es fehlt nur jlpt_words, die Liste lädt jede Datenbank selbst. */
+/** Reihenfolge nach Fremdschlüsseln. Es fehlen nur jlpt_words und cefr_words, diese Listen lädt jede Datenbank selbst. */
 export const copiedTables: SQLiteTable[] = [
   schema.users,
   schema.serverSettings,

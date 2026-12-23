@@ -12,10 +12,13 @@ import {
   wordForms,
   type LearningMode,
 } from "../db/schema.js";
-import { insertLemma, JAPANESE, selectLemmas } from "../import/import-subtitles.js";
-import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
-import type { GrammarTag } from "../lib/japanese/grammar.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import type { LanguageTools, ToolsFor } from "../lib/language-tools.js";
+import type { TextAnalyzer } from "../lib/analyzer.js";
+import { isLineIn } from "../lib/text-language.js";
+import { pickMeanings, type LearningLanguage, type NativeLanguage } from "../languages.js";
+import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
+import { insertLemma, selectLemmas } from "../import/import-subtitles.js";
+import type { DictionaryEntry } from "../lib/japanese/dictionary.js";
 import { sourceLabel } from "../review/review.js";
 import { isVisible } from "../users/access.js";
 import { describeWords, type JlptVocabularyItem } from "../vocabulary/jlpt-vocabulary.js";
@@ -44,6 +47,8 @@ export interface ListDetails {
 
 export interface VocabularyList extends ListDetails {
   id: number;
+  /** Sprache der Wörter */
+  language: LearningLanguage;
   words: number;
   /** Lernstand der Wörter, wie in der JLPT-Übersicht gezählt */
   learned: number;
@@ -79,19 +84,21 @@ export interface NewListWord {
 
 export interface AddResult {
   added: number;
-  /** Schon in der Liste oder kein japanisches Wort */
+  /** Schon in der Liste oder kein Wort in der Sprache der Liste */
   skipped: number;
 }
 
 /** Wortarten, die der Tokenizer vergibt */
-const POS = new Set(["NOUN", "PRON", "VERB", "ADJ", "ADV", "PARTICLE", "CONJ", "DET", "PREFIX", "SUFFIX", "INTJ"]);
+const POS = new Set(["NOUN", "PRON", "VERB", "ADJ", "ADV", "PARTICLE", "CONJ", "DET", "PREFIX", "SUFFIX", "INTJ", "PREP", "NUM"]);
 
+/** Listen in der Lernsprache des Nutzers, mit `id` nur diese, egal in welcher Sprache */
 export async function getLists(db: Db, userId: number, mode: LearningMode, id?: number): Promise<VocabularyList[]> {
   const progress =
     mode === "lemma"
       ? sql`LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.lemma_id = lw.lemma_id`
       : sql`LEFT JOIN word_forms wf ON wf.lemma_id = lw.lemma_id
             LEFT JOIN learning_progress lp ON lp.user_id = ${userId} AND lp.form_id = wf.id`;
+  const language = await getLearningLanguage(db, userId);
   return await db.rows<VocabularyList>(sql`
     WITH per_word AS (
       SELECT lw.list_id, lw.id,
@@ -101,13 +108,13 @@ export async function getLists(db: Db, userId: number, mode: LearningMode, id?: 
         ${id === undefined ? sql`` : sql`AND lw.list_id = ${id}`}
       GROUP BY lw.list_id, lw.id
     )
-    SELECT vl.id, vl.name, vl.description, vl.author, count(per_word.id) AS words,
+    SELECT vl.id, vl.language, vl.name, vl.description, vl.author, count(per_word.id) AS words,
       count(*) FILTER (WHERE best = 3) AS learned,
       count(*) FILTER (WHERE best = 2) AS learning,
       count(*) FILTER (WHERE best = 1) AS planned
     FROM vocabulary_lists vl LEFT JOIN per_word ON per_word.list_id = vl.id
-    WHERE vl.user_id = ${userId} ${id === undefined ? sql`` : sql`AND vl.id = ${id}`}
-    GROUP BY vl.id, vl.name, vl.description, vl.author
+    WHERE vl.user_id = ${userId} ${id === undefined ? sql`AND vl.language = ${language}` : sql`AND vl.id = ${id}`}
+    GROUP BY vl.id, vl.language, vl.name, vl.description, vl.author
     ORDER BY vl.id DESC
   `);
 }
@@ -119,8 +126,10 @@ export async function getOwnList(db: Db, userId: number, id: number) {
   return list;
 }
 
+/** Neue Liste für Wörter der aktuellen Lernsprache */
 export async function createList(db: Db, userId: number, details: ListDetails): Promise<number> {
-  return (await db.insert(vocabularyLists).values({ ...details, userId }).returning({ id: vocabularyLists.id }).get()).id;
+  const language = await getLearningLanguage(db, userId);
+  return (await db.insert(vocabularyLists).values({ ...details, userId, language }).returning({ id: vocabularyLists.id }).get()).id;
 }
 
 export async function updateList(db: Db, userId: number, id: number, { name, description, author }: ListDetails): Promise<void> {
@@ -160,16 +169,16 @@ export async function getListWords(db: Db, userId: number, mode: LearningMode, l
 }
 
 /** Bedeutungen der Grundformen, wie die Vokabelliste sie zeigt */
-async function dictionaryMeanings(db: Db, lemmaIds: number[]): Promise<Map<number, string[]>> {
-  const meanings = new Map<number, string[]>();
+async function dictionaryMeanings(db: Db, lemmaIds: number[], native: NativeLanguage): Promise<Map<number, string[]>> {
+  const all = new Map<number, { language: string; meaning: string }[]>();
   const rows = await db
-    .select({ lemmaId: lemmaMeanings.lemmaId, meaning: lemmaMeanings.meaning })
+    .select({ lemmaId: lemmaMeanings.lemmaId, language: lemmaMeanings.language, meaning: lemmaMeanings.meaning })
     .from(lemmaMeanings)
-    .where(and(inArray(lemmaMeanings.lemmaId, lemmaIds), eq(lemmaMeanings.language, "eng")))
+    .where(inArray(lemmaMeanings.lemmaId, lemmaIds))
     .orderBy(asc(lemmaMeanings.position))
     .all();
-  for (const { lemmaId, meaning } of rows) meanings.set(lemmaId, [...(meanings.get(lemmaId) ?? []), meaning]);
-  return meanings;
+  for (const row of rows) all.set(row.lemmaId, [...(all.get(row.lemmaId) ?? []), row]);
+  return new Map([...all].map(([lemmaId, meanings]) => [lemmaId, pickMeanings(meanings, native)]));
 }
 
 /** Was von den Angaben zum Wort abweicht und deshalb in der Liste stehen muss. */
@@ -194,7 +203,7 @@ interface Analysis {
 }
 
 /** Grundform und Wortart. Was aus mehreren Wörtern besteht (影分身の術, 気をつける), bleibt als Ausdruck ganz. */
-function analyze(tokenizer: Tokenizer, text: string): Analysis {
+function analyze(tokenizer: TextAnalyzer, text: string): Analysis {
   const [unit, ...more] = tokenizer.tokenize(text).units;
   if (unit && more.length === 0 && unit.surface === text) {
     return { baseForm: unit.baseForm, pos: unit.pos, reading: unit.reading, dictionaryForm: unit.dictionaryForm };
@@ -216,19 +225,21 @@ const keyOf = ({ baseForm, pos }: { baseForm: string; pos: string }) => `${pos}\
  */
 export async function prepareWords(
   db: Db,
-  { tokenizer, dictionary }: { tokenizer: Tokenizer; dictionary: Dictionary | null },
+  { tokenizer, dictionary }: LanguageTools,
   words: NewListWord[],
+  native: NativeLanguage,
 ): Promise<(tx: Db, listId: number) => Promise<AddResult>> {
+  const { language } = tokenizer;
   const wanted = words.flatMap((given) => {
     const text = given.word.normalize("NFC").trim();
-    if (!JAPANESE.test(text)) return [];
+    if (!isLineIn(language, text)) return [];
     const found = analyze(tokenizer, text);
     if (!given.pos || !POS.has(given.pos)) return { given, lemma: found };
     // Aus einer Datei: Das Wort steht schon in der Grundform
     return { given, lemma: { ...(found.baseForm === text ? found : { baseForm: text, reading: null, dictionaryForm: null }), pos: given.pos } };
   });
 
-  const known = new Set((await selectLemmas(db, wanted.map(({ lemma }) => lemma))).map(keyOf));
+  const known = new Set((await selectLemmas(db, language, wanted.map(({ lemma }) => lemma))).map(keyOf));
   const missing = new Map(wanted.filter(({ lemma }) => !known.has(keyOf(lemma))).map(({ lemma }) => [keyOf(lemma), lemma]));
   const entries = new Map<string, DictionaryEntry | null>();
   for (const [key, { baseForm, pos, ...hint }] of missing) {
@@ -238,17 +249,17 @@ export async function prepareWords(
   return async (tx, listId) => {
     for (const [key, lemma] of missing) {
       const entry = entries.get(key) ?? null;
-      await insertLemma(tx, { ...lemma, reading: lemma.reading ?? entry?.reading ?? null }, entry);
+      await insertLemma(tx, { ...lemma, language, reading: lemma.reading ?? entry?.reading ?? null }, entry);
     }
-    const stored = new Map((await selectLemmas(tx, wanted.map(({ lemma }) => lemma))).map((row) => [keyOf(row), row]));
+    const stored = new Map((await selectLemmas(tx, language, wanted.map(({ lemma }) => lemma))).map((row) => [keyOf(row), row]));
     const lemmaIds = [...new Set(wanted.map(({ lemma }) => stored.get(keyOf(lemma))!.id))];
     // Beim Lernen nach Formen braucht jedes Wort eine Form, auch ohne Fundstelle
     for (const { lemma } of wanted) {
       const [unit] = tokenizer.tokenize(lemma.baseForm).units;
-      const grammar: GrammarTag[] = unit?.surface === lemma.baseForm ? unit.grammar : [];
+      const grammar = unit?.surface === lemma.baseForm ? unit.grammar : [];
       await tx.insert(wordForms).values({ lemmaId: stored.get(keyOf(lemma))!.id, surface: lemma.baseForm, grammar }).onConflictDoNothing().run();
     }
-    const dictionaryOf = await dictionaryMeanings(tx, lemmaIds);
+    const dictionaryOf = await dictionaryMeanings(tx, lemmaIds, native);
     return await append(
       tx,
       listId,
@@ -262,9 +273,9 @@ export async function prepareWords(
 }
 
 /** Hängt Wörter an die Liste an. Unbekannte legt es als Grundform an, mit den Angaben aus dem Wörterbuch. */
-export async function addWords(db: Db, deps: Parameters<typeof prepareWords>[1], userId: number, listId: number, words: NewListWord[]): Promise<AddResult> {
-  await getOwnList(db, userId, listId);
-  const write = await prepareWords(db, deps, words);
+export async function addWords(db: Db, toolsFor: ToolsFor, userId: number, listId: number, words: NewListWord[]): Promise<AddResult> {
+  const { language } = await getOwnList(db, userId, listId);
+  const write = await prepareWords(db, await toolsFor(language), words, await getNativeLanguage(db, userId));
   return await db.transaction((tx) => write(tx, listId));
 }
 
@@ -275,7 +286,7 @@ export async function addVocabulary(
   listId: number,
   items: { kind: LearningMode; ids: number[]; mediaUnitId?: number },
 ): Promise<AddResult> {
-  await getOwnList(db, userId, listId);
+  const { language } = await getOwnList(db, userId, listId);
   const unit =
     items.mediaUnitId === undefined
       ? undefined
@@ -293,8 +304,8 @@ export async function addVocabulary(
       : { title: unit.title, season: unit.season, episode: unit.episode };
   const rows =
     items.kind === "form"
-      ? await db.select({ id: wordForms.id, lemmaId: wordForms.lemmaId }).from(wordForms).where(inArray(wordForms.id, items.ids)).all()
-      : await db.select({ id: lemmas.id, lemmaId: lemmas.id }).from(lemmas).where(inArray(lemmas.id, items.ids)).all();
+      ? await db.select({ id: wordForms.id, lemmaId: wordForms.lemmaId }).from(wordForms).innerJoin(lemmas, eq(wordForms.lemmaId, lemmas.id)).where(and(inArray(wordForms.id, items.ids), eq(lemmas.language, language))).all()
+      : await db.select({ id: lemmas.id, lemmaId: lemmas.id }).from(lemmas).where(and(inArray(lemmas.id, items.ids), eq(lemmas.language, language))).all();
   const lemmaOf = new Map(rows.map((row) => [row.id, row.lemmaId]));
   const words = [...new Set(items.ids.flatMap((id) => lemmaOf.get(id) ?? []))];
   return await db.transaction((tx) =>
@@ -351,7 +362,7 @@ export async function updateListWord(
     .where(isEntry(listId, id))
     .get();
   if (!lemma) throw new ListError("Word not found", 404);
-  const dictionary = (await dictionaryMeanings(db, [lemma.id])).get(lemma.id);
+  const dictionary = (await dictionaryMeanings(db, [lemma.id], await getNativeLanguage(db, userId))).get(lemma.id);
   await db
     .update(vocabularyListWords)
     .set({ ...ownValues(change, lemma, dictionary), note: change.note.trim() })

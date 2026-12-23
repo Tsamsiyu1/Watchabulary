@@ -7,7 +7,7 @@ const TRAILING = /[。！？!?｡…‥―—～〜♪♥♡]/;
 const LONG = 90;
 
 /**
- * Zerlegt einen Absatz in Sätze. Wörtliche Rede bleibt möglichst ganz: 「待って。行く！」と言った。 ist ein Satz. Nur
+ * Zerlegt einen japanischen Absatz in Sätze. Wörtliche Rede bleibt möglichst ganz: 「待って。行く！」と言った。 ist ein Satz. Nur
  * lange Reden werden auch an den Satzzeichen darin getrennt.
  */
 export function splitSentences(paragraph: string): string[] {

@@ -2,10 +2,18 @@ import { count, countDistinct, desc, eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { media, mediaUnits, subtitles, users } from "../db/schema.js";
+import type { LearningLanguage } from "../languages.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
-import { JLPT_LEVELS } from "../vocabulary/jlpt.js";
+import { levelsOf } from "../vocabulary/jlpt.js";
 import { lemmaHasMeaning, stageOf } from "../vocabulary/learnable.js";
 import { addDays, historyUntil, learningDayIn, reviewsByDay, sumByDay, totalReviews, type ReviewDay } from "./stats.js";
+
+interface LevelCoverage {
+  level: number;
+  listTotal: number;
+  inMedia: number;
+  learned: number;
+}
 
 /** Zahlen über alle Nutzer für den Adminbereich. Wörter sind Grundformen, gezählt wie unter „Words“. */
 export interface ServerStats {
@@ -27,7 +35,9 @@ export interface ServerStats {
     types: { type: string; titles: number; units: number }[];
   };
   /** `inMedia` wie in der JLPT-Übersicht, `learned` von mindestens einem Nutzer */
-  jlpt: { level: number; listTotal: number; inMedia: number; learned: number }[];
+  jlpt: LevelCoverage[];
+  /** Dasselbe für englische Wörter, 6 = A1 bis 1 = C2 */
+  cefr: LevelCoverage[];
   learning: {
     users: number;
     /** Nutzer mit mindestens einer Wiederholung in den letzten Lerntagen, heute eingeschlossen */
@@ -59,7 +69,7 @@ const wordsInMedia = sql`
     GROUP BY coalesce(lp.lemma_id, wf.lemma_id)
   ),
   words AS (
-    SELECT l.id, l.pos, used.forms, coalesce(progress.best, 0) AS best
+    SELECT l.id, l.language, l.pos, used.forms, coalesce(progress.best, 0) AS best
     FROM used JOIN lemmas l ON l.id = used.id LEFT JOIN progress ON progress.id = l.id
     WHERE NOT l.removed
   )`;
@@ -75,14 +85,24 @@ export async function getServerStats(db: Db, { timeZone, now = new Date() }: { t
     FROM words WHERE words.pos NOT IN (${functionWords})
   `);
 
-  const covered = await db.rows<{ level: number; inMedia: number; learned: number }>(sql`
+  const covered = await db.rows<{ language: LearningLanguage; level: number; inMedia: number; learned: number }>(sql`
     WITH ${wordsInMedia}
-    SELECT lj.level AS level, count(*) AS "inMedia", count(*) FILTER (WHERE best = 2) AS learned
+    SELECT words.language, lj.level AS level, count(*) AS "inMedia", count(*) FILTER (WHERE best = 2) AS learned
     FROM words JOIN lemma_jlpt lj ON lj.lemma_id = words.id
     WHERE lj.level IS NOT NULL
-    GROUP BY lj.level
+    GROUP BY words.language, lj.level
   `);
-  const lists = await db.rows<{ level: number; total: number }>(sql`SELECT level, count(*) AS total FROM jlpt_words GROUP BY level`);
+  const lists = await db.rows<{ language: LearningLanguage; level: number; total: number }>(sql`
+    SELECT 'ja' AS language, level, count(*) AS total FROM jlpt_words GROUP BY level
+    UNION ALL SELECT 'en', level, count(*) FROM cefr_words GROUP BY level
+  `);
+
+  const coverage = (language: LearningLanguage): LevelCoverage[] =>
+    levelsOf(language).map((level) => {
+      const is = (row: { language: LearningLanguage; level: number }) => row.language === language && row.level === level;
+      const row = covered.find(is);
+      return { level, listTotal: lists.find(is)?.total ?? 0, inMedia: row?.inMedia ?? 0, learned: row?.learned ?? 0 };
+    });
 
   const types = await db
     .select({ type: media.type, titles: countDistinct(media.id), units: count(mediaUnits.id) })
@@ -106,15 +126,8 @@ export async function getServerStats(db: Db, { timeZone, now = new Date() }: { t
   return {
     vocabulary,
     library: { lines: (await db.select({ count: count() }).from(subtitles).get())?.count ?? 0, types },
-    jlpt: JLPT_LEVELS.map((level) => {
-      const row = covered.find((r) => r.level === level);
-      return {
-        level,
-        listTotal: lists.find((list) => list.level === level)?.total ?? 0,
-        inMedia: row?.inMedia ?? 0,
-        learned: row?.learned ?? 0,
-      };
-    }),
+    jlpt: coverage("ja"),
+    cefr: coverage("en"),
     learning: {
       users: (await db.select({ count: count() }).from(users).get())?.count ?? 0,
       activeLast7Days: activeLast(7),

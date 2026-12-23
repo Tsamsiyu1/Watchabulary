@@ -9,7 +9,7 @@ import ModeToggle from "./components/ModeToggle.vue";
 import { showBadge } from "./install";
 import { loadReminder } from "./reminder";
 import { closeScene, currentScene } from "./scene";
-import { dueCounts, learningMode, loadSettings, saveLearningMode } from "./settings";
+import { dueCounts, forgetSettings, languagesChosen, learningMode, saveLearningMode, settingsOf } from "./settings";
 import { useSignOut } from "./sign-out";
 import { videosAllowed } from "./videos";
 
@@ -22,8 +22,8 @@ const ScenePlayer = defineAsyncComponent(() => import("./components/ScenePlayer.
 watch(
   () => currentUser.value?.id,
   (id) => {
-    if (!id) return;
-    loadSettings();
+    if (!id) return forgetSettings();
+    settingsOf(id).catch(() => {});
     loadReminder().catch(() => {});
   },
   { immediate: true },
@@ -37,12 +37,12 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
 </script>
 
 <template>
-  <header :class="['topbar', { 'signed-in': currentUser }]">
+  <header :class="['topbar', { 'signed-in': currentUser && languagesChosen }]">
     <RouterLink to="/" class="brand">
       <span class="brand-mark">見</span>
       Watchabulary
     </RouterLink>
-    <div v-if="currentUser" class="topbar-setting">
+    <div v-if="currentUser && languagesChosen" class="topbar-setting">
       <RouterLink to="/review" class="review-link">
         Review<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
       </RouterLink>
@@ -64,10 +64,10 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
   </header>
   <main class="container">
     <!-- Nicht beim Lernen, dort gehört der Platz der Karte -->
-    <InstallOffer v-if="route.name && route.name !== 'review'" />
+    <InstallOffer v-if="route.name && route.name !== 'review' && languagesChosen" />
     <RouterView />
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
-  <BottomNav v-if="currentUser && route.name !== 'review'" :due="dueTotal" />
+  <BottomNav v-if="currentUser && languagesChosen && route.name !== 'review'" :due="dueTotal" />
   <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>

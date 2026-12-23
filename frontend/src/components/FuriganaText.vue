@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { learningLanguage } from "../settings";
+
 const props = defineProps<{ text: string; reading: string | null }>();
 
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
@@ -37,5 +39,5 @@ const parts = computed(() => {
 </script>
 
 <template>
-  <span lang="ja" class="furigana">{{ parts.before }}<ruby v-if="parts.base">{{ parts.base }}<rt>{{ parts.ruby }}</rt></ruby>{{ parts.after }}</span>
+  <span :lang="learningLanguage" class="furigana">{{ parts.before }}<ruby v-if="parts.base">{{ parts.base }}<rt>{{ parts.ruby }}</rt></ruby>{{ parts.after }}</span>
 </template>

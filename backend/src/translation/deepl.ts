@@ -1,8 +1,13 @@
+import type { LearningLanguage, NativeLanguage } from "../languages.js";
+
 /**
  * Client für die DeepL-API (https://developers.deepl.com).
- * Übersetzt Japanisch ins Englische, auf Wunsch mit Kontext. Der Kontext
+ * Übersetzt aus einer Lernsprache in die eigene Sprache, auf Wunsch mit Kontext. Der Kontext
  * selbst wird nicht übersetzt und zählt nicht zum Kontingent.
  */
+const SOURCE_LANGUAGES: Record<LearningLanguage, string> = { ja: "JA", en: "EN" };
+const TARGET_LANGUAGES: Record<NativeLanguage, string> = { de: "DE", en: "EN-US" };
+
 const HOSTS = { free: "https://api-free.deepl.com", pro: "https://api.deepl.com" } as const;
 
 /** Nach aufgebrauchtem Kontingent so lange nicht mehr anfragen */
@@ -64,11 +69,11 @@ export function createDeeplClient(options: { apiKey: string; fetch?: typeof fetc
   }
 
   return {
-    async translate(text: string, context: string): Promise<string> {
+    async translate(text: string, context: string, languages: { from: LearningLanguage; to: NativeLanguage }): Promise<string> {
       const { translations } = await request<{ translations?: { text: string }[] }>("/translate", {
         text: [text],
-        source_lang: "JA",
-        target_lang: "EN-US",
+        source_lang: SOURCE_LANGUAGES[languages.from],
+        target_lang: TARGET_LANGUAGES[languages.to],
         context,
         // Eine Untertitelzeile bleibt ein Stück
         split_sentences: "0",

@@ -2,6 +2,7 @@ import { asc, eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, lemmaMeanings, lemmas, media, mediaUnits, reviewLogs, studies, users, wordForms } from "../db/schema.js";
+import { DEFAULT_LEARNING_LANGUAGE } from "../languages.js";
 import { BACKUP_FORMAT, BACKUP_VERSION, type Backup, type BackupWord } from "./format.js";
 
 /** Lernstand, Verlauf, Einstellungen und gelernte Serien eines Nutzers. Untertitel und Konto gehören nicht dazu. */
@@ -33,7 +34,7 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
     }
 
     const studied = await tx
-      .select({ title: media.title, type: media.type, kind: studies.kind, season: studies.season, unitSeason: mediaUnits.season, number: mediaUnits.number })
+      .select({ language: media.language, title: media.title, type: media.type, kind: studies.kind, season: studies.season, unitSeason: mediaUnits.season, number: mediaUnits.number })
       .from(studies)
       .innerJoin(media, eq(media.id, studies.mediaId))
       .leftJoin(mediaUnits, eq(mediaUnits.id, studies.mediaUnitId))
@@ -43,19 +44,23 @@ export async function createBackup(db: Db, userId: number, now = new Date()): Pr
 
     return {
       format: BACKUP_FORMAT,
-      version: BACKUP_VERSION,
+      // Mit nur japanischen Wörtern lesen es auch ältere Server
+      version: rows.some(({ lemma }) => lemma.language !== DEFAULT_LEARNING_LANGUAGE) || studied.some((study) => study.language !== DEFAULT_LEARNING_LANGUAGE) ? BACKUP_VERSION : 1,
       createdAt: now.toISOString(),
       settings: {
         learningMode: user.learningMode,
         newCardsPerDay: user.newCardsPerDay,
         newCardOrder: user.newCardOrder,
         largePlayer: user.largePlayer,
+        nativeLanguage: user.nativeLanguage ?? undefined,
+        learningLanguage: user.learningLanguage ?? undefined,
       },
       studies: studied.map(({ unitSeason, ...study }) => ({ ...study, season: study.kind === "episode" ? unitSeason : study.season })),
       words: rows
         // Vom JLPT-Modus nur vorgemerkt, siehe study/jlpt-cards.ts
         .filter(({ progress }) => progress.status !== "new" || progress.lastSeenAt)
         .map(({ progress, lemma, form }) => ({
+          language: lemma.language,
           baseForm: lemma.baseForm,
           pos: lemma.pos,
           reading: lemma.reading,

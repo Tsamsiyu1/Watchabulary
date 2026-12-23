@@ -7,7 +7,7 @@ import ProgressBar from "../components/ProgressBar.vue";
 import StudyBar from "../components/StudyBar.vue";
 import StudyButton from "../components/StudyButton.vue";
 import { currentUser } from "../auth";
-import { learningMode } from "../settings";
+import { learningLanguage, learningMode } from "../settings";
 
 const props = defineProps<{ id: number }>();
 
@@ -114,7 +114,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
         <RouterLink to="/" class="back">← Library</RouterLink>
         <h1>{{ media.title }}</h1>
         <p v-if="book" class="muted">
-          <span v-if="media.author" lang="ja">{{ media.author }} · </span>{{ countLabel(media.units.length, "chapter") }}
+          <span v-if="media.author" :lang="learningLanguage">{{ media.author }} · </span>{{ countLabel(media.units.length, "chapter") }}
         </p>
         <p v-else class="muted">
           {{ seasons.length }} {{ seasons.length === 1 ? "season" : "seasons" }} · {{ media.units.length }}
@@ -152,7 +152,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
       <ol class="card chapter-list">
         <li v-for="unit in currentSeason?.units" :key="unit.id">
           <RouterLink :to="{ name: 'episode', params: { id: unit.id } }">
-            <strong lang="ja">{{ unitLabel(unit) }}</strong>
+            <strong :lang="learningLanguage">{{ unitLabel(unit) }}</strong>
             <span class="muted">
               {{ countLabel(unit.subtitleCount, "sentence") }}<template v-if="unit.progress"> · {{ unit.progress.learned }} / {{ unit.progress.total - unit.progress.ignored }} {{ vocabWord }} learned</template>
             </span>

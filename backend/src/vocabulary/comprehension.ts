@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import type { LearningMode } from "../db/schema.js";
+import { getNativeLanguage } from "../users/settings.js";
 import { addMeanings, FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { cardStateOf, lemmaIsLearnable, stageOf, type Stage } from "./learnable.js";
@@ -20,7 +21,7 @@ export interface PreparationWord {
   /** So oft fällt das Wort in der Folge, alle Formen zusammen */
   occurrenceCount: number;
   stage: Stage;
-  /** JLPT-Stufe der Grundform (5 = N5 … 1 = N1), sonst null */
+  /** JLPT- bzw. CEFR-Stufe der Grundform, sonst null */
   jlpt: number | null;
 }
 
@@ -143,7 +144,6 @@ export async function getComprehension(
   userId: number,
   mode: LearningMode,
   mediaUnitId: number,
-  language = "eng",
 ): Promise<Comprehension> {
   const { total, understood, words } = await rankWords(db, userId, mode, mediaUnitId);
   const described = words.map(({ form, stage, count }) => ({
@@ -160,7 +160,7 @@ export async function getComprehension(
     occurrenceCount: count,
     stage,
   }));
-  if (described.length) await addMeanings(db, mode, described, language);
+  if (described.length) await addMeanings(db, mode, described, await getNativeLanguage(db, userId));
   const jlpt = await jlptLevelsFor(db, described.map((word) => word.lemmaId));
 
   const percent = (count: number) => (total > 0 ? Math.floor((count / total) * 100) : 0);

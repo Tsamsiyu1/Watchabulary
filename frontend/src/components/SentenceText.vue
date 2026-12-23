@@ -3,6 +3,7 @@ import { computed } from "vue";
 
 import type { ReviewExample } from "../api/client";
 import { showFurigana } from "../furigana";
+import { learningLanguage } from "../settings";
 import FuriganaText from "./FuriganaText.vue";
 
 /** Beispielsatz mit hervorgehobenem Wort, auf Wunsch mit Furigana. Mit `wordOnly` nur das Wort, mit `gap` eine Lücke an seiner Stelle. */
@@ -33,7 +34,7 @@ const after = computed(() => pieces(props.example.positionEnd, props.example.tex
 </script>
 
 <template>
-  <span lang="ja"
+  <span :lang="learningLanguage"
     ><template v-if="!wordOnly"><FuriganaText v-for="(piece, i) in before" :key="i" v-bind="piece" /></template
     ><mark v-if="gap" aria-label="missing word">＿＿＿</mark
     ><component v-else :is="wordOnly ? 'span' : 'mark'"><FuriganaText v-for="(piece, i) in word" :key="i" v-bind="piece" /></component

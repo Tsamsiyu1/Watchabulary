@@ -9,6 +9,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, nativeLanguages } from "../languages.js";
+
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })
     .notNull()
@@ -63,6 +65,9 @@ export const users = sqliteTable("users", {
   learningMode: text("learning_mode", { enum: learningModes })
     .notNull()
     .default("form"),
+  /** Eigene Sprache und Lernsprache, leer = noch nicht gewählt. Danach fragt das Frontend nach der ersten Anmeldung. */
+  nativeLanguage: text("native_language", { enum: nativeLanguages }),
+  learningLanguage: text("learning_language", { enum: learningLanguages }),
   /** Administrator: das erste Konto, angelegt bei der Einrichtung */
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   /** Höchstens so viele neue Karten pro Tag im Vokabeltrainer */
@@ -70,7 +75,7 @@ export const users = sqliteTable("users", {
   /** Heute zusätzlich zum Tageslimit gewünschte neue Karten, gilt nur am Tag von extraNewCardsAt */
   extraNewCards: integer("extra_new_cards").notNull().default(0),
   extraNewCardsAt: timestamp("extra_new_cards_at"),
-  /** Reihenfolge neuer Karten: wie sie vorkommen, nach JLPT-Stufe (N5 zuerst) oder die häufigsten zuerst */
+  /** Reihenfolge neuer Karten: wie sie vorkommen, nach Stufe (N5 bzw. A1 zuerst) oder die häufigsten zuerst */
   newCardOrder: text("new_card_order", { enum: newCardOrders }).notNull().default("appearance"),
   /** Video im Trainer über die ganze Breite der Karte */
   largePlayer: integer("large_player", { mode: "boolean" }).notNull().default(false),
@@ -190,7 +195,7 @@ export const media = sqliteTable(
     title: text("title").notNull(),
     /** z. B. "anime", "series", "movie", "book" */
     type: text("type").notNull(),
-    language: text("language").notNull().default("ja"),
+    language: text("language", { enum: learningLanguages }).notNull().default(DEFAULT_LEARNING_LANGUAGE),
     /** Serie bzw. Film in Jellyfin (für Poster) */
     jellyfinItemId: text("jellyfin_item_id"),
     /** Eintrag bei TMDB ("tv" oder "movie") und Posterpfad (image.tmdb.org) */
@@ -209,7 +214,7 @@ export const media = sqliteTable(
     ageRatingSource: text("age_rating_source", { enum: ageRatingSources }),
     createdAt: createdAt(),
   },
-  (table) => [uniqueIndex("media_title_type_idx").on(table.title, table.type)],
+  (table) => [uniqueIndex("media_title_type_language_idx").on(table.title, table.type, table.language)],
 );
 
 /** Bibliotheken (media.type), die ein Nutzer sieht. Gilt nur ohne users.all_libraries. */
@@ -318,6 +323,7 @@ export const lemmas = sqliteTable(
   "lemmas",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    language: text("language", { enum: learningLanguages }).notNull().default(DEFAULT_LEARNING_LANGUAGE),
     baseForm: text("base_form").notNull(),
     pos: text("pos").notNull(),
     reading: text("reading"),
@@ -335,7 +341,7 @@ export const lemmas = sqliteTable(
     createdAt: createdAt(),
   },
   (table) => [
-    uniqueIndex("lemmas_base_form_pos_idx").on(table.baseForm, table.pos),
+    uniqueIndex("lemmas_language_base_form_pos_idx").on(table.language, table.baseForm, table.pos),
   ],
 );
 
@@ -365,7 +371,7 @@ export const lemmaMeanings = sqliteTable(
 /**
  * Konkrete Form, wie sie im Text vorkommt, z. B. 食べました.
  * `grammar` enthält die erkannten Grammatik-Merkmale als JSON-Array
- * (z. B. ["polite","past"]), siehe lib/japanese/grammar.ts.
+ * (z. B. ["polite","past"]), siehe lib/japanese/grammar.ts und lib/english/grammar.ts.
  */
 export const wordForms = sqliteTable(
   "word_forms",
@@ -525,6 +531,20 @@ export const jlptWords = sqliteTable(
   (table) => [index("jlpt_words_kanji_idx").on(table.kanji), index("jlpt_words_kana_idx").on(table.kana)],
 );
 
+/**
+ * CEFR-Stufen englischer Wörter (6 = A1 … 1 = C2, wie bei JLPT heißt mehr: leichter), aus resources/cefr.csv beim
+ * Start geladen. Auch sie stehen in der View lemma_jlpt.
+ */
+export const cefrWords = sqliteTable(
+  "cefr_words",
+  {
+    baseForm: text("base_form").notNull(),
+    pos: text("pos").notNull(),
+    level: integer("level").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.baseForm, table.pos] })],
+);
+
 export const studyKinds = ["series", "season", "episode"] as const;
 export type StudyKind = (typeof studyKinds)[number];
 
@@ -584,6 +604,7 @@ export const vocabularyLists = sqliteTable(
     userId: integer("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    language: text("language", { enum: learningLanguages }).notNull().default(DEFAULT_LEARNING_LANGUAGE),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     /** Wer die Liste erstellt hat, frei eingetragen. Steht auch in der exportierten Datei. */

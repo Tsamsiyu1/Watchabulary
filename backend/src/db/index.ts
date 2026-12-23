@@ -4,7 +4,7 @@ import { SQLiteRemoteSession } from "drizzle-orm/sqlite-proxy/session";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { config } from "../config.js";
-import { syncJlptWords } from "../vocabulary/jlpt.js";
+import { syncLevels } from "../vocabulary/jlpt.js";
 import type { Connection, Driver } from "./driver.js";
 import { openPostgres } from "./postgres.js";
 import type * as schema from "./schema.js";
@@ -83,7 +83,7 @@ export function createDb(target: string = config.databaseUrl ?? config.databaseP
 
 export async function runMigrations(db: Db) {
   await db.migrate();
-  await syncJlptWords(db);
+  await syncLevels(db);
 }
 
 let defaultDb: Db | undefined;

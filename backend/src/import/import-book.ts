@@ -5,9 +5,11 @@ import type { Db } from "../db/index.js";
 import { BOOK, BOOK_UNIT, media, mediaCovers, mediaUnits, studies } from "../db/schema.js";
 import type { BookCover, Book } from "../lib/books/types.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
-import type { Tokenizer } from "../lib/japanese/tokenize.js";
+import type { TextAnalyzer } from "../lib/analyzer.js";
+import type { LearningLanguage } from "../languages.js";
+import { isLineIn, isWrittenIn } from "../lib/text-language.js";
 import { syncUnit } from "../study/studies.js";
-import { chunks, JAPANESE, NoJapaneseTextError, writeLines, type TextLine } from "./import-subtitles.js";
+import { chunks, WrongLanguageError, writeLines, type TextLine } from "./import-subtitles.js";
 
 export interface ImportBookInput {
   book: Book;
@@ -39,39 +41,37 @@ export class BookConflictError extends Error {
   }
 }
 
-const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-
 /**
  * Speichert ein Buch: jedes Kapitel wie eine Folge, jeder Satz wie eine Untertitelzeile. Beim Ersetzen bleibt das Buch
  * mit seiner ID bestehen, und wer ein Kapitel lernt, lernt danach das mit derselben Nummer.
  */
-export async function importBook(db: Db, tokenizer: Tokenizer, dictionary: Dictionary | null, input: ImportBookInput): Promise<ImportBookResult> {
+export async function importBook(db: Db, tokenizer: TextAnalyzer, dictionary: Dictionary | null, input: ImportBookInput): Promise<ImportBookResult> {
   const { book, bookorbitId = null } = input;
   const title = input.title?.trim() || book.title?.trim() || "Untitled book";
   const author = input.author?.trim() || book.author?.trim() || null;
   const cover = book.cover ?? input.cover ?? null;
 
-  // Sätze ohne japanische Schrift und Kapitel, die nur daraus bestehen (z. B. das Impressum), überspringen
+  const { language } = tokenizer;
+  // Sätze in anderer Schrift und Kapitel, die nur daraus bestehen (z. B. das Impressum), überspringen
   const chapters = book.chapters
-    .map((chapter) => ({ title: chapter.title, lines: toLines(chapter.sentences.filter((sentence) => JAPANESE.test(sentence))) }))
+    .map((chapter) => ({ title: chapter.title, lines: toLines(chapter.sentences.filter((sentence) => isLineIn(language, sentence))) }))
     .filter((chapter) => chapter.lines.length > 0);
-  // Nur Kanji gibt es auch in chinesischen Büchern
-  if (!chapters.some((chapter) => chapter.lines.some((line) => KANA.test(line.text)))) {
-    throw new NoJapaneseTextError("This book contains no Japanese text");
+  if (!isWrittenIn(language, chapters.flatMap((chapter) => chapter.lines.map((line) => line.text)))) {
+    throw new WrongLanguageError(language, "This book contains");
   }
 
   // Vorab prüfen, die Analyse eines ganzen Buchs dauert
-  const known = await findBook(db, title, bookorbitId);
+  const known = await findBook(db, language, title, bookorbitId);
   if (known && !input.replace) throw new BookConflictError(known.id, known.title);
 
   const result = await writeLines(db, tokenizer, dictionary, { parts: chapters.map((c) => c.lines), readings: book.readings }, async (tx) => {
-    const existing = await findBook(tx, title, bookorbitId);
+    const existing = await findBook(tx, language, title, bookorbitId);
     if (existing && !input.replace) throw new BookConflictError(existing.id, existing.title);
 
     const details = { author, bookorbitId: bookorbitId ?? existing?.bookorbitId ?? null, coverVersion: cover && versionOf(cover) };
     const mediaId = existing
       ? existing.id
-      : (await tx.insert(media).values({ title, type: BOOK, language: "ja", ...details }).returning({ id: media.id }).get())!.id;
+      : (await tx.insert(media).values({ title, type: BOOK, language, ...details }).returning({ id: media.id }).get())!.id;
     const studied = existing ? await studiedChapters(tx, mediaId) : [];
     if (existing) {
       await tx.update(media).set(details).where(eq(media.id, mediaId)).run();
@@ -114,12 +114,12 @@ const toLines = (sentences: string[]): TextLine[] =>
 
 const versionOf = (cover: BookCover) => createHash("sha256").update(cover.data).digest("hex").slice(0, 12);
 
-async function findBook(db: Db, title: string, bookorbitId: number | null) {
+async function findBook(db: Db, language: LearningLanguage, title: string, bookorbitId: number | null) {
   const find = (where: ReturnType<typeof eq>) =>
     db
       .select({ id: media.id, title: media.title, bookorbitId: media.bookorbitId })
       .from(media)
-      .where(and(eq(media.type, BOOK), where))
+      .where(and(eq(media.type, BOOK), eq(media.language, language), where))
       .get();
   return (bookorbitId === null ? undefined : await find(eq(media.bookorbitId, bookorbitId))) ?? (await find(eq(media.title, title)));
 }

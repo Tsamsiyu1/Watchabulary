@@ -41,7 +41,7 @@ const addEpisode = (number: number, text: string) =>
     unit: { type: "episode", season: 1, number },
   });
 const restore = (userId: number, backup: Backup, options: { replace?: boolean; trusted?: boolean } = {}) =>
-  restoreBackup(db, userId, backup, { tokenizer, dictionary, replace: false, trusted: true, ...options });
+  restoreBackup(db, userId, backup, { toolsFor: async () => ({ tokenizer, dictionary }), replace: false, trusted: true, ...options });
 /** Lernstand eines Nutzers nach Form, unabhängig von IDs */
 const progressOf = async (userId: number) =>
   Object.fromEntries(
@@ -157,11 +157,11 @@ describe("Backup", () => {
     const { mediaId, mediaUnitId } = await addEpisode(2, "猫がいる");
     await startStudy(db, ben, { mediaUnitId });
     const backup = await createBackup(db, ben);
-    expect(backup.studies).toEqual([{ title: "Conan", type: "anime", kind: "episode", season: 1, number: 2 }]);
+    expect(backup.studies).toEqual([{ language: "ja", title: "Conan", type: "anime", kind: "episode", season: 1, number: 2 }]);
     expect(backup.words.every((word) => word.form === null)).toBe(true);
 
     await startStudy(db, ben, { mediaId, season: 1 });
-    expect((await createBackup(db, ben)).studies).toEqual([{ title: "Conan", type: "anime", kind: "season", season: 1, number: null }]);
+    expect((await createBackup(db, ben)).studies).toEqual([{ language: "ja", title: "Conan", type: "anime", kind: "season", season: 1, number: null }]);
     await restore(ben, backup, { replace: true });
     expect(await listStudies(db, ben)).toMatchObject([{ kind: "episode", mediaUnitId }]);
   });
@@ -202,7 +202,7 @@ describe("Backup", () => {
     await expect(unpackBackup(Buffer.from("hello"))).rejects.toThrow(BackupError);
     await expect(unpackBackup(Buffer.from([0x1f, 0x8b, 1, 2]))).rejects.toThrow("not a Watchabulary backup");
     await expect(file({ words: [] })).rejects.toThrow("not a Watchabulary backup");
-    await expect(file({ ...backup, version: 2 })).rejects.toThrow("newer version");
+    await expect(file({ ...backup, version: 3 })).rejects.toThrow("newer version");
     await expect(file({ ...backup, words: [{ ...backup.words[0], status: "x" }] })).rejects.toThrow("damaged");
     await expect(file({ ...backup, words: [{ ...backup.words[0], baseForm: "a\0" }] })).rejects.toThrow("damaged");
     // Entpackt geht es auch

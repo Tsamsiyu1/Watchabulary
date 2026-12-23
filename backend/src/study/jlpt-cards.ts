@@ -2,11 +2,11 @@ import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { learningProgress, type LearningMode } from "../db/schema.js";
-import { isVisible } from "../users/access.js";
+import { inLearningLanguage, isVisible } from "../users/access.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { lemmaIsLearnable } from "../vocabulary/learnable.js";
 
-/** 5 = N5 … 1 = N1 */
+/** 5 = N5 … 1 = N1, bei Englisch 6 = A1 … 1 = C2 */
 export type JlptChoice = number | "all";
 
 export interface FormChoice {
@@ -24,8 +24,8 @@ export const better = (a: FormChoice, b: FormChoice) =>
   b.hasVideo - a.hasVideo || Math.sign(b.count) - Math.sign(a.count) || b.isBase - a.isBase || b.count - a.count || a.id - b.id;
 
 /**
- * Karten des JLPT-Modus: alle Wörter der Stufe, die in irgendeiner Folge vorkommen, die der Nutzer sehen darf, auch ohne dass
- * man die Serie lernt. Beim Lernen nach Formen kommt je Wort nur eine Form neu dazu, denn JLPT-Listen kennen nur
+ * Karten des Stufen-Modus (JLPT bzw. CEFR), in der Lernsprache: alle Wörter der Stufe, die in irgendeiner Folge vorkommen, die der Nutzer sehen darf, auch ohne dass
+ * man die Serie lernt. Beim Lernen nach Formen kommt je Wort nur eine Form neu dazu, denn die Listen kennen nur
  * Grundformen. Begonnene Karten gehören immer dazu; bekannte und ignorierte Wörter nicht.
  *
  * Neue Wörter bekommen einen Eintrag mit Status "new". In den allgemeinen Trainer kommen sie erst mit der ersten Antwort.
@@ -36,6 +36,7 @@ export const jlptCards = (db: Db, userId: number, mode: LearningMode, level: Jlp
     userId,
     mode,
     sql`l.id IN (SELECT lemma_id FROM lemma_jlpt WHERE ${level === "all" ? sql`level IS NOT NULL` : sql`level = ${level}`})
+      AND ${inLearningLanguage(userId, sql`l.id`)}
       AND l.pos NOT IN (${sql.join(FUNCTION_WORD_POS.map((pos) => sql`${pos}`), sql`, `)})`,
   );
 

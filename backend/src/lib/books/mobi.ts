@@ -1,3 +1,4 @@
+import type { LearningLanguage } from "../../languages.js";
 import { sectionsByHeading, toChapters } from "./chapters.js";
 import { toCover } from "./cover.js";
 import { htmlBlocks } from "./html.js";
@@ -72,7 +73,7 @@ function readExth(data: Uint8Array): Header["exth"] {
   return values;
 }
 
-export function parseMobi(file: Uint8Array): Book {
+export function parseMobi(file: Uint8Array, language: LearningLanguage): Book {
   const records = openRecords(file);
   const main = readHeader(records, 0);
   const boundary = main.exth.get(121)?.[0];
@@ -115,7 +116,7 @@ export function parseMobi(file: Uint8Array): Book {
     title: string(503)[0] ?? (name || null),
     author: string(100).join(", ") || null,
     cover: findCover(records, main),
-    chapters: toChapters(sections),
+    chapters: toChapters(sections, language),
     readings,
   };
 }

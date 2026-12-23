@@ -3,12 +3,15 @@ import { computed, ref, watch } from "vue";
 
 import { api, type JlptLevelStats, type JlptVocabularyItem } from "../api/client";
 import VocabularyList from "../components/VocabularyList.vue";
-import { learningMode, refreshDueCounts } from "../settings";
+import { levelName, levelsOf, levelTest } from "../languages";
+import { learningLanguage, learningMode, refreshDueCounts } from "../settings";
 
-/** Alle Wörter einer JLPT-Stufe, die in den Serien und Filmen vorkommen. */
+/** Alle Wörter einer Stufe (JLPT oder CEFR), die in den Serien und Filmen vorkommen. */
 const props = defineProps<{ level: number }>();
 
-const levels = [5, 4, 3, 2, 1];
+const levels = computed(() => levelsOf(learningLanguage.value));
+const name = computed(() => levelName(learningLanguage.value, props.level));
+const test = computed(() => levelTest(learningLanguage.value));
 const items = ref<JlptVocabularyItem[]>([]);
 const stats = ref<JlptLevelStats | null>(null);
 const loading = ref(true);
@@ -47,15 +50,15 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
     <div class="episode-head">
       <div>
         <RouterLink to="/" class="muted back">← Library</RouterLink>
-        <h1>JLPT N{{ level }}</h1>
-        <nav class="jlpt-tabs" aria-label="JLPT levels">
+        <h1>{{ test }} {{ name }}</h1>
+        <nav class="jlpt-tabs" :aria-label="`${test} levels`">
           <RouterLink
             v-for="entry in levels"
             :key="entry"
             :to="{ name: 'jlpt', params: { level: entry } }"
             :class="['jlpt-badge', `jlpt-n${entry}`, { active: entry === level }]"
           >
-            N{{ entry }}
+            {{ levelName(learningLanguage, entry) }}
           </RouterLink>
         </nav>
         <p v-if="stats" class="muted">{{ stats.inMedia }} of {{ stats.listTotal }} words on the list appear in your media</p>
@@ -77,10 +80,10 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
     <div v-if="stats?.inMedia" class="deck-bar card">
       <div>
         <strong>Vocabulary trainer</strong>
-        <span class="muted">Learn the N{{ level }} words from all your series, movies and books</span>
+        <span class="muted">Learn the {{ name }} words from all your series, movies and books</span>
       </div>
       <div class="deck-actions">
-        <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">Learn N{{ level }} words</RouterLink>
+        <RouterLink :to="{ name: 'review', query: { jlpt: level } }" class="button primary">Learn {{ name }} words</RouterLink>
       </div>
     </div>
 

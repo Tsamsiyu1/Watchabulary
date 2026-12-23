@@ -2,11 +2,13 @@ import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
 
+import type { LearningLanguage } from "../languages.js";
+
 /**
  * Baut eine Datei, die Anki direkt öffnet (.apkg): ein ZIP mit einer SQLite-Datenbank im Schema 11. Das ist das
  * ältere Format, das jede Anki-Version samt AnkiDroid und AnkiMobile einliest.
  */
-export const ankiFields = ["Word", "Reading", "Meaning", "Base form", "Grammar", "Sentence", "Sentence furigana", "Source", "JLPT"] as const;
+export const ankiFields = ["Word", "Reading", "Meaning", "Base form", "Grammar", "Sentence", "Sentence furigana", "Source", "Level"] as const;
 export type AnkiField = (typeof ankiFields)[number];
 
 export interface AnkiNote {
@@ -20,23 +22,24 @@ export interface AnkiNote {
 }
 
 // Feste IDs: Daran erkennt Anki beim nächsten Import Stapel und Notiztyp wieder. Der Notiztyp darf sich nur mit neuer ID ändern.
-const MODEL_ID = 1_766_400_000_001;
-const DECK_ID = 1_766_400_000_002;
-const DECK_NAME = "Watchabulary";
+const PACKAGES: Record<LearningLanguage, { modelId: number; deckId: number; name: string; levelField: string }> = {
+  ja: { modelId: 1_766_400_000_001, deckId: 1_766_400_000_002, name: "Watchabulary", levelField: "JLPT" },
+  en: { modelId: 1_766_400_000_003, deckId: 1_766_400_000_004, name: "Watchabulary English", levelField: "CEFR" },
+};
 /** So weit liegt die Sammlung zurück, damit auch lange überfällige Karten einen positiven Tag haben */
 const COLLECTION_AGE_DAYS = 3650;
 const DAY_MS = 86_400_000;
 
-const FRONT = `<div class="word" lang="ja">{{Word}}</div>
-{{#Sentence}}<div class="sentence" lang="ja">{{Sentence}}</div>{{/Sentence}}`;
-const BACK = `<div class="word" lang="ja">{{furigana:Reading}}</div>
-{{#Sentence furigana}}<div class="sentence" lang="ja">{{furigana:Sentence furigana}}</div>{{/Sentence furigana}}
+const front = (lang: LearningLanguage) => `<div class="word" lang="${lang}">{{Word}}</div>
+{{#Sentence}}<div class="sentence" lang="${lang}">{{Sentence}}</div>{{/Sentence}}`;
+const back = (lang: LearningLanguage, levelField: string) => `<div class="word" lang="${lang}">{{furigana:Reading}}</div>
+{{#Sentence furigana}}<div class="sentence" lang="${lang}">{{furigana:Sentence furigana}}</div>{{/Sentence furigana}}
 <hr id="answer">
 <div class="meaning">{{Meaning}}</div>
 <div class="details">
-{{#Base form}}<div>Base form: <span lang="ja">{{furigana:Base form}}</span></div>{{/Base form}}
+{{#Base form}}<div>Base form: <span lang="${lang}">{{furigana:Base form}}</span></div>{{/Base form}}
 {{#Grammar}}<div>{{Grammar}}</div>{{/Grammar}}
-{{#JLPT}}<div>JLPT {{JLPT}}</div>{{/JLPT}}
+{{#${levelField}}}<div>${levelField} {{${levelField}}}</div>{{/${levelField}}}
 {{#Source}}<div>{{Source}}</div>{{/Source}}
 </div>`;
 const CSS = `.card { font-family: sans-serif; font-size: 20px; text-align: center; }
@@ -70,17 +73,18 @@ CREATE INDEX ix_notes_csum ON notes (csum);
 
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
 
-function model(modified: number) {
+function model(language: LearningLanguage, modified: number) {
+  const { modelId, deckId, name: modelName, levelField } = PACKAGES[language];
   return {
-    id: MODEL_ID,
-    name: "Watchabulary",
+    id: modelId,
+    name: modelName,
     type: 0,
     mod: modified,
     usn: -1,
     sortf: 0,
-    did: DECK_ID,
-    flds: ankiFields.map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: "Arial", size: 20, media: [] })),
-    tmpls: [{ name: "Recognition", ord: 0, qfmt: FRONT, afmt: BACK, bqfmt: "", bafmt: "", did: null }],
+    did: deckId,
+    flds: ankiFields.map((name, ord) => ({ name: name === "Level" ? levelField : name, ord, sticky: false, rtl: false, font: "Arial", size: 20, media: [] })),
+    tmpls: [{ name: "Recognition", ord: 0, qfmt: front(language), afmt: back(language, levelField), bqfmt: "", bafmt: "", did: null }],
     css: CSS,
     latexPre: "",
     latexPost: "",
@@ -124,7 +128,11 @@ const deckOptions = {
 };
 
 /** `dayStart`: Beginn des heutigen Lerntags beim Nutzer */
-export function buildAnkiPackage(notes: AnkiNote[], { dayStart, now = new Date() }: { dayStart: Date; now?: Date }): Buffer {
+export function buildAnkiPackage(
+  notes: AnkiNote[],
+  { language, dayStart, now = new Date() }: { language: LearningLanguage; dayStart: Date; now?: Date },
+): Buffer {
+  const { modelId, deckId, name: deckName } = PACKAGES[language];
   const db = new Database(":memory:");
   try {
     db.exec(SCHEMA);
@@ -133,9 +141,9 @@ export function buildAnkiPackage(notes: AnkiNote[], { dayStart, now = new Date()
       Math.floor((dayStart.getTime() - COLLECTION_AGE_DAYS * DAY_MS) / 1000),
       now.getTime(),
       now.getTime(),
-      JSON.stringify({ nextPos: notes.length + 1, curDeck: DECK_ID, activeDecks: [DECK_ID], curModel: MODEL_ID, sortType: "noteFld", estTimes: true, dueCounts: true }),
-      JSON.stringify({ [MODEL_ID]: model(modified) }),
-      JSON.stringify({ 1: deck(1, "Default", 0), [DECK_ID]: deck(DECK_ID, DECK_NAME, modified) }),
+      JSON.stringify({ nextPos: notes.length + 1, curDeck: deckId, activeDecks: [deckId], curModel: modelId, sortType: "noteFld", estTimes: true, dueCounts: true }),
+      JSON.stringify({ [modelId]: model(language, modified) }),
+      JSON.stringify({ 1: deck(1, "Default", 0), [deckId]: deck(deckId, deckName, modified) }),
       JSON.stringify({ 1: deckOptions }),
     );
 
@@ -149,7 +157,7 @@ export function buildAnkiPackage(notes: AnkiNote[], { dayStart, now = new Date()
         addNote.run(
           id,
           sha1(key).slice(0, 16),
-          MODEL_ID,
+          modelId,
           modified,
           tags.length ? ` ${tags.join(" ")} ` : "",
           ankiFields.map((name) => fields[name].replaceAll("\x1f", "")).join("\x1f"),
@@ -158,9 +166,9 @@ export function buildAnkiPackage(notes: AnkiNote[], { dayStart, now = new Date()
         );
         if (schedule) {
           const due = Math.max(0, COLLECTION_AGE_DAYS + schedule.due);
-          addCard.run(id, id, DECK_ID, modified, 2, 2, due, schedule.interval, 2500, schedule.reps, schedule.lapses);
+          addCard.run(id, id, deckId, modified, 2, 2, due, schedule.interval, 2500, schedule.reps, schedule.lapses);
         } else {
-          addCard.run(id, id, DECK_ID, modified, 0, 0, index + 1, 0, 0, 0, 0);
+          addCard.run(id, id, deckId, modified, 0, 0, index + 1, 0, 0, 0, 0);
         }
       }
     })();

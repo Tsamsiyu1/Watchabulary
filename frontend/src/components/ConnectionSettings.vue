@@ -312,7 +312,7 @@ const removeOidc = () =>
     <section class="card">
       <h2>OpenSubtitles</h2>
       <p class="muted">
-        Finds Japanese subtitles for episodes and movies that have none.
+        Finds Japanese and English subtitles for episodes and movies that have none.
         {{ settings.openSubtitlesConfigured ? "An API key is set." : "No API key set." }}
         You can create a free key on
         <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">opensubtitles.com</a>.

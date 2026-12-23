@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 
 import { allowedByRules, agesWith, isAllowed, libraryName, libraryTypes } from "../access";
 import { countLabel, type Access, type AdminTitle } from "../api/client";
+import { languageNames } from "../languages";
 
 /** Was ein Nutzer oder ein neues Konto sehen darf */
 const props = defineProps<{ access: Access; titles: AdminTitle[]; busy: boolean }>();
@@ -30,6 +31,8 @@ const found = computed(() => {
   const wanted = search.value.trim().toLowerCase();
   return props.titles.filter((title) => title.title.toLowerCase().includes(wanted));
 });
+/** Die Sprache steht nur dabei, wenn es mehrere gibt */
+const mixed = computed(() => new Set(props.titles.map((title) => title.language)).size > 1);
 const visible = computed(() => props.titles.filter((title) => isAllowed(access.value, title)).length);
 
 const choiceOf = (title: AdminTitle) => (exceptions.has(title.id) ? (exceptions.get(title.id) ? "always" : "never") : "rules");
@@ -79,7 +82,7 @@ function choose(title: AdminTitle, event: Event) {
         <li v-for="title in found" :key="title.id" :class="{ hidden: !isAllowed(access, title) }">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ libraryName(title.type) }} · {{ title.ageRating === null ? "not rated" : `age ${title.ageRating}` }}</small>
+            <small class="muted">{{ mixed ? `${languageNames[title.language]} · ` : "" }}{{ libraryName(title.type) }} · {{ title.ageRating === null ? "not rated" : `age ${title.ageRating}` }}</small>
           </span>
           <select :value="choiceOf(title)" :aria-label="`Access to ${title.title}`" @change="choose(title, $event)">
             <option value="rules">{{ allowedByRules(access, title) ? "By rules: visible" : "By rules: hidden" }}</option>
