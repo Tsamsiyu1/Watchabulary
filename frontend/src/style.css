@@ -2696,6 +2696,17 @@ button.play {
   margin: 0.15rem 0 0;
 }
 
+/* Auf dem Handy stehen die Knöpfe unter dem Wort, sonst bleibt für den Satz kein Platz */
+:where(html.phone) {
+  .word-manager .word-row {
+    flex-wrap: wrap;
+  }
+
+  .word-manager .word-row > .user-actions {
+    flex-basis: 100%;
+  }
+}
+
 .word-manager .word-row strong {
   font-size: 1.15rem;
 }
