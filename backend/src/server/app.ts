@@ -377,6 +377,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
+  /** Was die Vokabel an dieser Stelle in den schon übersetzten Sätzen heißt, gleiche Bedeutungen zusammengefasst */
+  app.get<{ Params: { id: string }; Querystring: { start?: string } }>("/api/subtitles/:id/meanings", async (request, reply) => {
+    const id = toId(request.params.id);
+    const start = optionalNumber(request.query.start);
+    if (!id || start === null) return reply.code(400).send({ error: "Invalid request" });
+    if (!(await canSeeSubtitle(db, request.userId, id))) return reply.code(404).send({ error: "Subtitle not found" });
+    return await translator.meanings(id, start, await getNativeLanguage(db, request.userId), request.userId);
+  });
+
   /** Wörter einer Untertitelzeile mit Bedeutungen, zum Anklicken im Satz der Lernkarte */
   app.get<{ Params: { id: string } }>("/api/subtitles/:id/words", async (request, reply) => {
     const id = toId(request.params.id);

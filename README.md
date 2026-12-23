@@ -59,7 +59,7 @@ Pro Nutzer ist einstellbar (`users.learning_mode`), ob jede Form einzeln (`form`
 Wörter mit dem Status „Learning“ landen im Trainer. Am einfachsten geht das über „+ Study“ auf dem Bild einer Serie, Staffel, Folge oder eines Films: Alle noch nicht bewerteten Vokabeln daraus kommen von selbst in den Trainer, auch die von Folgen, die später importiert werden. Noch einmal gedrückt, kommen Wörter, die nur deshalb dabei waren und noch nie dran waren, wieder heraus. Angefangene bleiben. „Review this series“, „Review this season“ bzw. „Review this episode“ fragt nur deren Wörter ab. Neue Wörter kommen immer in der Reihenfolge dran, in der sie in der Serie vorkommen, auch wenn sie einzeln oder später aufgenommen wurden. Beim ersten Mal stammt auch der Beispielsatz aus der frühesten Folge. Danach wechselt er mit jeder Wiederholung zufällig zwischen allen Stellen, an denen das Wort vorkommt. Unter „Account“ lässt sich das mit „Order of new words“ ändern: „Easy words first“ sortiert die neuen Wörter der Serie, Staffel oder Folge nach JLPT-Stufe (N5 zuerst, Wörter ohne Stufe zuletzt, innerhalb einer Stufe wie in der Serie). „Most common words first“ beginnt mit denen, die dort am häufigsten vorkommen, ohne Auswahl über alle Serien hinweg. Bei mehreren Serien ist die zuerst aufgenommene zuerst dran. Fällige Wiederholungen gehen vor. Das Tageslimit für neue Karten gilt weiterhin. Ist es erreicht, bietet der Trainer an, heute noch 5, 10 oder 20 neue Wörter mehr zu lernen, ohne das Limit zu ändern. Gelernt wird wie in Anki:
 
 - Vorderseite: das Wort und ein Satz aus den Untertiteln, in dem es vorkommt. Rückseite: Lesung, Grundform, Grammatik, Bedeutungen und weitere Beispielsätze mit Fundstelle.
-- Nach dem Aufdecken lässt sich jedes Wort im Satz anklicken, auch in den weiteren Beispielsätzen. Darunter erscheinen Grundform, Lesung, Grammatik und Bedeutungen in der eigenen Sprache (fehlen sie dort im Wörterbuch, die englischen). Mit DeepL steht auch da, was das Wort in diesem Satz heißt. Eigennamen, die das Wörterbuch nicht kennt, und vom Admin entfernte Wörter bleiben außen vor.
+- Nach dem Aufdecken lässt sich jedes Wort im Satz anklicken, auch in den weiteren Beispielsätzen. Darunter erscheinen Grundform, Lesung, Grammatik und Bedeutungen in der eigenen Sprache (fehlen sie dort im Wörterbuch, die englischen). Mit DeepL steht auch da, was das Wort in diesem Satz heißt und welche Bedeutung aus dem Wörterbuch dazu passt. Eigennamen, die das Wörterbuch nicht kennt, und vom Admin entfernte Wörter bleiben außen vor.
 - Bewertung mit Again / Hard / Good / Easy (Tasten 1 bis 4, Leertaste deckt auf und bewertet mit „Good“). Unter jedem Knopf steht, wann die Karte wiederkommt.
 - Geplant wird mit [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) (Modell FSRS-7, Ziel 90 % Behaltensquote, Lernschritte 1 und 10 Minuten). Steht sonst nichts an, warten Karten in den Lernschritten, bis sie wieder fällig sind, und erscheinen dann von selbst. Mit „Repeat … now“ lassen sich die der nächsten 20 Minuten vorziehen, jede einmal.
 - Neue Karten sind pro Tag begrenzt (Standard 20, einstellbar unter „Account“). Der Lerntag beginnt wie in Anki um 4 Uhr morgens.
@@ -179,9 +179,9 @@ Für Englisch kommen die deutschen Bedeutungen aus [WikDict](https://www.wikdict
 
 Beim Lernen einzelner japanischer Formen wird die Bedeutung passend gebeugt: してくれません heißt „won't do (for me)“, nicht „to do“. Das geschieht nach festen Regeln aus der Grammatik der Form (`backend/src/vocabulary/form-meaning.ts`), ohne Übersetzungsdienst.
 
-Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint oder man ein Wort im Satz anklickt, und alles nur einmal (Tabelle `line_translations`).
+Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. DeepL übersetzt dafür den ganzen Satz mit markiertem Wort, so stammen beide aus derselben Übersetzung. Passende Bedeutungen aus dem Wörterbuch sind mit „fits here“ markiert. Passt keine, steht ein Hinweis da, wobei der Vergleich Synonyme nicht erkennt und eine Bedeutung in der eigenen Sprache braucht. Heißt das Wort in mehreren Sätzen Verschiedenes, fasst die Karte die schon übersetzten Sätze je Bedeutung zusammen. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint oder man ein Wort im Satz anklickt, und alles nur einmal (Tabelle `line_translations`).
 
-Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ eine Bedeutung vor und zeigt den Beispielsatz übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ Bedeutungen aus bis zu drei verschiedenen Sätzen vor, gleiche zusammengefasst, und zeigt diese Sätze übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
 
 Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
@@ -492,7 +492,8 @@ rest:
 | `POST` | `/api/backup/restore?mode=merge\|replace` | Backup wiederherstellen (multipart: `file`) |
 | `GET` | `/api/export/anki?words=all\|started&dayStart=` | Karten des Trainers als Anki-Stapel (`.apkg`) |
 | `GET` | `/api/subtitles/:id/words` | Alle Wörter einer Untertitelzeile mit Stelle, Grundform, Lesung und Bedeutungen in der eigenen Sprache |
-| `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL |
+| `GET` | `/api/subtitles/:id/translation?start=&end=` | Untertitelzeile und Wort darin, übersetzt von DeepL, mit den passenden Bedeutungen |
+| `GET` | `/api/subtitles/:id/meanings?start=` | Was das Wort dort in den schon übersetzten Sätzen heißt, nach Bedeutung zusammengefasst |
 | `PUT`, `DELETE` | `/api/media-units/:id/study` | Eine Folge lernen bzw. nicht mehr lernen |
 | `PUT`, `DELETE` | `/api/media/:id/study?season=` | Serie, Film oder eine Staffel lernen, samt späterer Folgen, bzw. nicht mehr lernen |
 | `GET` | `/api/jellyfin/library?search=` | Serien und Filme in Jellyfin |
@@ -517,7 +518,7 @@ rest:
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
-| `POST` | `/api/admin/words/:id/translation` | Bedeutung von DeepL vorschlagen lassen, mit übersetztem Beispielsatz (nur Admins) |
+| `POST` | `/api/admin/words/:id/translation` | Bedeutungen von DeepL vorschlagen lassen, mit übersetzten Beispielsätzen (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |
 | `GET` | `/api/admin/version` | Laufende Version, im Docker-Image auch der Commit (nur Admins) |

@@ -1659,6 +1659,63 @@ a.button.disabled {
   font-size: 1.1rem;
 }
 
+.flash-meanings .fits {
+  font-weight: 600;
+}
+
+.fits-note {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.word-info .flash-meanings {
+  margin: 0.25rem 0;
+  font-size: 1rem;
+}
+
+.sentence-meanings {
+  margin: 1rem 0;
+}
+
+.sentence-meanings > p,
+.sentence-meanings li p {
+  margin: 0;
+}
+
+.sentence-meanings ul {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.sentence-meanings li {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.sentence-meaning > span {
+  display: block;
+}
+
+.sentence-meaning > span + span {
+  font-size: 0.9rem;
+}
+
+.sentence-meanings mark,
+.flash-translation mark {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-radius: 3px;
+  padding: 0 0.1em;
+}
+
 .flash-examples {
   list-style: none;
   padding: 0;

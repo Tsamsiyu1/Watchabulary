@@ -148,12 +148,12 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Vorschlag von DeepL für ein Wort ohne Wörterbucheintrag, dazu sein Beispielsatz übersetzt. Gespeichert wird die Bedeutung erst über PUT. */
+  /** Vorschlag von DeepL für ein Wort ohne Wörterbucheintrag, dazu seine Beispielsätze übersetzt. Gespeichert werden die Bedeutungen erst über PUT. */
   app.post<{ Params: { id: string } }>("/api/admin/words/:id/translation", (request, reply) =>
     run(reply, async () => {
       if (!deps.deepl) return reply.code(404).send({ error: "DeepL is not set up" });
       const translation = await deps.translator.word(deps.deepl, idSchema.parse(request.params.id), await getNativeLanguage(db, request.userId));
-      return translation ? { meaning: translation.word, sentence: translation.sentence } : reply.code(404).send({ error: "Word not found" });
+      return translation ?? reply.code(404).send({ error: "Word not found" });
     }),
   );
 

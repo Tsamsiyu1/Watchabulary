@@ -2,11 +2,12 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { api, type AdminWord, type WordFilter, type WordPage } from "../api/client";
+import { api, type AdminWord, type TranslatedExample, type WordFilter, type WordPage } from "../api/client";
 import { playScene, sceneOf } from "../scene";
 import { canPlay } from "../videos";
 import type { LearningLanguage } from "../languages";
-import { learningLanguage, nativeLanguage, refreshDueCounts } from "../settings";
+import { learningLanguage, refreshDueCounts } from "../settings";
+import TranslatedSentence from "./TranslatedSentence.vue";
 import LanguageTabs from "./LanguageTabs.vue";
 
 /** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
@@ -46,7 +47,7 @@ const canTranslate = ref(false);
 /** Wort, das DeepL gerade übersetzt */
 const translating = ref<number | null>(null);
 /** Übersetzte Beispielsätze je Wort */
-const sentences = reactive(new Map<number, string>());
+const sentences = reactive(new Map<number, TranslatedExample[]>());
 
 const number = (value: number) => value.toLocaleString("en-US");
 const words = computed(() => page.value?.words ?? []);
@@ -148,15 +149,15 @@ async function lookup(word: AdminWord) {
   }
 }
 
-/** Übersetzt auch den Beispielsatz und öffnet das Formular mit der Bedeutung. Gespeichert wird sie erst, wenn der Admin sie bestätigt. */
+/** Übersetzt auch die Beispielsätze und öffnet das Formular mit den Bedeutungen. Gespeichert werden sie erst, wenn der Admin sie bestätigt. */
 const translate = (word: AdminWord) =>
   run(async () => {
     translating.value = word.id;
     try {
-      const { meaning, sentence } = await api.translateWord(word.id);
-      sentences.set(word.id, sentence);
+      const { meanings, examples } = await api.translateWord(word.id);
+      sentences.set(word.id, examples);
       if (editing.value !== word.id) edit(word);
-      form.meanings = meaning;
+      form.meanings = meanings.join("\n");
     } finally {
       translating.value = null;
     }
@@ -253,13 +254,19 @@ onMounted(async () => {
             <p v-if="word.example" class="muted" :lang="language">
               {{ parts(word.example)[0] }}<mark>{{ parts(word.example)[1] }}</mark>{{ parts(word.example)[2] }}
             </p>
-            <p v-if="sentences.has(word.id)" :lang="nativeLanguage">{{ sentences.get(word.id) }}</p>
+            <template v-for="(example, i) in sentences.get(word.id)" :key="example.text">
+              <!-- Der erste Satz steht schon da -->
+              <p v-if="i" class="muted" :lang="language">
+                {{ parts(example)[0] }}<mark>{{ parts(example)[1] }}</mark>{{ parts(example)[2] }}
+              </p>
+              <p><TranslatedSentence :translation="example" /></p>
+            </template>
           </div>
           <div class="user-actions">
             <button v-if="canPlay && word.hasScene" type="button" :disabled="busy" title="Play a scene with this word, a different one each time" @click="showScene(word)">
               ▶ Scene
             </button>
-            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate the word and its sentence with DeepL" @click="translate(word)">
+            <button v-if="canTranslate && !word.removed && !word.meanings.length" type="button" :disabled="busy" title="Translate the word in its sentences with DeepL" @click="translate(word)">
               {{ translating === word.id ? "Translating …" : "Translate" }}
             </button>
             <button v-if="!word.removed" type="button" :disabled="busy" :aria-expanded="editing === word.id" @click="edit(word)">

@@ -551,6 +551,26 @@ export interface LineTranslation {
   sentence: string;
   /** Das Wort, wie es in diesem Satz gemeint ist */
   word: string;
+  /** Wo es in der Übersetzung steht, von/bis */
+  marks: [number, number][];
+  /** Bedeutungen aus dem Wörterbuch, die dazu passen. null, wenn es nichts zu vergleichen gibt */
+  fits: string[] | null;
+}
+
+/** Ein Satz mit dem Wort darin, im Original und übersetzt */
+export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "word" | "marks"> {
+  text: string;
+  positionStart: number;
+  positionEnd: number;
+}
+
+/** Sätze, in denen eine Vokabel dasselbe heißt */
+export interface SentenceMeaning {
+  meaning: string;
+  inDictionary: boolean;
+  count: number;
+  /** Höchstens zwei der Sätze */
+  examples: TranslatedExample[];
 }
 
 /** Ein Wort im Satz der Lernkarte */
@@ -686,6 +706,9 @@ export const api = {
   /** Satz und Wort an dieser Stelle, übersetzt von DeepL */
   translateLine: (example: Pick<ReviewExample, "subtitleId" | "positionStart" | "positionEnd">) =>
     request<LineTranslation>(`/api/subtitles/${example.subtitleId}/translation?start=${example.positionStart}&end=${example.positionEnd}`),
+  /** Was das Wort an dieser Stelle in den schon übersetzten Sätzen heißt */
+  sentenceMeanings: (example: Pick<ReviewExample, "subtitleId" | "positionStart">) =>
+    request<SentenceMeaning[]>(`/api/subtitles/${example.subtitleId}/meanings?start=${example.positionStart}`),
   /** Alle Wörter eines Satzes mit Bedeutungen in der eigenen Sprache */
   sentenceWords: (subtitleId: number) => request<SentenceWord[]>(`/api/subtitles/${subtitleId}/words`),
   listUsers: () => request<AdminUser[]>("/api/admin/users"),
@@ -705,7 +728,7 @@ export const api = {
   lookupWord: (language: LearningLanguage, word: string, pos: string) =>
     request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ language, word, pos })}`),
   /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */
-  translateWord: (id: number) => request<{ meaning: string; sentence: string }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
+  translateWord: (id: number) => request<{ meanings: string[]; examples: TranslatedExample[] }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
   installDictionary: (language: LearningLanguage) => request<DictionaryStatus>("/api/admin/dictionary/install", json("POST", { language })),
   setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),
