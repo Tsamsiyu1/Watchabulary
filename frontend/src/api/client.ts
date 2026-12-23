@@ -557,6 +557,15 @@ export interface LineTranslation {
   fits: string[] | null;
 }
 
+/** Alle Wörter neu verarbeiten: Stand und geschätzter Verbrauch bei DeepL */
+export interface ProcessingStatus {
+  running: { step: string; percent: number } | null;
+  error: string | null;
+  result: { found: number; left: number } | null;
+  estimate: { words: number; characters: number } | null;
+  usage: { used: number; limit: number } | null;
+}
+
 /** Ein Satz mit dem Wort darin, im Original und übersetzt */
 export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "word" | "marks"> {
   text: string;
@@ -729,6 +738,8 @@ export const api = {
     request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ language, word, pos })}`),
   /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */
   translateWord: (id: number) => request<{ meanings: string[]; examples: TranslatedExample[] }>(`/api/admin/words/${id}/translation`, { method: "POST" }),
+  wordProcessing: (language: LearningLanguage) => request<ProcessingStatus>(`/api/admin/words/processing?language=${language}`),
+  processWords: (language: LearningLanguage) => request<ProcessingStatus>("/api/admin/words/processing", json("POST", { language })),
   dictionaryStatus: () => request<DictionaryStatus>("/api/admin/dictionary"),
   installDictionary: (language: LearningLanguage) => request<DictionaryStatus>("/api/admin/dictionary/install", json("POST", { language })),
   setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),

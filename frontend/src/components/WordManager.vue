@@ -9,6 +9,7 @@ import type { LearningLanguage } from "../languages";
 import { learningLanguage, refreshDueCounts } from "../settings";
 import TranslatedSentence from "./TranslatedSentence.vue";
 import LanguageTabs from "./LanguageTabs.vue";
+import ProcessWords from "./ProcessWords.vue";
 
 /** Wörter in den Server-Einstellungen: Lesung und Bedeutung ändern, entfernen, zurückholen. */
 const emit = defineEmits<{ open: [count: number] }>();
@@ -222,6 +223,8 @@ onMounted(async () => {
         <RouterLink :to="{ name: 'connections', params: { tab: 'translation' } }">DeepL</RouterLink>.
       </template>
     </p>
+
+    <ProcessWords v-if="filter !== 'removed'" :language="language" :can-translate="canTranslate" @done="reset" />
 
     <div class="word-bar">
       <input v-model="search" type="search" :placeholder="language === 'ja' ? 'Search (word, reading, meaning)' : 'Search (word, meaning)'" aria-label="Search words" />

@@ -83,7 +83,12 @@ const isLost = (translation: { sentence: string; word: string }, surface: string
   !translation.word || (translation.word === translation.sentence && surface.length * 2 < sentence.length);
 
 /** Schlüssel in line_translations für die Zeile mit dem Wort an dieser Stelle markiert */
-const markedKey = (start: number, end: number) => `<w>${start}:${end}</w>`;
+export const markedKey = (start: number, end: number) => `<w>${start}:${end}</w>`;
+
+/** Als Bedeutung steht ein Wort ohne den Artikel aus dem Satz */
+const withoutArticle = (text: string) => text.replace(/^(the|an?|der|die|das|den|dem|des|ein|eine[nmrs]?)\s+(?=\S)/i, "");
+
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
 interface Languages {
   from: LearningLanguage;
@@ -168,9 +173,9 @@ export function createLineTranslator(db: Db) {
     );
 
     const sentence = oneLine(found.text, languages.from);
-    if (!isLost(translation, surface, sentence)) return { ...translation, word: withoutDot(translation.word), surface };
+    if (!isLost(translation, surface, sentence)) return { ...translation, word: withoutDot(translation.word), surface, lost: false };
     const alone = saved.get(surface) ?? (await translate(deepl, found.id, surface, surface, [...before, sentence, ...after], languages));
-    return { sentence: translation.sentence, word: withoutDot(alone), marks: [], surface };
+    return { sentence: translation.sentence, word: withoutDot(alone), marks: [], surface, lost: true };
   }
 
   /** Bedeutungen aus dem Wörterbuch, die zur Übersetzung im Satz passen. `null`, wenn es nichts zu vergleichen gibt. */
@@ -292,13 +297,18 @@ export function createLineTranslator(db: Db) {
     }));
   }
 
-  /**
-   * Vorschlag für ein Wort ohne Wörterbucheintrag, aus den ersten Sätzen, in denen es vorkommt. Heißt es dort
-   * Verschiedenes, sind es mehrere Bedeutungen. Der erste Satz ist der aus der Wortliste der Server-Einstellungen.
-   * `null`, wenn es das Wort nicht gibt oder es nirgends vorkommt.
-   */
-  async function word(deepl: DeeplClient, lemmaId: number, native: NativeLanguage): Promise<{ meanings: string[]; examples: TranslatedExample[] } | null> {
-    const rows = await db
+  /** Die Grundform für sich übersetzt, mit dieser Zeile als Kontext */
+  async function alone(deepl: DeeplClient, found: Line, baseForm: string, languages: Languages): Promise<string> {
+    const saved = (await savedFor(found.id, languages.to, [baseForm])).get(baseForm);
+    if (saved !== undefined) return withoutDot(saved);
+    const { before, after } = await context(found, languages.from);
+    const around = [...before, oneLine(found.text, languages.from), ...after];
+    return withoutDot(await translate(deepl, found.id, baseForm, baseForm, around, languages));
+  }
+
+  /** Die ersten Zeilen, in denen eine Vokabel vorkommt */
+  const linesOf = (lemmaId: number, limit: number) =>
+    db
       .select({
         id: subtitles.id,
         mediaUnitId: subtitles.mediaUnitId,
@@ -315,8 +325,31 @@ export function createLineTranslator(db: Db) {
       .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
       .where(eq(lemmas.id, lemmaId))
       .orderBy(asc(occurrences.id))
-      .limit(MAX_LINES)
+      .limit(limit)
       .all();
+
+  /**
+   * Bedeutung für ein Wort ohne Wörterbucheintrag, der man ohne Nachsehen trauen kann: Für sich übersetzt heißt es
+   * dasselbe wie im Satz. Sonst `null`.
+   */
+  async function check(deepl: DeeplClient, lemmaId: number, native: NativeLanguage): Promise<string | null> {
+    const [found] = await linesOf(lemmaId, 1);
+    if (!found) return null;
+    const languages = { from: found.language, to: translationLanguage(native, found.language) };
+    const inSentence = await marked(deepl, found, found, languages);
+    const meaning = await alone(deepl, found, found.baseForm, languages);
+    // Unübersetzt Zurückgegebenes stimmt mit sich selbst überein, sagt aber nichts
+    if (inSentence.lost || CJK.test(meaning) || (found.language !== "ja" && meaning.toLowerCase() === found.baseForm.toLowerCase())) return null;
+    return fitsMeaning(inSentence.word, meaning, languages.to) ? meaning : null;
+  }
+
+  /**
+   * Vorschlag für ein Wort ohne Wörterbucheintrag, aus den ersten Sätzen, in denen es vorkommt. Heißt es dort
+   * Verschiedenes, sind es mehrere Bedeutungen. Der erste Satz ist der aus der Wortliste der Server-Einstellungen.
+   * `null`, wenn es das Wort nicht gibt oder es nirgends vorkommt.
+   */
+  async function word(deepl: DeeplClient, lemmaId: number, native: NativeLanguage): Promise<{ meanings: string[]; examples: TranslatedExample[] } | null> {
+    const rows = await linesOf(lemmaId, MAX_LINES);
     const lines = [...new Map([...rows].reverse().map((row) => [row.text, row])).values()].reverse().slice(0, SENTENCES_FOR_WORD);
     if (!lines.length) return null;
 
@@ -332,21 +365,14 @@ export function createLineTranslator(db: Db) {
     const groups = groupByMeaning(examples.map(({ example }) => example), [], languages.to);
 
     // Als Bedeutung ist die Grundform schöner ("sleep" statt "slept"), aber nur, wenn sie dasselbe meint
-    let base: string | null = null;
-    if (examples.some(({ surface }) => surface !== baseForm)) {
-      const { before, after } = await context(first, language);
-      base = withoutDot(
-        (await savedFor(first.id, languages.to, [baseForm])).get(baseForm) ??
-          (await translate(deepl, first.id, baseForm, baseForm, [...before, oneLine(first.text, language), ...after], languages)),
-      );
-    }
+    const base = examples.some(({ surface }) => surface !== baseForm) ? await alone(deepl, first, baseForm, languages) : null;
     return {
-      meanings: [...new Set(groups.map(({ meaning }) => (base && fitsMeaning(meaning, base, languages.to) ? base : meaning)))],
+      meanings: [...new Set(groups.map(({ meaning }) => (base && fitsMeaning(meaning, base, languages.to) ? base : withoutArticle(meaning))))],
       examples: examples.map(({ example }) => example),
     };
   }
 
-  return { line, meanings, word };
+  return { line, meanings, word, check };
 }
 
 export type LineTranslator = ReturnType<typeof createLineTranslator>;

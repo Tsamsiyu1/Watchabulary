@@ -15,16 +15,17 @@ const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
  * Bringt schon importierte japanische Wörter einmalig auf den Stand der aktuellen
  * Analyse: Grammatik der Formen und der passende Eintrag bei gleich klingenden
  * Wörtern (いる = 居る, nicht 射る). Lernstand und von Hand geänderte
- * Bedeutungen bleiben. Gibt die Zahl der Wörter mit neuer Bedeutung zurück.
+ * Bedeutungen bleiben. Mit `force` noch einmal, auch wenn es schon lief. Gibt die Zahl der Wörter mit neuer Bedeutung zurück.
  */
 export async function refreshWords(
   db: Db,
   tokenizer: Tokenizer,
   dictionary: Dictionary,
   onProgress: (percent: number) => void = () => {},
+  options: { force?: boolean } = {},
 ): Promise<number> {
   const done = (await db.select().from(serverSettings).where(eq(serverSettings.key, KEY)).get())?.value;
-  if (typeof done === "number" && done >= WORD_DATA_VERSION) return 0;
+  if (!options.force && typeof done === "number" && done >= WORD_DATA_VERSION) return 0;
 
   // 1. Untertitel neu analysieren und den gespeicherten Vorkommen zuordnen
   const stored = new Map<number, { formId: number; lemmaId: number; start: number; surface: string }[]>();
@@ -102,7 +103,8 @@ export async function refreshWords(
       const dictionaryForm = spellingOf(word.id);
       const entry = replaced.get(word.id);
       // 待てる hatte bisher die Lesung von 待つ
-      const reading = word.reading && readings.get(word.id) && dictionaryForm && isPotentialOf(word.baseForm, dictionaryForm) ? readings.get(word.id)! : word.reading;
+      // Beim ersten Mal nötig, danach kann die Lesung von Hand geändert sein
+      const reading = !options.force && word.reading && readings.get(word.id) && dictionaryForm && isPotentialOf(word.baseForm, dictionaryForm) ? readings.get(word.id)! : word.reading;
       await tx.update(lemmas)
         .set({ dictionaryForm, reading, ...(entry ? { jmdictId: entry.jmdictId } : {}) })
         .where(eq(lemmas.id, word.id))

@@ -47,7 +47,9 @@ export interface DictionaryService {
   installIfMissing(language: LearningLanguage): void;
   /** Nach einem Import ohne Wörterbuch: lädt es, falls es noch fehlt, und trägt die Bedeutungen nach. */
   complete(language: LearningLanguage): void;
-  /** Wartet auf die laufende Arbeit (für Tests) */
+  /** Sucht für alle Wörter einer Sprache den Eintrag noch einmal. false, wenn schon etwas läuft oder das Wörterbuch fehlt. */
+  recheck(language: LearningLanguage): boolean;
+  /** Wartet auf die laufende Arbeit */
   idle(): Promise<void>;
   close(): Promise<void>;
 }
@@ -121,11 +123,11 @@ export function createDictionaryService(options: {
 
   const dictionaryOf = (language: LearningLanguage): Dictionary | null => (language === "en" ? english : current);
 
-  async function fill(language: LearningLanguage) {
+  async function fill(language: LearningLanguage, force = false) {
     const dictionary = dictionaryOf(language);
     if (!dictionary) return;
     // Vor allem anderen: Hier kommen die Schreibungen her, mit denen auch fillMeanings sucht
-    if (language === "ja" && options.tokenizer) await refreshWords(db, options.tokenizer, dictionary, step("Checking your words"));
+    if (language === "ja" && options.tokenizer) await refreshWords(db, options.tokenizer, dictionary, step("Checking your words"), { force });
     await fillMeanings(db, language, dictionary, step("Adding meanings to your words"));
     // Was jetzt eine Bedeutung hat, lässt sich auch lernen
     await syncStudies(db);
@@ -251,6 +253,7 @@ export function createDictionaryService(options: {
       if (!dictionaryOf(language)) complete(language);
     },
     complete,
+    recheck: (language) => dictionaryOf(language) !== null && run(() => fill(language, true)),
 
     async idle() {
       // Nach einer Arbeit kann die nächste aus der Warteschlange beginnen

@@ -219,7 +219,7 @@ describe("Übersetzung auf der Lernkarte", () => {
     await addLines(["猫がいた。", "猫が好き。", "猫を押す。", "猫を運ぶ。"]);
     answer({ "<w>猫</w>がいた。": "<w>Cat</w> was here.", "<w>猫</w>が好き。": "I like <w>cats</w>.", "<w>猫</w>を押す。": "I push <w>a wheelbarrow</w>." });
     const expected = {
-      meanings: ["Cat", "a wheelbarrow"],
+      meanings: ["Cat", "wheelbarrow"],
       examples: [{ text: "猫がいた。", sentence: "Cat was here.", marks: [[0, 3]] }, { text: "猫が好き。" }, { text: "猫を押す。" }],
     };
     expect((await ask({ cookie })).json()).toMatchObject(expected);

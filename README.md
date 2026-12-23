@@ -181,7 +181,9 @@ Beim Lernen einzelner japanischer Formen wird die Bedeutung passend gebeugt: し
 
 Mit einem API-Key von [DeepL](https://www.deepl.com/en/pro#api) (kostenlos bis 500.000 Zeichen im Monat, „Server settings“ → „Connections“ → „Translation“) zeigt die Lernkarte zusätzlich den Beispielsatz übersetzt und was das Wort in genau diesem Satz heißt. DeepL übersetzt dafür den ganzen Satz mit markiertem Wort, so stammen beide aus derselben Übersetzung. Passende Bedeutungen aus dem Wörterbuch sind mit „fits here“ markiert. Passt keine, steht ein Hinweis da, wobei der Vergleich Synonyme nicht erkennt und eine Bedeutung in der eigenen Sprache braucht. Heißt das Wort in mehreren Sätzen Verschiedenes, fasst die Karte die schon übersetzten Sätze je Bedeutung zusammen. Die Nachbarzeilen gehen als Kontext mit. Übersetzt wird erst, wenn eine Karte erscheint oder man ein Wort im Satz anklickt, und alles nur einmal (Tabelle `line_translations`).
 
-Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ Bedeutungen aus bis zu drei verschiedenen Sätzen vor, gleiche zusammengefasst, und zeigt diese Sätze übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
+Wörter ohne Bedeutung sind nicht lernbar und zählen nicht zum Fortschritt. Mit DeepL schlägt „Translate“ unter „Server settings“ → „Words“ Bedeutungen aus bis zu drei verschiedenen Sätzen vor, gleiche zusammengefasst, und zeigt diese Sätze übersetzt. Auch diese Übersetzungen werden gespeichert und kosten nur einmal.
+
+Kennt das Wörterbuch ein neu importiertes Wort nicht, übersetzt der Server es im Hintergrund selbst, einmal für sich und einmal im Satz. Meinen beide dasselbe, wird die Bedeutung gespeichert, sonst landet das Wort unter „Needs attention“. „Process all words again“ auf derselben Seite sucht alle Wörter der Sprache noch einmal im Wörterbuch und lässt den Rest genauso prüfen. Vorher steht dort, wie viele Zeichen das bei DeepL höchstens kostet. Lernstand und von Hand Geändertes bleiben, und bei aufgebrauchtem Kontingent geht es später dort weiter. „▶ Scene“ spielt eine Stelle ab, an der das Wort vorkommt, jedes Mal eine andere (nur mit verknüpftem Jellyfin-Video).
 
 Von Hand geht es auch:
 Die Datei `jmdict-all-*.json` (enthält auch deutsche Bedeutungen) nach `data/jmdict/` legen.
@@ -518,6 +520,8 @@ rest:
 | `PUT` | `/api/admin/words/:id` | Lesung und Bedeutungen ändern: `{ reading, meanings }` (nur Admins) |
 | `PATCH` | `/api/admin/words` | Wörter entfernen oder zurückholen: `{ ids, removed }` (nur Admins) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Zufällige Videostelle zum Wort, möglichst nicht die Untertitelzeile `previous` (nur Admins) |
+| `GET` | `/api/admin/words/processing?language=` | Stand der Verarbeitung aller Wörter und geschätzter Verbrauch bei DeepL (nur Admins) |
+| `POST` | `/api/admin/words/processing` | Alle Wörter einer Sprache neu verarbeiten (nur Admins) |
 | `POST` | `/api/admin/words/:id/translation` | Bedeutungen von DeepL vorschlagen lassen, mit übersetzten Beispielsätzen (nur Admins) |
 | `GET` | `/api/admin/dictionary` | Stand des Wörterbuchs (nur Admins) |
 | `POST` | `/api/admin/dictionary/install` | Neuestes Wörterbuch im Hintergrund laden (nur Admins) |

@@ -13,6 +13,7 @@ import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
 import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
+import type { WordProcessor } from "../vocabulary/process-words.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
@@ -44,6 +45,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     auth: Auth;
     settings: ServerSettings | null;
     translator: LineTranslator;
+    words: WordProcessor;
     /** Woher Altersfreigaben kommen */
     ratingSources: () => RatingSources;
     /** Bei jeder Anfrage gelesen, der Admin kann den Schlüssel ändern */
@@ -95,10 +97,27 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     });
   }
 
+  const processingLanguage = async (input: unknown, userId: number) =>
+    z.object({ language: languageSchema.optional() }).parse(input ?? {}).language ?? (await getLearningLanguage(db, userId));
+
   app.get("/api/admin/words", (request, reply) => 
     run(reply, async () => {
       const { language = await getLearningLanguage(db, request.userId), ...options } = wordListSchema.parse(request.query);
       return await listWords(db, { ...options, language, native: await getNativeLanguage(db, request.userId) });
+    }),
+  );
+
+  /** Stand der Verarbeitung aller Wörter, und was sie bei DeepL kosten würde */
+  app.get("/api/admin/words/processing", (request, reply) =>
+    run(reply, async () => await deps.words.status(await processingLanguage(request.query, request.userId))),
+  );
+
+  app.post("/api/admin/words/processing", (request, reply) =>
+    run(reply, async () => {
+      const language = await processingLanguage(request.body, request.userId);
+      if (!(await toolsFor(language)).dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
+      if (!deps.words.processAll(language)) return reply.code(409).send({ error: "Words are already being processed" });
+      return reply.code(202).send(await deps.words.status(language));
     }),
   );
 
