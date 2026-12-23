@@ -141,7 +141,7 @@ describe("Untertitelsuche", () => {
 
     const rejecting = clientWith(() => new Response("", { status: 401 }));
     await expect(rejecting.item(byKey, EPISODE_ID)).rejects.toThrow(/rejected the API key/);
-    await expect(rejecting.searchSubtitles(session, EPISODE_ID)).rejects.toThrow(/sign-in has expired/);
+    await expect(rejecting.episodes(session, SERIES_ID)).rejects.toThrow(/sign-in has expired/);
   });
 
   it("fragt Jellyfin nach japanischen Untertiteln und sortiert Unbrauchbares ans Ende", async () => {
