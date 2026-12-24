@@ -935,6 +935,27 @@ const texts = {
   prefix: "Präfix",
   suffix: "Suffix",
 
+  // components/WordTransfer.vue
+  "Export and import words": "Wörter exportieren und importieren",
+  "The export contains all words with their meanings and sentences, but no accounts and no learning progress. Keep it before larger changes: importing it later brings the old meanings back.": "Der Export enthält alle Wörter mit ihren Bedeutungen und Sätzen, aber keine Konten und keinen Lernfortschritt. Heb ihn vor größeren Änderungen auf: Importierst du ihn später, sind die alten Bedeutungen wieder da.",
+  "Export words": "Wörter exportieren",
+  "Import an export or a file with corrections": "Einen Export oder eine Datei mit Korrekturen importieren",
+  "Show changes": "Änderungen anzeigen",
+  "Apply changes": "Änderungen übernehmen",
+  "This file changes nothing.": "Diese Datei ändert nichts.",
+  "Nothing is saved yet. The changes apply to everyone, everyone's learning progress is kept.": "Noch ist nichts gespeichert. Die Änderungen gelten für alle, der Lernfortschritt von allen bleibt erhalten.",
+  "Imported: {summary}.": "Importiert: {summary}.",
+  "Only the first {n} changes are shown.": "Es sind nur die ersten {n} Änderungen zu sehen.",
+  "is removed": "wird entfernt",
+  "is restored": "wird wiederhergestellt",
+  "{n} word with a new reading or meaning|{n} words with a new reading or meaning": "{n} Wort mit neuer Lesung oder Bedeutung|{n} Wörter mit neuer Lesung oder Bedeutung",
+  "{n} place assigned to another word|{n} places assigned to another word": "{n} Stelle einem anderen Wort zugeordnet|{n} Stellen einem anderen Wort zugeordnet",
+  "{n} word removed|{n} words removed": "{n} Wort entfernt|{n} Wörter entfernt",
+  "{n} word restored|{n} words restored": "{n} Wort wiederhergestellt|{n} Wörter wiederhergestellt",
+  "{n} word does not exist on this server.|{n} words do not exist on this server.": "{n} Wort gibt es auf diesem Server nicht.|{n} Wörter gibt es auf diesem Server nicht.",
+  "{n} word was changed in the meantime and stays as it is.|{n} words were changed in the meantime and stay as they are.": "{n} Wort wurde inzwischen geändert und bleibt, wie es ist.|{n} Wörter wurden inzwischen geändert und bleiben, wie sie sind.",
+  "{n} place was not found in the sentences.|{n} places were not found in the sentences.": "{n} Stelle wurde in den Sätzen nicht gefunden.|{n} Stellen wurden in den Sätzen nicht gefunden.",
+
   // views/AccountView.vue
   "Password changed.": "Passwort geändert.",
   "Password set. You can now sign in with it, too.": "Passwort gesetzt. Du kannst dich jetzt auch damit anmelden.",

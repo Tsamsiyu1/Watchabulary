@@ -10,6 +10,7 @@ import { adminLanguage, refreshDueCounts } from "../settings";
 import TranslatedSentence from "./TranslatedSentence.vue";
 import LanguageTabs from "./LanguageTabs.vue";
 import ProcessWords from "./ProcessWords.vue";
+import WordTransfer from "./WordTransfer.vue";
 import WordCorrection from "./WordCorrection.vue";
 import TextWith from "./TextWith.vue";
 import { formatNumber, t, type MessageKey } from "../i18n";
@@ -285,6 +286,7 @@ onMounted(async () => {
     </p>
 
     <ProcessWords v-if="filter !== 'removed'" :language="language" :can-translate="canTranslate" @done="reset" />
+    <WordTransfer @done="reset" />
 
     <div class="word-bar">
       <input v-model="search" type="search" :placeholder="language === 'ja' ? t('Search (word, reading, meaning)') : t('Search (word, meaning)')" :aria-label="t('Search words')" />

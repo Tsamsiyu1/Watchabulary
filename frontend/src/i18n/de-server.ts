@@ -237,6 +237,11 @@ const server: Record<string, string> = {
   "This backup was made with a newer version of Watchabulary. Update the server first.":
     "Diese Sicherung stammt aus einer neueren Version von Watchabulary. Aktualisiere zuerst den Server.",
   "This backup is damaged and cannot be restored": "Diese Sicherung ist beschädigt und lässt sich nicht wiederherstellen",
+  "This file contains no words from Watchabulary": "Diese Datei enthält keine Wörter aus Watchabulary",
+  "This file was made for a newer version of Watchabulary. Update the server first.":
+    "Diese Datei ist für eine neuere Version von Watchabulary. Aktualisiere zuerst den Server.",
+  "This file is damaged and cannot be imported": "Diese Datei ist beschädigt und lässt sich nicht importieren",
+  "This file is damaged and cannot be imported ({place})": "Diese Datei ist beschädigt und lässt sich nicht importieren ({place})",
   "Choose sound, image or both": "Wähl Ton, Bild oder beides",
   "There are no words to export yet": "Es gibt noch keine Wörter zum Exportieren",
   "Sound and images need a connected Jellyfin server": "Für Ton und Bilder muss ein Jellyfin-Server verbunden sein",

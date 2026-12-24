@@ -299,6 +299,36 @@ The text analysis sometimes splits words in the wrong place: あちっ becomes �
 
 On the back of a flashcard, any user can report a word with "Report" and choose what is wrong (word, translation, reading or something else), with an optional note. It then stays at the very top under "Needs attention" until an admin changes it, removes it or closes the report with "Dismiss report".
 
+### Exporting and importing words
+
+Under "Server settings" → "Words" → "Export and import words", an admin downloads all words with their meanings, places and sentences as a file (`backend/src/vocabulary/word-export.ts`). Accounts and learning progress are not included. The import (`word-import.ts`) first shows what would change and saves only after confirmation. It takes two kinds of files, packed or unpacked:
+
+- **An export.** Readings, meanings and removed words go back to the state in the file. Words that don't exist on the server are skipped.
+- **Corrections** (`"format": "watchabulary-corrections"`), with only the changes:
+
+```json
+{
+  "format": "watchabulary-corrections",
+  "version": 1,
+  "language": "ja",
+  "native": "de",
+  "corrections": [
+    { "lemma": { "baseForm": "犬", "pos": "NOUN" }, "action": "meanings", "meanings": ["Hund"], "previous": ["Spion"], "note": "The animal in every sentence" },
+    { "lemma": { "baseForm": "あはは", "pos": "INTJ" }, "action": "remove" },
+    {
+      "lemma": { "baseForm": "橋", "pos": "NOUN" },
+      "action": "reassign",
+      "target": { "baseForm": "箸", "pos": "NOUN", "reading": "はし", "meanings": ["Essstäbchen"] },
+      "before": 0,
+      "after": 0,
+      "places": [{ "text": "はしで食べる", "positionStart": 0, "positionEnd": 2 }]
+    }
+  ]
+}
+```
+
+`meanings` replaces the meanings in the language `native`; the other languages stay, and so does the reading if `reading` is missing. With `previous` (the meanings the correction is based on), words changed in the meantime are skipped. `reassign` moves places to another word, like the correction by hand; `before` and `after` are the letters added on either side. Words are found by language, base form and part of speech, places by sentence and position. Learning progress is always kept.
+
 ### SQLite or Postgres
 
 By default, everything is stored in a SQLite file. With `DATABASE_URL=postgres://user:password@host:5432/watchabulary`, Watchabulary uses Postgres and creates the tables itself at startup. The password can also be set in `PGPASSWORD`, so that special characters cause no trouble. The dictionary and the auth secret stay in `DATA_DIR`.
@@ -650,6 +680,8 @@ rest:
 | `DELETE` | `/api/admin/words/:id/reports` | Close the reports for a word (admins only) |
 | `POST` | `/api/review/:id/report` | Report the card's word: `{ reason, note, subtitleId, positionStart }`, `reason`: `word`, `meaning`, `reading` or `other` |
 | `PATCH` | `/api/admin/words` | Remove or restore words: `{ ids, removed }` (admins only) |
+| `GET` | `/api/admin/words/export` | Export all words with meanings and sentences (admins only) |
+| `POST` | `/api/admin/words/import?apply=true` | Import an export or corrections (multipart: `file`), without `apply` only a preview (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |
 | `GET` | `/api/admin/words/processing?language=` | Processing status of all words and estimated DeepL usage (admins only) |
 | `POST` | `/api/admin/words/processing` | Process all words of a language again (admins only) |

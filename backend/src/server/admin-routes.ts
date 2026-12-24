@@ -19,6 +19,9 @@ import { syncStudies } from "../study/studies.js";
 import type { WordProcessor } from "../vocabulary/process-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
+import { exportWords } from "../vocabulary/word-export.js";
+import { MAX_WORD_FILE_BYTES, readWordFile, WordFileError } from "../vocabulary/word-file.js";
+import { importWords } from "../vocabulary/word-import.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
@@ -73,6 +76,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     } catch (error) {
       if (error instanceof UserAdminError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof CorrectionError) return reply.code(409).send({ error: error.message });
+      if (error instanceof WordFileError) return reply.code(422).send({ error: error.message });
       if (error instanceof SettingsError) return reply.code(400).send({ error: error.message });
       if (error instanceof DeeplError || isRatingSourceError(error)) return reply.code(502).send({ error: error.message });
       if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request" });
@@ -139,6 +143,25 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       if (!(await toolsFor(language)).dictionary) return reply.code(409).send({ error: "No dictionary is installed" });
       if (!(await deps.words.processAll(language))) return reply.code(409).send({ error: "Words are already being processed" });
       return reply.code(202).send(await deps.words.status(language));
+    }),
+  );
+
+  /** Alle Wörter mit Bedeutungen und Sätzen als Datei, ohne Konten und Lernstand */
+  app.get("/api/admin/words/export", async (_request, reply) =>
+    // Nicht als Content-Encoding: Die Datei soll gepackt auf der Platte landen
+    reply.type("application/gzip").header("cache-control", "no-store").send(await exportWords(db)),
+  );
+
+  /** Liest einen Export oder eine Korrekturdatei ein. Ohne `apply=true` nur die Vorschau, gespeichert wird dann nichts. */
+  app.post<{ Querystring: { apply?: string } }>("/api/admin/words/import", (request, reply) =>
+    run(reply, async () => {
+      const file = await request.file({ limits: { fileSize: MAX_WORD_FILE_BYTES } });
+      if (!file) return reply.code(400).send({ error: "No file uploaded" });
+      const apply = request.query.apply === "true";
+      const result = await importWords(db, toolsFor, await readWordFile(await file.toBuffer()), { apply });
+      // Neue Bedeutungen machen Wörter lernbar
+      if (apply) await syncStudies(db);
+      return result;
     }),
   );
 

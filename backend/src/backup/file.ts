@@ -1,11 +1,11 @@
 import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
+import { gzip } from "node:zlib";
 
+import { parseJsonFile } from "../lib/json-file.js";
 import { BACKUP_FORMAT, BACKUP_VERSION, backupSchema, type Backup } from "./format.js";
 
-/** Größte Datei, die sich hochladen lässt, und ihre Größe entpackt. Eine Bewertung braucht entpackt rund 500 Byte. */
+/** Größte Datei, die sich hochladen lässt. Eine Bewertung braucht entpackt rund 500 Byte. */
 export const MAX_BACKUP_BYTES = 30 * 1024 * 1024;
-const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
 
 /** Die Datei ist kein lesbares Backup. */
 export class BackupError extends Error {}
@@ -17,9 +17,7 @@ export async function unpackBackup(file: Buffer): Promise<Backup> {
   let content: string;
   let data: unknown;
   try {
-    const packed = file[0] === 0x1f && file[1] === 0x8b;
-    content = (packed ? await promisify(gunzip)(file, { maxOutputLength: MAX_UNPACKED_BYTES }) : file).toString("utf8");
-    data = JSON.parse(content);
+    ({ content, data } = await parseJsonFile(file));
   } catch {
     throw new BackupError("This file is not a Watchabulary backup");
   }
