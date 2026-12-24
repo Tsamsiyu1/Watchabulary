@@ -118,7 +118,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     <header class="series-hero" :style="heroStyle">
       <MediaPoster :src="media.artwork.posterUrl" :title="media.title" />
       <div>
-        <RouterLink to="/" class="back">← {{ t("Library") }}</RouterLink>
+        <RouterLink to="/library" class="back">← {{ t("Library") }}</RouterLink>
         <h1>{{ media.title }}</h1>
         <p v-if="book" class="muted">
           <span v-if="media.author" :lang="learningLanguage">{{ media.author }} · </span>{{ countLabel(media.units.length, "chapter") }}

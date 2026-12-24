@@ -126,6 +126,7 @@ describe("API", () => {
     expect(media).toMatchObject([
       { title: "Test", units: [{ id: unitId, season: 1, number: 2, subtitleCount: 2 }] },
     ]);
+    expect(Date.now() - Date.parse(media[0].addedAt)).toBeLessThan(60_000);
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {

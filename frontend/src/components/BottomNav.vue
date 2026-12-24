@@ -9,17 +9,22 @@ defineProps<{ due: number }>();
 const tabs: { to: string; label: MessageKey; routes: string[]; icon: string[] }[] = [
   {
     to: "/",
+    label: "Dashboard",
+    routes: ["home", "jlpt"],
+    icon: ["M3 11l9-8 9 8", "M5 9.5V21h14V9.5", "M10 21v-6h4v6"],
+  },
+  {
+    to: "/library",
     label: "Library",
-    routes: ["home", "next", "series", "episode", "jlpt"],
+    routes: ["library", "next", "series", "episode"],
     icon: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   },
   { to: "/review", label: "Review", routes: ["review"], icon: ["M8 3h11a2 2 0 0 1 2 2v11", "M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"] },
-  { to: "/lists", label: "Lists", routes: ["lists", "list"], icon: ["M9 6h12", "M9 12h12", "M9 18h12", "M4 6h.01", "M4 12h.01", "M4 18h.01"] },
   { to: "/stats", label: "Statistics", routes: ["stats"], icon: ["M5 20v-7", "M12 20V4", "M19 20v-11"] },
   {
     to: "/account",
     label: "Account",
-    routes: ["account", "settings", "connections"],
+    routes: ["account", "lists", "list", "settings", "connections"],
     icon: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 21a8 8 0 0 1 16 0"],
   },
 ];

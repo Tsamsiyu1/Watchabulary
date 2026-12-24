@@ -6,8 +6,9 @@ import server from "./de-server";
  */
 const texts = {
   // App.vue
+  Dashboard: "Dashboard",
+  Library: "Bibliothek",
   Review: "Wiederholen",
-  Lists: "Listen",
   Statistics: "Statistik",
   "Learn by": "Lernen nach",
   "Server settings": "Servereinstellungen",
@@ -268,7 +269,6 @@ const texts = {
   Main: "Hauptmenü",
   "{due} due": "{due} fällig",
   Account: "Konto",
-  Library: "Bibliothek",
 
   // components/ConnectionSettings.vue
   "Jellyfin settings saved.": "Jellyfin-Einstellungen gespeichert.",
@@ -386,6 +386,11 @@ const texts = {
   "about 40 MB": "etwa 40 MB",
   "WikDict, German": "WikDict, Deutsch",
   "about 23 MB": "etwa 23 MB",
+
+  // components/EmptyLibrary.vue
+  "There is nothing here for you yet. An admin can import titles or share them with you.": "Hier gibt es für dich noch nichts. Ein Admin kann Titel importieren oder für dich freigeben.",
+  "Import series, movies or books": "Serien, Filme oder Bücher importieren",
+  "An admin can import series, movies and books.": "Ein Admin kann Serien, Filme und Bücher importieren.",
 
   // components/EpisodePreparation.vue
   "You understand {percent}% of the words in this chapter": "Du verstehst {percent} % der Wörter in diesem Kapitel",
@@ -551,6 +556,10 @@ const texts = {
   // components/MeaningList.vue
   "fits here": "passt hier",
   "The dictionary does not list it like this. The word may mean something else here, or DeepL translated more freely.": "So steht es nicht im Wörterbuch. Das Wort kann hier etwas anderes bedeuten, oder DeepL hat freier übersetzt.",
+
+  // components/MediaCard.vue
+  "{learned} / {total} forms": "{learned} / {total} Formen",
+  "{learned} / {total} words": "{learned} / {total} Wörter",
 
   // components/ModalDialog.vue
   Close: "Schließen",
@@ -930,6 +939,7 @@ const texts = {
   "Password changed.": "Passwort geändert.",
   "Password set. You can now sign in with it, too.": "Passwort gesetzt. Du kannst dich jetzt auch damit anmelden.",
   "Setting saved.": "Einstellung gespeichert.",
+  "Open lists": "Listen öffnen",
   Languages: "Sprachen",
   "You only see titles and words in the language you learn. If you switch, your progress is kept.": "Du siehst nur Titel und Wörter in der Sprache, die du lernst. Wechselst du, bleibt dein Fortschritt erhalten.",
   "Change password": "Passwort ändern",
@@ -983,18 +993,13 @@ const texts = {
   "No exam yet": "Noch keine Prüfung",
   "An exam appears once you have finished practising at least 5 words, in other words when they are past the learning steps.": "Eine Prüfung erscheint, sobald du mindestens 5 Wörter fertig geübt hast, also wenn sie die Lernschritte hinter sich haben.",
 
-  // views/HomeView.vue
+  // views/DashboardView.vue
+  "Recently added": "Kürzlich hinzugefügt",
   Learning: "Lernt",
-  "{learned} / {total} forms": "{learned} / {total} Formen",
-  "{learned} / {total} words": "{learned} / {total} Wörter",
-  "What’s next?": "Was als Nächstes?",
   "The dictionary is being set up. You can already look around, meanings appear in a moment.": "Das Wörterbuch wird eingerichtet. Du kannst dich schon umsehen, die Bedeutungen erscheinen gleich.",
   "No dictionary is installed, so words have no meaning and cannot be learned.": "Es ist kein Wörterbuch installiert. Wörter haben deshalb keine Bedeutung und lassen sich nicht lernen.",
   "Install dictionary": "Wörterbuch installieren",
   "Ask an admin to install it.": "Bitte einen Admin, es zu installieren.",
-  "There is nothing here for you yet. An admin can import titles or share them with you.": "Hier gibt es für dich noch nichts. Ein Admin kann Titel importieren oder für dich freigeben.",
-  "Import series, movies or books": "Serien, Filme oder Bücher importieren",
-  "An admin can import series, movies and books.": "Ein Admin kann Serien, Filme und Bücher importieren.",
   "of all forms learned": "aller Formen gelernt",
   "of all words learned": "aller Wörter gelernt",
   "A learned word counts in every episode, movie and book it appears in.": "Ein gelerntes Wort zählt in jeder Folge, jedem Film und jedem Buch, in dem es vorkommt.",
@@ -1022,7 +1027,19 @@ const texts = {
   "Choose your languages": "Wähle deine Sprachen",
   "You only see series, movies and books in the language you learn. You can change this later under Account.": "Du siehst nur Serien, Filme und Bücher in der Sprache, die du lernst. Du kannst das später unter „Konto“ ändern.",
 
+  // views/LibraryView.vue
+  "What’s next?": "Was als Nächstes?",
+  "All titles": "Alle Titel",
+  "Only what I study": "Nur was ich lerne",
+  "Only what I don’t study": "Nur was ich nicht lerne",
+  Sort: "Sortieren",
+  "By title": "Nach Titel",
+  "Most learned first": "Am meisten gelernt zuerst",
+  "No titles match.": "Kein Titel passt dazu.",
+  "Reset filters": "Filter zurücksetzen",
+
   // views/ListView.vue
+  Lists: "Listen",
   "by {author}": "von {author}",
   "{learned} of {words} learned": "{learned} von {words} gelernt",
   "Download the list as a file that others can import": "Liste als Datei herunterladen, die andere importieren können",

@@ -132,7 +132,7 @@ onMounted(() =>
 <template>
   <div class="server-settings">
     <aside>
-      <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
+      <RouterLink to="/" class="muted back">← {{ t("Dashboard") }}</RouterLink>
       <h1>{{ t("Server settings") }}</h1>
       <nav :aria-label="t('Server settings')">
         <template v-for="entry in sections" :key="entry.id">

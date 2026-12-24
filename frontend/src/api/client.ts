@@ -72,6 +72,12 @@ export interface Media {
   units: (MediaUnit & { progress: VocabularyProgress })[];
 }
 
+/** Wie die Bibliothek ihre Titel bekommt */
+export interface LibraryMedia extends Media {
+  /** Wann der Titel oder zuletzt eine Folge davon dazukam (ISO-Zeit) */
+  addedAt: string;
+}
+
 export interface VocabularyItem {
   kind: LearningMode;
   id: number;
@@ -1045,7 +1051,7 @@ export const api = {
 
   /** Alles Importierte in allen Sprachen */
   adminMedia: () => request<Omit<Media, "progress">[]>("/api/admin/media"),
-  listMedia: () => request<Media[]>("/api/media"),
+  listMedia: () => request<LibraryMedia[]>("/api/media"),
   /** Alle Titel, der verständlichste zuerst */
   upNext: () => request<RankedMedia[]>("/api/up-next"),
   getMedia: (id: number) => request<MediaDetails>(`/api/media/${id}`),

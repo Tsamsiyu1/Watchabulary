@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql, or, type SQLWrapper } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max, sql, or, type SQLWrapper } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
@@ -42,12 +42,15 @@ export interface MediaSummary {
   units: MediaUnitSummary[];
 }
 
-/** Alle Serien, Filme und Bücher mit ihren Episoden, alphabetisch bzw. nach Staffel/Folge. */
-export async function listMedia(db: Db, userId?: number): Promise<MediaSummary[]> {
+/** Alle Serien, Filme und Bücher mit ihren Episoden, alphabetisch bzw. nach Staffel/Folge. `addedAt` ist der Import der neuesten Folge. */
+export async function listMedia(db: Db, userId?: number): Promise<(MediaSummary & { addedAt: Date })[]> {
   const mediaRows = await db.select().from(media).where(visibleTo(userId, media.id)).orderBy(asc(media.title)).all();
   const unitRows = await listUnits(db);
 
-  return mediaRows.map((m) => toSummary(m, unitRows.filter((u) => u.mediaId === m.id)));
+  const newest = await db.select({ mediaId: mediaUnits.mediaId, addedAt: max(mediaUnits.createdAt) }).from(mediaUnits).groupBy(mediaUnits.mediaId).all();
+  const addedAt = new Map(newest.map((row) => [row.mediaId, row.addedAt]));
+
+  return mediaRows.map((m) => ({ ...toSummary(m, unitRows.filter((u) => u.mediaId === m.id)), addedAt: addedAt.get(m.id) ?? m.createdAt }));
 }
 
 const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): MediaSummary => ({

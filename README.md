@@ -144,7 +144,9 @@ With Jellyfin connected, you can add audio and images individually, unless an ad
 
 ## Dashboard and learning progress
 
-The home page shows shows, movies and books as posters (as in Jellyfin), each with a percentage and a progress bar. At the top is your overall progress, next to it how many words you already know in total, and the JLPT overview. Clicking a show opens its page with a background image, season posters and the episodes as thumbnails.
+The dashboard (the home page) shows what is due today, your overall progress, how many words you already know in total, the JLPT overview and the 12 most recently added titles. A show moves to the front again when it gets a new episode.
+
+The library (`/library`) shows shows, movies and books as posters (as in Jellyfin), each with a percentage and a progress bar. You can search by title or author, filter by kind and by whether you study a title, and sort by title, date added or progress. The selection stays until you reload the app. Clicking a show opens its page with a background image, season posters and the episodes as thumbnails.
 
 - Progress belongs to the word, not the episode: once you learn a word, you have learned it everywhere it occurs. A new episode therefore doesn't start at 0% if you already know its words.
 - **Learned** (blue) = marked by hand with "Learned" (it is then not asked), or so solid in the trainer that at least 90 days lie between two reviews (`LEARNED_AFTER_DAYS`). A wrong answer sets the word back. **Currently learning** (yellow) = already reviewed, but due again within the next three months. **In progress** (orange) = selected for learning, never reviewed. Ignored words don't count.
@@ -157,7 +159,7 @@ The bars of episodes, movies, chapters and whole works don't fill from the left 
 
 - The bar has 100 segments. There is as much of each color as the percentage says, placed where the words of that stage are most concentrated. Where nothing learnable is spoken, the preceding color continues.
 - For a show or a book, all episodes or chapters are lined up one after another.
-- The positions load after the page, in a separate request per work, one after another, and on the home page only for visible posters. They are only reloaded if the progress has changed. Until then, and if something fails, the normally filled bar is shown.
+- The positions load after the page, in a separate request per work, one after another, and on the dashboard and in the library only for visible posters. They are only reloaded if the progress has changed. Until then, and if something fails, the normally filled bar is shown.
 - You can switch this off under "Account" → "Appearance" → "Progress bars" (`users.progress_positions`). The calculation is then skipped as well.
 
 ### Preparing for an episode
@@ -171,7 +173,7 @@ Before you watch, the episode page shows what percentage of the spoken words you
 
 ### What's next?
 
-"What’s next?" on the home page sorts shows, movies and books by how much you already understand, easiest first (`backend/src/vocabulary/up-next.ts`). "Episodes" shows the same order for individual episodes and chapters.
+"What’s next?" in the library sorts shows, movies and books by how much you already understand, easiest first (`backend/src/vocabulary/up-next.ts`). "Episodes" shows the same order for individual episodes and chapters.
 
 - Counting works as on the episode page. For a show, all episodes count together, and the easiest one is shown below.
 - The values of all episodes come from a single query, and only when someone opens the page or switches the learning mode there. Nothing extra is stored.
@@ -207,7 +209,7 @@ The kanji of a word appear as buttons on the back of the flashcard, when you loo
 
 ### Custom vocabulary lists
 
-Under "Lists", each user can create their own lists, for example for an anime. You add words by typing them, or by pressing "+ Add to list" in an episode or JLPT level. "+ Add all to list" adds all words currently shown. Typed forms become the base form (食べました → 食べる), while expressions made of several words stay whole (影分身の術). The app finds no example sentences for such expressions, because subtitles are split into single words.
+Under "Account" → "Vocabulary lists", each user can create their own lists, for example for an anime. You add words by typing them, or by pressing "+ Add to list" in an episode or JLPT level. "+ Add all to list" adds all words currently shown. Typed forms become the base form (食べました → 食べる), while expressions made of several words stay whole (影分身の術). The app finds no example sentences for such expressions, because subtitles are split into single words.
 
 Reading, meanings and a note can be changed per list. This only applies there; the shared dictionary stays as it is. With a meaning of your own, you can also learn words that are in no dictionary. "Learn this list" only asks for the words of the list, new ones in the list's order, including those that occur in no imported episode. Notes appear on the back of the card. If a list is deleted, your progress is kept.
 

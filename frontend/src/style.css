@@ -258,7 +258,13 @@ button.link {
   align-items: start;
 }
 
-.home section {
+/* Die Posterreihe soll scrollen, statt die Spalte zu verbreitern */
+.home > section {
+  min-width: 0;
+}
+
+.home section,
+.library {
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -269,6 +275,22 @@ button.link {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+
+.library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.library-filters input {
+  flex: 1 1 14rem;
+  width: auto;
+}
+
+.library-filters select {
+  width: auto;
 }
 
 .empty {
@@ -1100,6 +1122,11 @@ mark {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.account-lists {
+  display: inline-block;
+  margin-top: 0.75rem;
 }
 
 .account h1,
@@ -3145,6 +3172,22 @@ button.play {
   gap: 1.25rem 1rem;
 }
 
+/* Eine Zeile zum Wischen. Der Innenabstand lässt Platz für den Rahmen beim Auswählen mit der Tastatur. */
+.poster-row {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  margin: -4px;
+  padding: 4px 4px 0.75rem;
+  scroll-padding-inline: 4px;
+}
+
+.poster-row > .poster-item {
+  flex: 0 0 150px;
+  scroll-snap-align: start;
+}
+
 .chapter-list {
   list-style: none;
   margin: 0;
@@ -4623,6 +4666,20 @@ label.button:focus-within {
 
   .home > aside > .due-card {
     order: -1;
+  }
+
+  .library-filters > * {
+    flex: 1 1 100%;
+  }
+
+  .library-filters .segmented button {
+    flex: 1 1 auto;
+    padding-inline: 0.5rem;
+  }
+
+  .library-filters select {
+    flex: 1 1 8rem;
+    min-width: 0;
   }
 
   .poster-grid:not(.thumbs) {

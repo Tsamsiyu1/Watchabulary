@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { api, countLabel, isBook, unitLabel, type RankedMedia, type RankedUnit } from "../api/client";
+import { api, countLabel, unitLabel, type RankedMedia, type RankedUnit } from "../api/client";
 import { learningLanguage, learningMode } from "../settings";
 import TextWith from "../components/TextWith.vue";
-import { formatPercent, t, type MessageKey } from "../i18n";
+import { formatPercent, t } from "../i18n";
+import { kindLabels, kindOf, mediaKinds, type MediaKind } from "../library";
 
 /** Was man als Nächstes schauen oder lesen kann: alles Importierte, das Verständlichste zuerst. */
-type Kind = "series" | "movies" | "books";
 interface Entry {
   key: string;
   title: string;
@@ -23,18 +23,16 @@ interface Entry {
 
 /** So viele Einträge zeigt die Liste auf einmal */
 const PAGE = 50;
-const kindLabels: Record<Kind, MessageKey> = { series: "Series", movies: "Movies", books: "Books" };
 
 const media = ref<RankedMedia[] | null>(null);
 const error = ref<string | null>(null);
 const by = ref<"titles" | "episodes">("titles");
-const kind = ref<Kind | "all">("all");
+const kind = ref<MediaKind | "all">("all");
 const shown = ref(PAGE);
 
-const kindOf = (entry: RankedMedia): Kind => (isBook(entry) ? "books" : entry.units.every((unit) => unit.number === null) ? "movies" : "series");
 const share = (item: { understood: number; total: number }) => item.understood / item.total;
 
-const kinds = computed(() => (Object.keys(kindLabels) as Kind[]).filter((key) => media.value?.some((entry) => kindOf(entry) === key)));
+const kinds = computed(() => mediaKinds.filter((key) => media.value?.some((entry) => kindOf(entry) === key)));
 const selected = computed(() => (media.value ?? []).filter((entry) => kind.value === "all" || kindOf(entry) === kind.value));
 
 const titles = computed(() =>
@@ -92,7 +90,7 @@ watch([by, kind], () => (shown.value = PAGE));
 
 <template>
   <div>
-    <RouterLink to="/" class="back">← {{ t("Library") }}</RouterLink>
+    <RouterLink to="/library" class="back">← {{ t("Library") }}</RouterLink>
     <h1>{{ t("What’s next?") }}</h1>
     <p class="muted">{{ t("Sorted by how much you already understand, the easiest first. Every repetition of a word counts.") }}</p>
 
