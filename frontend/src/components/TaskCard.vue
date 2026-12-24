@@ -55,6 +55,10 @@ const scene = computed(() => ((sceneWord.value || sceneSentence.value) && canPla
 const sceneFailed = ref(false);
 /** Die Szene ist zu hören. Sonst wird aus der Aufgabe ein Lückentext mit Bedeutung oder eine Frage zum geschriebenen Satz. */
 const audible = computed(() => scene.value !== null && !sceneFailed.value);
+/** Nur zu hören: Hörverständnis vor der Antwort, oder das Bild ist abgeschaltet */
+const audioOnly = computed(() => sceneFailed.value || (!watching.value && (!outcome.value || !playback.value.video)));
+/** Der Satz steht als Untertitel im Bild statt darunter */
+const subtitled = computed(() => scene.value !== null && !audioOnly.value);
 
 const question = computed(() => {
   if (props.task.kind === "meaning") return t("What does this word mean?");
@@ -111,7 +115,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       ref="clip"
       :scene="scene"
       :next="nextScene ?? null"
-      :audio-only="sceneFailed || (!watching && (!outcome || !playback.video))"
+      :audio-only="audioOnly"
       autoplay
       :large="largePlayer"
       :concealed="!outcome"
@@ -119,7 +123,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       :busy="false"
       keep-preloaded
       @failed="sceneFailed = true"
-    />
+    >
+      <template v-if="example && (outcome || task.kind === 'watchWord')" #subtitle><SentenceText :example="example" :gap="!outcome" /></template>
+    </SceneClip>
     <div v-if="!outcome" class="flash-front">
       <p class="muted exam-question">
         {{ question }}
@@ -131,7 +137,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         <template v-else-if="sceneSentence">
           <p v-if="!audible" class="flash-sentence typed-sentence"><SentenceText :example="example" /></p>
         </template>
-        <p v-else class="flash-sentence typed-sentence"><SentenceText :example="example" gap /></p>
+        <p v-else-if="!subtitled" class="flash-sentence typed-sentence"><SentenceText :example="example" gap /></p>
       </template>
       <TypedAnswer v-if="typing" ref="typedAnswer" :key="task.card.progressId" :card="task.card" :audible="audible" @checked="onTyped" @replay="clip?.play()" />
       <!-- Ohne die Bedeutung würden oft mehrere Wörter in den Satz passen -->
@@ -145,16 +151,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       </p>
       <FuriganaText v-if="outcome.typed" class="flash-word" :text="outcome.typed.answer" :reading="outcome.typed.reading" />
       <FuriganaText v-else class="flash-word" :text="task.card.text" :reading="readingOf(task.card)" />
+      <p class="flash-answer" :lang="nativeLanguage">{{ task.card.meanings.slice(0, 3).join(", ") }}</p>
+      <template v-if="example">
+        <p v-if="!subtitled" class="flash-sentence"><SentenceText :example="example" /></p>
+        <p v-if="sceneSentence" class="flash-translation" :lang="nativeLanguage">{{ task.options[task.answer].text }}</p>
+        <p class="muted source">{{ sourceText(example.source) }} · {{ positionLabel(example.unitType, example.startTime) }}</p>
+      </template>
       <p v-if="(outcome.typed?.answer ?? task.card.text) !== task.card.baseForm" class="flash-base">
         <span class="muted">{{ t("Base form") }}</span>
         <FuriganaText class="flash-base-word" :text="task.card.baseForm" :reading="task.card.reading" />
       </p>
-      <p class="exam-meaning" :lang="nativeLanguage">{{ task.card.meanings.slice(0, 3).join(", ") }}</p>
-      <template v-if="example">
-        <p class="flash-sentence"><SentenceText :example="example" /></p>
-        <p v-if="sceneSentence" class="flash-translation" :lang="nativeLanguage">{{ task.options[task.answer].text }}</p>
-        <p class="muted source">{{ sourceText(example.source) }} · {{ positionLabel(example.unitType, example.startTime) }}</p>
-      </template>
       <ReportWord :key="task.card.progressId" :progress-id="task.card.progressId" :word="task.card.text" :example="example" />
     </div>
 

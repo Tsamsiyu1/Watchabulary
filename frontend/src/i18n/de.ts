@@ -1078,7 +1078,6 @@ const texts = {
   "Sign in with your account from {bold}. A Watchabulary account is created automatically the first time.": "Melde dich mit deinem Konto von {bold} an. Beim ersten Mal wird automatisch ein Watchabulary-Konto angelegt.",
 
   // views/ReviewView.vue
-  "{done} of {total} words done": "{done} von {total} Wörtern geschafft",
   "I know this word": "Kenne ich schon",
   "{n} min": "{n} Min.",
   "{n} h": "{n} Std.",
@@ -1091,8 +1090,6 @@ const texts = {
   " · Most useful words": " · Nützlichste Wörter",
   Chapter: "Kapitel",
   Book: "Buch",
-  "each form separately": "jede Form einzeln",
-  "by base form": "nach Grundform",
   "New · Learning · Review": "Neu · Lernphase · Wiederholung",
   "Videos are off on this device.": "Videos sind auf diesem Gerät aus.",
   "Videos are off on mobile data.": "Mit mobilen Daten sind Videos aus.",
@@ -1108,7 +1105,6 @@ const texts = {
   "Repeat {n} card now|Repeat {n} cards now": "{n} Karte jetzt wiederholen|{n} Karten jetzt wiederholen",
   "You have reached today's limit for new words. Learn some more?": "Du hast das heutige Limit für neue Wörter erreicht. Noch ein paar lernen?",
   "{n} more word|{n} more words": "{n} weiteres Wort|{n} weitere Wörter",
-  "Exam with {n} word|Exam with {n} words": "Prüfung mit {n} Wort|Prüfung mit {n} Wörtern",
   "Which word do you hear?": "Welches Wort hörst du?",
   "Show sentence with a gap": "Satz mit Lücke zeigen",
   "Right word, but a different form.": "Richtiges Wort, aber eine andere Form.",

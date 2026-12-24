@@ -1701,8 +1701,26 @@ a.button.disabled {
 .review-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
+  gap: 1rem;
   margin-bottom: 1rem;
+}
+
+.review-head > :first-child {
+  min-width: 0;
+}
+
+.review-status {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.card-options {
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
 }
 
 .review-head h1 {
@@ -1720,33 +1738,30 @@ a.button.disabled {
 
 .flashcard {
   position: relative;
-  padding: 2.5rem 2rem 1.5rem;
+  padding: 1.5rem 2rem;
   min-height: 320px;
   display: flex;
   flex-direction: column;
 }
 
 .state-badges {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
   display: flex;
   gap: 0.4rem;
   align-items: center;
 }
 
-.flashcard.state-new .state-badge {
+.state-badges.state-new .state-badge {
   background: var(--blue-soft);
   color: var(--blue);
 }
 
-.flashcard.state-learning .state-badge,
-.flashcard.state-relearning .state-badge {
+.state-badges.state-learning .state-badge,
+.state-badges.state-relearning .state-badge {
   background: var(--red-soft);
   color: var(--red);
 }
 
-.flashcard.state-review .state-badge {
+.state-badges.state-review .state-badge {
   background: var(--green-soft);
   color: var(--known);
 }
@@ -1879,21 +1894,15 @@ a.button.disabled {
   font-size: 1.3rem;
 }
 
+.flash-answer {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
 .flash-translation {
   margin: 0.35rem 0 0;
-}
-
-.flash-in-sentence {
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  background: var(--accent-soft);
   font-size: 1.1rem;
-}
-
-.flash-in-sentence .muted {
-  font-size: 0.85rem;
-  margin-right: 0.35rem;
 }
 
 .flash-front .source {
@@ -2151,13 +2160,6 @@ a.button.disabled {
 }
 
 /* Runde mit neuen Wörtern */
-.round-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.4rem;
-}
-
 .round-known,
 .round-next {
   grid-column: span 2;
@@ -2170,11 +2172,6 @@ a.button.disabled {
 
 .task-card .flash-base {
   justify-content: center;
-}
-
-.exam-meaning {
-  margin: 0.5rem 0 1rem;
-  font-size: 1.15rem;
 }
 
 .exam-options {
@@ -2656,10 +2653,8 @@ button.play {
 
 /* Szene in der Lernkarte */
 .playback-switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
-  margin-bottom: 0.75rem;
+  display: grid;
+  gap: 0.25rem;
 }
 
 .playback-switches button {
@@ -2668,15 +2663,16 @@ button.play {
   gap: 0.5rem;
   border: none;
   background: none;
-  padding: 0.35rem 0;
-  color: var(--muted);
+  padding: 0.5rem 0;
+  text-align: left;
 }
 
-.playback-switches button[aria-checked="true"] {
-  color: var(--text);
+.playback-switches small {
+  display: block;
 }
 
 .switch-track {
+  flex: none;
   width: 2.1rem;
   height: 1.2rem;
   border-radius: 999px;
@@ -2705,7 +2701,7 @@ button.play {
 }
 
 .videos-off {
-  margin: 0 0 0.75rem;
+  margin: 0.75rem 0 0;
   font-size: 0.9rem;
 }
 
@@ -2731,7 +2727,7 @@ button.play {
 /* Großer Player: bis an die Ränder der Karte (gleicht deren Innenabstand aus) */
 .clip-large {
   width: auto;
-  margin: -2.5rem -2rem 1rem;
+  margin: -1.5rem -2rem 1rem;
 }
 
 .clip-large .clip-screen {
@@ -2739,18 +2735,6 @@ button.play {
   /* Das Wort darunter soll ohne Scrollen zu sehen sein */
   max-height: max(240px, 100vh / var(--zoom, 1) - 26rem);
   border-radius: var(--radius) var(--radius) 0 0;
-}
-
-/* Die Marken liegen sonst über dem Bild */
-.flashcard:has(.clip-large) .state-badges {
-  position: static;
-  order: 1;
-  justify-content: center;
-  margin-bottom: 0.5rem;
-}
-
-.flashcard:has(.clip-large) > :not(.clip-large, .state-badges) {
-  order: 2;
 }
 
 /* Nur Ton: Das Video läuft unsichtbar mit. display: none würde es in manchen Browsern anhalten. */
@@ -2762,14 +2746,146 @@ button.play {
   pointer-events: none;
 }
 
-.clip-cover {
+/* Bedienung auf dem Bild: die ganze Fläche spielt noch einmal, der rechte Rand wechselt die Szene */
+.clip-replay,
+.clip-other,
+.clip-enlarge {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: none;
   border-radius: 0;
-  background: #1d1d1f;
+  background: none;
   color: white;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clip-replay {
+  inset: 0;
+  width: 100%;
+}
+
+/* Noch nicht gestartet: Sonst wäre das Bild der letzten Karte zu sehen */
+.clip-replay.cover {
+  background: #1d1d1f;
+}
+
+.clip-other {
+  inset: 0 0 0 auto;
+  width: 22%;
+}
+
+.clip-other:disabled {
+  opacity: 1;
+}
+
+/* Das Symbol erscheint nur beim Drücken, bis die andere Szene da ist, und verblasst dann. Mit der Maus schon beim Darüberfahren. */
+.clip-other .clip-icon {
+  opacity: 0;
+  transition: opacity 0.4s 0.3s;
+}
+
+.clip-other:is(:active, :disabled, :focus-visible) .clip-icon {
+  opacity: 0.85;
+  transition: none;
+}
+
+@media (hover: hover) {
+  .clip-other:hover .clip-icon {
+    opacity: 0.85;
+    transition: none;
+  }
+}
+
+.clip-enlarge {
+  top: 0;
+  right: 0;
+  width: 2.9rem;
+  height: 2.9rem;
+}
+
+.clip-icon {
+  display: grid;
+  place-items: center;
+  padding: 0.4rem;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.5);
+  opacity: 0.85;
+}
+
+.clip-replay .clip-icon {
+  padding: 0.7rem;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* Während die Szene läuft, verdeckt nichts das Bild */
+.clip-replay.idle .clip-icon {
+  opacity: 0.85;
+}
+
+.clip-screen button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+
+.clip-screen .scene-status,
+.clip-subtitle {
+  pointer-events: none;
+}
+
+.clip-subtitle {
+  position: absolute;
+  inset: auto 0 0.5rem;
+  padding: 0 0.75rem;
+  text-align: center;
+  color: white;
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+.clip-large .clip-subtitle {
+  font-size: 1.5rem;
+}
+
+.clip-subtitle [lang] {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.65);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.clip-subtitle [lang] [lang] {
+  padding: 0;
+  background: none;
+}
+
+.clip-subtitle:has(rt) {
+  line-height: 1.9;
+}
+
+.clip-subtitle rt {
+  font-size: 0.55em;
+}
+
+.clip-subtitle mark {
+  background: none;
+  color: #fcd34d;
+}
+
+.clip-subtitle .sentence-word {
+  pointer-events: auto;
+}
+
+.clip-subtitle .sentence-word:hover {
+  background-color: rgb(255 255 255 / 0.25);
+}
+
+.clip-subtitle .sentence-word.selected {
+  background-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .clip-actions {
@@ -4560,7 +4676,7 @@ label.button:focus-within {
   }
 
   /* Bedienelemente */
-  button:not(.link, .poster-link, .clip-cover, .close, [role="switch"]),
+  button:not(.link, .poster-link, .close, [role="switch"]),
   a.button,
   label.button,
   input:not([type="checkbox"], [type="radio"], [type="file"]),
@@ -4737,49 +4853,23 @@ label.button:focus-within {
     font-size: 0.8rem;
   }
 
-  /* Eine Zeile, die sich seitlich schieben lässt */
-  .playback-switches {
-    flex-wrap: nowrap;
-    margin-inline: 0;
-    margin-bottom: 0;
-    padding: 0.25rem 1rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .playback-switches button {
-    flex-shrink: 0;
-    min-height: 2.6rem;
-  }
-
   .flashcard {
     flex: 1;
     margin: 0;
-    padding: 2.5rem 1rem 0;
+    padding: 1.25rem 1rem 0;
     border-width: 1px 0 0;
     border-radius: 0;
   }
 
   .clip:not(.clip-audio) {
     width: auto;
-    margin: -2.5rem -1rem 1rem;
+    margin: -1.25rem -1rem 1rem;
   }
 
   .clip:not(.clip-audio) .clip-screen {
     width: 100%;
     max-height: calc(40vh / var(--zoom, 1));
     border-radius: 0;
-  }
-
-  .flashcard:has(.clip:not(.clip-audio)) .state-badges {
-    position: static;
-    order: 1;
-    justify-content: center;
-    margin-bottom: 0.5rem;
-  }
-
-  .flashcard:has(.clip:not(.clip-audio)) > :not(.clip, .state-badges) {
-    order: 2;
   }
 
   .flash-actions {
@@ -4796,9 +4886,22 @@ label.button:focus-within {
     gap: 1rem;
   }
 
-  /* Beim Aufdecken wird zur Bedeutung gescrollt, sie soll über den Knöpfen stehen */
-  .flash-meanings {
-    scroll-margin-bottom: 7rem;
+  .review-status {
+    gap: 0.6rem;
+  }
+
+  .review-counts {
+    gap: 0.6rem;
+  }
+
+  .clip-subtitle,
+  .clip-large .clip-subtitle {
+    font-size: 1.15rem;
+  }
+
+  /* Beim Aufdecken wird zur Übersetzung gescrollt, sie soll mit der des Satzes über den Knöpfen stehen */
+  .flash-answer {
+    scroll-margin-bottom: 11rem;
   }
 
   .flash-actions .show-answer {

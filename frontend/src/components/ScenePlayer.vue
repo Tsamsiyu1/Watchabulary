@@ -36,7 +36,8 @@ watch(() => props.scene, show);
       </header>
 
       <div class="scene-video">
-        <video ref="video" controls playsinline @timeupdate="onTimeUpdate" @playing="onPlaying" />
+        <!-- Bei einer einzelnen Szene genügt ein Klick für noch einmal, die Leiste gibt es nur für die ganze Folge -->
+        <video ref="video" :controls="unlimited" playsinline disablepictureinpicture disableremoteplayback @click="unlimited || replay()" @timeupdate="onTimeUpdate" @playing="onPlaying" />
         <p v-if="loading && !error" class="scene-status">{{ t("Preparing video …") }}</p>
         <p v-if="error" class="scene-status error">{{ error }}</p>
       </div>
