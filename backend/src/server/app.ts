@@ -11,7 +11,7 @@ import { ImportConflictError, importSubtitles, replaceSubtitles, WrongLanguageEr
 import type { DictionaryService } from "../dictionary/service.js";
 import type { Dictionary } from "../lib/japanese/dictionary.js";
 import { grammarLabels } from "../lib/japanese/grammar.js";
-import { canLearn, DEFAULT_LEARNING_LANGUAGE, DEFAULT_NATIVE_LANGUAGE, LANGUAGE_NAMES, learningLanguages, nativeLanguages, toLearningLanguage } from "../languages.js";
+import { canLearn, DEFAULT_LEARNING_LANGUAGE, DEFAULT_NATIVE_LANGUAGE, LANGUAGE_NAMES, learningLanguages, nativeLanguages, toLearningLanguage, type LearningLanguage } from "../languages.js";
 import { EnglishTokenizer } from "../lib/english/tokenize.js";
 import type { ImportWith, ToolsFor } from "../lib/language-tools.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
@@ -68,6 +68,7 @@ import { getJlptVocabulary } from "../vocabulary/jlpt-vocabulary.js";
 import { createWordProcessor } from "../vocabulary/process-words.js";
 import { MAX_NOTE, reportWord } from "../vocabulary/reports.js";
 import { findScene, listPlaces } from "../vocabulary/words.js";
+import { AI_WAIT_MS, holdNewWords, releaseAiWords } from "../vocabulary/ai-words.js";
 import { isLearnable } from "../vocabulary/learnable.js";
 import { getKanji, isKanji } from "../kanji/kanji.js";
 import { getSentenceGrammar } from "../vocabulary/sentence-grammar.js";
@@ -182,10 +183,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const lastWord = await words.lastWord();
     const result = await action(tools);
     // Ohne Wörterbuch fehlt fast jede Bedeutung, das wäre für DeepL viel zu viel
-    if (tools.dictionary) await onNewWords(lastWord);
-    else deps.dictionaryService?.complete(language);
+    if (deps.settings?.values.aiWords) await holdNewWords(db, language, lastWord);
+    else if (tools.dictionary) await onNewWords(lastWord);
+    if (!tools.dictionary) deps.dictionaryService?.complete(language);
     return result;
   };
+  /** Ohne KI weiter: wie nach einem Import ohne Warten */
+  const processWaiting = async (filter: { language?: LearningLanguage; before?: number }) =>
+    releaseAiWords(
+      db,
+      async (language, after) => {
+        if ((await toolsFor(language)).dictionary) await words.processNew(language, after);
+      },
+      filter,
+    );
   /** Lesungen über dem Satz einer Lernkarte */
   const withFurigana = async <T extends { text: string }>(userId: number, examples: T[]) => {
     const { tokenizer } = await toolsFor(await getLearningLanguage(db, userId));
@@ -978,9 +989,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.addHook("onReady", async () => {
     await words.resume();
     autoImport.start();
+    // Kommt keine Antwort der KI, sollen die Wörter nicht ewig warten
+    const release = () => processWaiting({ before: Date.now() - AI_WAIT_MS }).catch((error) => app.log.warn({ err: error }, "Releasing words failed"));
+    await release();
+    releaseTimer = setInterval(release, 60 * 60_000);
+    releaseTimer.unref();
   });
+  let releaseTimer: ReturnType<typeof setInterval> | undefined;
   // Zusammen: Der Import wartet vielleicht gerade auf die Wörter
   app.addHook("onClose", async () => {
+    clearInterval(releaseTimer);
     await Promise.all([autoImport.close(), words.close()]);
   });
 
@@ -991,6 +1009,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     auth,
     translator,
     words,
+    processWaiting,
     autoImport,
     get deepl() {
       return deps.deepl ?? null;

@@ -7,7 +7,7 @@ import type { Db } from "../db/index.js";
 import { lemmas } from "../db/schema.js";
 import type { AutoImport } from "../import/auto-import.js";
 import type { DictionaryService } from "../dictionary/service.js";
-import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage } from "../languages.js";
+import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage, type LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
 import { isRatingSourceError, listTitles, refreshAgeRating, refreshAgeRatings, setAgeRating, type RatingSources } from "../media/ratings.js";
@@ -17,16 +17,19 @@ import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
 import type { WordProcessor } from "../vocabulary/process-words.js";
+import { aiWordStatus, exportAiWords, finishAiWords, readAiAnswer } from "../vocabulary/ai-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
 import { exportWords } from "../vocabulary/word-export.js";
 import { MAX_WORD_FILE_BYTES, readWordFile, WordFileError } from "../vocabulary/word-file.js";
-import { importWords } from "../vocabulary/word-import.js";
+import { importWords, IMPORT_SHOWN } from "../vocabulary/word-import.js";
 import { findScene, listWords, setWordsRemoved, updateWord, wordFilters } from "../vocabulary/words.js";
 import { DeeplError, type DeeplClient } from "../translation/deepl.js";
 import type { LineTranslator } from "../translation/line-translator.js";
 import { SettingsError, type ServerSettings } from "./settings.js";
 import { serverVersion } from "./version.js";
+
+const MAX_AI_ANSWER_BYTES = 20 * 1024 * 1024;
 
 const idSchema = z.coerce.number().int().positive();
 const languageSchema = z.enum(learningLanguages);
@@ -60,6 +63,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     settings: ServerSettings | null;
     translator: LineTranslator;
     words: WordProcessor;
+    /** Wörter, die auf eine KI warten, ohne sie verarbeiten */
+    processWaiting: (filter: { language: LearningLanguage }) => Promise<void>;
     autoImport: AutoImport;
     /** Woher Altersfreigaben kommen */
     ratingSources: () => RatingSources;
@@ -162,6 +167,49 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       // Neue Bedeutungen machen Wörter lernbar
       if (apply) await syncStudies(db);
       return result;
+    }),
+  );
+
+  /** Neue Wörter, die auf eine KI warten, siehe vocabulary/ai-words.ts */
+  app.get("/api/admin/words/ai", () => aiWordStatus(db));
+
+  /** Ein Teil davon als Textdatei samt Anleitung für die KI, ohne `limit` alle */
+  app.get("/api/admin/words/ai/export", (request, reply) =>
+    run(reply, async () => {
+      const { language, ...range } = z
+        .object({ language: languageSchema, offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).optional() })
+        .parse(request.query);
+      const file = await exportAiWords(db, language, await getNativeLanguage(db, request.userId), range);
+      if (!file) return reply.code(404).send({ error: "No new words are waiting" });
+      return reply.type("text/plain; charset=utf-8").header("cache-control", "no-store").send(file);
+    }),
+  );
+
+  /** Antwort der KI. Ändert nur wartende Wörter, ohne `apply` nur die Vorschau. */
+  app.post("/api/admin/words/ai/import", { bodyLimit: MAX_AI_ANSWER_BYTES }, (request, reply) =>
+    run(reply, async () => {
+      const { answer, apply } = z.object({ answer: z.string(), apply: z.boolean().default(false) }).parse(request.body);
+      const { done, skipped, ...file } = await readAiAnswer(db, answer, await getNativeLanguage(db, request.userId));
+      const result = await importWords(db, toolsFor, file, { apply });
+      if (apply) {
+        await finishAiWords(db, done);
+        await syncStudies(db);
+      }
+      const count = (reason: string) => skipped.filter((word) => word.reason === reason).length;
+      return {
+        ...result,
+        answered: [...done.values()].reduce((sum, ids) => sum + ids.size, 0),
+        skipped: { ...result.skipped, notNew: count("notNew"), invalid: count("invalid") },
+        skippedWords: [...result.skippedWords, ...skipped.slice(0, IMPORT_SHOWN)],
+      };
+    }),
+  );
+
+  /** Nicht länger auf die KI warten: Was im Wörterbuch fehlt, geht an DeepL */
+  app.delete("/api/admin/words/ai", (request, reply) =>
+    run(reply, async () => {
+      await deps.processWaiting(z.object({ language: languageSchema }).parse(request.query));
+      return reply.code(204).send();
     }),
   );
 

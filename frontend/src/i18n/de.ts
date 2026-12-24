@@ -109,6 +109,22 @@ const texts = {
   "{n} day|{n} days": "{n} Tag|{n} Tage",
   number: "Zahl",
 
+  // components/AiWords.vue
+  "Check new words with an AI": "Neue Wörter von einer KI prüfen lassen",
+  "Hold back new words after an import so that an AI can check them": "Neue Wörter nach dem Import zurückhalten, damit eine KI sie prüfen kann",
+  "Applies to every import, also automatic ones. You download the new words with their sentences and finished instructions, give the file to an AI such as ChatGPT, Claude or Gemini, and paste its answer here. Until then the words have the meaning from the dictionary, and DeepL does not translate them.": "Gilt für jeden Import, auch für automatische. Du lädst die neuen Wörter mit ihren Sätzen und einer fertigen Anleitung herunter, gibst die Datei einer KI wie ChatGPT, Claude oder Gemini und fügst ihre Antwort hier ein. Bis dahin haben die Wörter die Bedeutung aus dem Wörterbuch, und DeepL übersetzt sie nicht.",
+  "{n} new word is waiting|{n} new words are waiting": "{n} neues Wort wartet|{n} neue Wörter warten",
+  "Words per file": "Wörter pro Datei",
+  "All in one file": "Alle in einer Datei",
+  "In a chat, about 100 words per file make sense, because the answer has to fit in one message. Take all of them only for an AI that can edit files.": "Für einen Chat sind etwa 100 Wörter pro Datei sinnvoll, weil die Antwort in eine Nachricht passen muss. Nimm alle nur für eine KI, die selbst Dateien schreiben kann.",
+  "Download words": "Wörter herunterladen",
+  "Download words {from}–{to}": "Wörter {from}–{to} herunterladen",
+  "Answer from the AI": "Antwort der KI",
+  "Paste the answer here": "Antwort hier einfügen",
+  "or choose it as a file": "oder als Datei auswählen",
+  "Without an answer, the words are processed without an AI from {date}.": "Ohne Antwort geht es am {date} ohne KI weiter.",
+  "Process them without an AI now": "Jetzt ohne KI verarbeiten",
+
   // components/AccessEditor.vue
   Libraries: "Bibliotheken",
   "Age rating": "Altersfreigabe",
@@ -935,7 +951,10 @@ const texts = {
   prefix: "Präfix",
   suffix: "Suffix",
 
-  // components/WordTransfer.vue
+  // components/WordTransfer.vue, components/WordImportPreview.vue
+  "{n} word is not one of the new words and stays as it is.|{n} words are not among the new words and stay as they are.": "{n} Wort gehört nicht zu den neuen Wörtern und bleibt, wie es ist.|{n} Wörter gehören nicht zu den neuen Wörtern und bleiben, wie sie sind.",
+  "{n} word was not answered completely and keeps waiting.|{n} words were not answered completely and keep waiting.": "{n} Wort ist nicht vollständig beantwortet und wartet weiter.|{n} Wörter sind nicht vollständig beantwortet und warten weiter.",
+  "{n} new word checked|{n} new words checked": "{n} neues Wort geprüft|{n} neue Wörter geprüft",
   "Export and import words": "Wörter exportieren und importieren",
   "The export contains all words with their meanings and sentences, but no accounts and no learning progress. Keep it before larger changes: importing it later brings the old meanings back.": "Der Export enthält alle Wörter mit ihren Bedeutungen und Sätzen, aber keine Konten und keinen Lernfortschritt. Heb ihn vor größeren Änderungen auf: Importierst du ihn später, sind die alten Bedeutungen wieder da.",
   "Export words": "Wörter exportieren",

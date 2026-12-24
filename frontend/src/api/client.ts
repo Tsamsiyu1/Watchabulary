@@ -438,7 +438,8 @@ export interface RestoreResult {
   lists: number;
 }
 
-export type WordSkipReason = "unknown" | "changed" | "places";
+/** notNew und invalid gibt es nur bei Antworten einer KI */
+export type WordSkipReason = "unknown" | "changed" | "places" | "notNew" | "invalid";
 
 export interface WordImportChange {
   baseForm: string;
@@ -459,10 +460,20 @@ export interface WordImportResult {
   restored: number;
   moved: number;
   unchanged: number;
-  skipped: Record<WordSkipReason, number>;
+  /** Nur bei Antworten einer KI: so viele Wörter sind damit erledigt, auch unveränderte */
+  answered?: number;
+  skipped: Partial<Record<WordSkipReason, number>>;
   /** Höchstens die ersten 200 */
   changes: WordImportChange[];
   skippedWords: { baseForm: string; reason: WordSkipReason }[];
+}
+
+/** Neue Wörter, die auf die Antwort einer KI warten */
+export interface AiWordStatus {
+  language: LearningLanguage;
+  words: number;
+  /** Ab dann geht es ohne KI weiter (ISO 8601) */
+  until: string;
 }
 
 /** all: alles im Trainer, started: nur schon abgefragte Wörter */
@@ -492,6 +503,8 @@ export interface ServerSettings {
   jellyfinAccount: string | null;
   autoImport: AutoImportMode;
   autoImportSeries: number[] | null;
+  /** Neue Wörter aus Importen warten auf eine KI */
+  aiWords: boolean;
   tmdbConfigured: boolean;
   tmdbLanguage: string;
   jimakuConfigured: boolean;
@@ -951,7 +964,7 @@ export const api = {
 
   serverSettings: () => request<ServerSettings>("/api/admin/settings"),
   saveServerSettings: (
-    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
+    patch: Partial<Pick<ServerSettings, "allowRegistration" | "activeLanguages" | "jellyfinUrl" | "autoImport" | "autoImportSeries" | "aiWords" | "tmdbLanguage" | "openSubtitlesUsername" | "bookorbitUrl" | "oidcIssuer" | "oidcClientId" | "publicUrl" | "videoQuality" | "sceneLeadIn" | "sceneLeadOut">> & {
       oidcClientSecret?: string | null;
       oidcName?: string | null;
       oidcAllowSignUp?: boolean | null;
@@ -998,6 +1011,13 @@ export const api = {
   dismissReports: (id: number) => request<void>(`/api/admin/words/${id}/reports`, { method: "DELETE" }),
   setWordsRemoved: (ids: number[], removed: boolean) =>
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
+  aiWords: () => request<AiWordStatus[]>("/api/admin/words/ai"),
+  /** Ohne `limit` alle */
+  exportAiWords: (language: LearningLanguage, offset: number, limit?: number) =>
+    download(`/api/admin/words/ai/export?${new URLSearchParams({ language, offset: String(offset), ...(limit ? { limit: String(limit) } : {}) })}`),
+  importAiWords: (answer: string, apply: boolean) =>
+    request<WordImportResult>("/api/admin/words/ai/import", json("POST", { answer, apply })),
+  releaseAiWords: (language: LearningLanguage) => request<void>(`/api/admin/words/ai?language=${language}`, { method: "DELETE" }),
   exportWords: () => download("/api/admin/words/export"),
   importWords: (file: File, apply: boolean) => {
     const form = new FormData();

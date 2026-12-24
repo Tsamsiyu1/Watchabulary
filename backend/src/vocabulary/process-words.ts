@@ -7,6 +7,7 @@ import { DEFAULT_NATIVE_LANGUAGE, learningLanguages, MEANING_LANGUAGES, translat
 import { syncStudies } from "../study/studies.js";
 import { DeeplError, KEY_REJECTED, MAX_TEXTS, QUOTA_USED_UP, type DeeplClient, type DeeplUsage } from "../translation/deepl.js";
 import { markedKey, type LineTranslator, type UnknownWord } from "../translation/line-translator.js";
+import { waitingIds } from "./ai-words.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { lemmaHasMeaning } from "./learnable.js";
 
@@ -124,8 +125,10 @@ export function createWordProcessor(deps: { db: Db; translator: LineTranslator; 
       return true;
     });
 
-  async function translate(language: LearningLanguage, after: number): Promise<void> {
-    const words = await pending(language, after);
+  /** Wörter, die auf eine KI warten, kommen nur mit `all` dran: wenn der Admin alle neu verarbeitet */
+  async function translate(language: LearningLanguage, after: number, all: boolean): Promise<void> {
+    const waiting = all ? new Set<number>() : await waitingIds(db);
+    const words = (await pending(language, after)).filter((word) => !waiting.has(word.id));
     const languages = await targets(language);
     for (let i = 0; i < words.length && !stop.signal.aborted; i += BATCH) {
       const { deepl } = deps;
@@ -177,7 +180,7 @@ export function createWordProcessor(deps: { db: Db; translator: LineTranslator; 
         if (after !== undefined) {
           // Ohne DeepL bleibt es offen, bis wieder eines eingerichtet ist
           if (!deps.deepl) return;
-          await translate(language, after);
+          await translate(language, after, isAll);
           if (stop.signal.aborted || !deps.deepl) return;
           if (!changed.has(language)) await changeOpen(({ [language]: _done, ...rest }) => rest);
         }

@@ -25,6 +25,8 @@ export interface ServerSettingsValues extends SceneSettings {
   jellyfinApiKey: string | null;
   /** Neue Folgen aus Jellyfin von selbst importieren */
   autoImport: AutoImportMode;
+  /** Neue Wörter aus Importen warten auf eine KI (vocabulary/ai-words.ts), statt gleich zu DeepL zu gehen */
+  aiWords: boolean;
   /** Nur für diese Serien (media.id), null = für alle, auch später dazukommende */
   autoImportSeries: number[] | null;
   tmdbApiKey: string | null;
@@ -59,6 +61,7 @@ const KEYS = [
   "jellyfinApiKey",
   "autoImport",
   "autoImportSeries",
+  "aiWords",
   "tmdbApiKey",
   "tmdbLanguage",
   "jimakuApiKey",
@@ -85,6 +88,7 @@ const DEFAULTS: ServerSettingsValues = {
   jellyfinApiKey: null,
   autoImport: "tracks",
   autoImportSeries: null,
+  aiWords: false,
   tmdbApiKey: null,
   tmdbLanguage: "en-US",
   jimakuApiKey: null,
@@ -140,6 +144,7 @@ const patchSchema = z.strictObject({
     .optional(),
   autoImport: z.enum(autoImportModes, "Unknown setting for new episodes").optional(),
   autoImportSeries: z.array(z.number().int().positive()).max(10_000).nullable().optional(),
+  aiWords: z.boolean().optional(),
   tmdbApiKey: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable()).optional(),
   tmdbLanguage: z
     .string()

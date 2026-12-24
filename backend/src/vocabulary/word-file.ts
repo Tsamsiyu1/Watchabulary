@@ -42,6 +42,8 @@ export interface WordReassignment extends WordKey {
   after: number;
   places: { occurrenceId?: number; text: string; positionStart: number; positionEnd: number }[];
   native: NativeLanguage;
+  /** Auch bei späteren Importen anwenden, siehe correctWord */
+  remember?: boolean;
   note?: string;
 }
 
