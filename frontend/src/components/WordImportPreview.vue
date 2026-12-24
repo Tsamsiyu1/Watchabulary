@@ -9,7 +9,7 @@ const emit = defineEmits<{ apply: []; cancel: [] }>();
 const reasons: Record<WordSkipReason, MessageKey> = {
   unknown: "{n} word does not exist on this server.|{n} words do not exist on this server.",
   changed: "{n} word was changed in the meantime and stays as it is.|{n} words were changed in the meantime and stay as they are.",
-  notNew: "{n} word is not one of the new words and stays as it is.|{n} words are not among the new words and stay as they are.",
+  notNew: "{n} word is not waiting for the AI and stays as it is.|{n} words are not waiting for the AI and stay as they are.",
   invalid: "{n} word was not answered completely and keeps waiting.|{n} words were not answered completely and keep waiting.",
   places: "{n} place was not found in the sentences.|{n} places were not found in the sentences.",
 };
@@ -25,7 +25,7 @@ function summary(r: WordImportResult): string {
     r.moved && t("{n} place assigned to another word|{n} places assigned to another word", { n: r.moved }),
     r.removed && t("{n} word removed|{n} words removed", { n: r.removed }),
     r.restored && t("{n} word restored|{n} words restored", { n: r.restored }),
-    r.answered && t("{n} new word checked|{n} new words checked", { n: r.answered }),
+    r.answered && t("{n} word checked|{n} words checked", { n: r.answered }),
   ].filter(Boolean);
   return parts.join(", ");
 }

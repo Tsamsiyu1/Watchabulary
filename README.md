@@ -329,7 +329,7 @@ Under "Server settings" → "Words" → "Export and import words", an admin down
 
 `meanings` replaces the meanings in the language `native`; the other languages stay, and so does the reading if `reading` is missing. With `previous` (the meanings the correction is based on), words changed in the meantime are skipped. `reassign` moves places to another word, like the correction by hand; `before` and `after` are the letters added on either side. Words are found by language, base form and part of speech, places by sentence and position. Learning progress is always kept.
 
-### Checking new words with an AI
+### Checking words with an AI
 
 With "Hold back new words after an import" (at the top of "Server settings" → "Import"), words that did not exist on the server before wait for an AI instead of going to DeepL (`backend/src/vocabulary/ai-words.ts`). This applies to every import, including automatic ones. The words already have their meaning from the dictionary and can be learned in the meantime.
 
@@ -339,7 +339,9 @@ With "Hold back new words after an import" (at the top of "Server settings" → 
 
 The answer has one JSON object per line: `{"id":1,"word":"犬","meanings":["Hund"]}`, `"ok":true` if the dictionary is right, `"remove":true` for what isn't a word, or `"fix"` for wrongly split words. The server only accepts words that are waiting and whose `id` and `word` match. Everything else on the server stays as it is. Words the AI left out keep waiting. A corrected split also applies to all places with the same letters and to later imports (`word_corrections`).
 
-If no answer comes within 7 days of the last import, or with "Process them without an AI now", the words are processed as usual: DeepL translates those without a meaning.
+"Check words that are already there" adds existing words of a show, season, episode, movie or book (or all of them) to the waiting words. Nothing changes for them until you apply an answer, and they wait without a time limit. The server remembers which words an AI has checked, per language of the meanings, and leaves them out next time.
+
+If no answer for new words comes within 7 days of the last import, or with "Process them without an AI now", the words are processed as usual: DeepL translates those without a meaning.
 
 ### SQLite or Postgres
 
@@ -694,10 +696,11 @@ rest:
 | `PATCH` | `/api/admin/words` | Remove or restore words: `{ ids, removed }` (admins only) |
 | `GET` | `/api/admin/words/export?media=&season=&unit=` | Export words with meanings and sentences: all, those of a title (`media`, with `season` only one season, `none` for episodes without one) or of an episode or chapter (`unit`) (admins only) |
 | `POST` | `/api/admin/words/import?apply=true` | Import an export or corrections (multipart: `file`), without `apply` only a preview (admins only) |
-| `GET` | `/api/admin/words/ai?media=&season=&unit=` | New words waiting for an AI, per language, selection as above (admins only) |
+| `GET` | `/api/admin/words/ai?media=&season=&unit=` | Words waiting for an AI, per language, selection as above (admins only) |
 | `GET` | `/api/admin/words/ai/export?language=&offset=&limit=&media=&season=&unit=` | Waiting words with instructions for the AI as a text file (admins only) |
+| `POST` | `/api/admin/words/ai` | Let an AI check existing words too: `{ language, media, season, unit }`, all words of the language without a selection (admins only) |
 | `POST` | `/api/admin/words/ai/import` | Answer from the AI: `{ answer, apply }`, without `apply` only a preview (admins only) |
-| `DELETE` | `/api/admin/words/ai?language=` | Process waiting words without an AI (admins only) |
+| `DELETE` | `/api/admin/words/ai?language=&chosen=` | Process new words without an AI, with `chosen=true` only take existing words out again (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |
 | `GET` | `/api/admin/words/processing?language=` | Processing status of all words and estimated DeepL usage (admins only) |
 | `POST` | `/api/admin/words/processing` | Process all words of a language again (admins only) |

@@ -3684,6 +3684,18 @@ button.play {
   margin: 0.6rem 0 0;
 }
 
+.existing-words {
+  margin-top: 1rem;
+}
+
+.existing-words > p {
+  margin: 0.6rem 0;
+}
+
+.existing-words .stack button {
+  align-self: flex-start;
+}
+
 .ai-words textarea {
   width: 100%;
   font-family: monospace;

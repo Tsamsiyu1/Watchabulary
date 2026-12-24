@@ -241,7 +241,7 @@ const server: Record<string, string> = {
   "This file was made for a newer version of Watchabulary. Update the server first.":
     "Diese Datei ist für eine neuere Version von Watchabulary. Aktualisiere zuerst den Server.",
   "This is not an answer from the AI in the expected format": "Das ist keine Antwort der KI im erwarteten Format",
-  "No new words are waiting": "Es warten keine neuen Wörter",
+  "No words are waiting": "Es warten keine Wörter",
   "This file is damaged and cannot be imported": "Diese Datei ist beschädigt und lässt sich nicht importieren",
   "This file is damaged and cannot be imported ({place})": "Diese Datei ist beschädigt und lässt sich nicht importieren ({place})",
   "Choose sound, image or both": "Wähl Ton, Bild oder beides",

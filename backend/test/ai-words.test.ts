@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
-import { learningProgress, lemmaMeanings, lemmas, occurrences, serverSettings, subtitles, wordCorrections, wordForms } from "../src/db/schema.js";
+import { learningProgress, lemmaMeanings, lemmas, mediaUnits, occurrences, serverSettings, subtitles, wordCorrections, wordForms } from "../src/db/schema.js";
 import type { Dictionary } from "../src/lib/japanese/dictionary.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { buildApp } from "../src/server/app.js";
@@ -140,6 +140,39 @@ describe("Neue Wörter per KI", () => {
     expect((await call("GET", "/api/admin/words/ai/export?language=ja&media=1&season=2")).statusCode).toBe(404);
   });
 
+  it("prüft auf Wunsch auch vorhandene Wörter, ohne Frist und jedes nur einmal", async () => {
+    await call("PUT", "/api/admin/settings", { aiWords: false });
+    await add("犬と猫。");
+    await add("猫と学校。");
+    expect(await status()).toEqual([]);
+    const choose = async (payload: object) => (await call("POST", "/api/admin/words/ai", { language: "ja", ...payload })).json();
+    const units = (await db.select({ id: mediaUnits.id }).from(mediaUnits).orderBy(mediaUnits.id).all()).map((unit) => unit.id);
+
+    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 2, checked: 0 });
+    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 0, checked: 0 });
+    expect(await status()).toMatchObject([{ words: 2, chosen: 2, until: null }]);
+    expect((await exported()).map((entry) => entry.word)).toEqual(["犬", "猫"]);
+
+    const dog = await word("犬");
+    await answer([{ id: dog.id, word: "犬", meanings: ["Hund"] }]);
+    expect(await meaningsOf("犬")).toEqual(["Hund"]);
+    // „学校だ。“ aus der ersten Folge gehört auch zur Serie
+    expect(await choose({ media: "1" })).toEqual({ added: 2, checked: 1 });
+    expect((await exported()).map((entry) => entry.word)).toEqual(["学校", "だ", "猫"]);
+
+    // Neue Wörter laufen ab, ausgewählte nicht
+    await call("PUT", "/api/admin/settings", { aiWords: true });
+    await add("鳥だ。");
+    expect(await status()).toMatchObject([{ words: 4, chosen: 3, until: expect.any(String) }]);
+    expect((await call("DELETE", "/api/admin/words/ai?language=ja")).statusCode).toBe(204);
+    expect(await status()).toMatchObject([{ words: 3, chosen: 3, until: null }]);
+    await add("魚だ。");
+    expect((await call("DELETE", "/api/admin/words/ai?language=ja&chosen=true")).statusCode).toBe(204);
+    expect((await exported()).map((entry) => entry.word)).toEqual(["魚"]);
+
+    expect((await call("POST", "/api/admin/words/ai", { language: "ja", media: "999" })).statusCode).toBe(404);
+  });
+
   it("übernimmt nach der Vorschau, was die KI beantwortet hat, der Rest wartet weiter", async () => {
     await add("犬と猫と鳥。");
     const [dog, cat, bird] = await exported();
@@ -235,7 +268,7 @@ describe("Neue Wörter per KI", () => {
 
   it("ist nur für Admins", async () => {
     const user = cookieOf(await call("POST", "/api/auth/sign-up/email", { username: "anna", password: "geheim123" }, ""));
-    for (const [method, url] of [["GET", "/api/admin/words/ai"], ["GET", "/api/admin/words/ai/export?language=ja"], ["POST", "/api/admin/words/ai/import"], ["DELETE", "/api/admin/words/ai?language=ja"]] as const) {
+    for (const [method, url] of [["GET", "/api/admin/words/ai"], ["POST", "/api/admin/words/ai"], ["GET", "/api/admin/words/ai/export?language=ja"], ["POST", "/api/admin/words/ai/import"], ["DELETE", "/api/admin/words/ai?language=ja"]] as const) {
       expect((await call(method, url, undefined, user)).statusCode).toBe(403);
     }
   });
