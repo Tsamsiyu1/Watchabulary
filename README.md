@@ -329,6 +329,18 @@ Under "Server settings" → "Words" → "Export and import words", an admin down
 
 `meanings` replaces the meanings in the language `native`; the other languages stay, and so does the reading if `reading` is missing. With `previous` (the meanings the correction is based on), words changed in the meantime are skipped. `reassign` moves places to another word, like the correction by hand; `before` and `after` are the letters added on either side. Words are found by language, base form and part of speech, places by sentence and position. Learning progress is always kept.
 
+### Checking new words with an AI
+
+With "Hold back new words after an import" (at the top of "Server settings" → "Import"), words that did not exist on the server before wait for an AI instead of going to DeepL (`backend/src/vocabulary/ai-words.ts`). This applies to every import, including automatic ones. The words already have their meaning from the dictionary and can be learned in the meantime.
+
+1. Download the waiting words. The text file contains instructions for the AI (`ai-prompt.ts`) and, per word, the dictionary meanings and up to three sentences. For a chat, use about 100 words per file.
+2. Give the file to any AI and paste its answer, or choose it as a file.
+3. Check the preview and apply it.
+
+The answer has one JSON object per line: `{"id":1,"word":"犬","meanings":["Hund"]}`, `"ok":true` if the dictionary is right, `"remove":true` for what isn't a word, or `"fix"` for wrongly split words. The server only accepts words that are waiting and whose `id` and `word` match. Everything else on the server stays as it is. Words the AI left out keep waiting. A corrected split also applies to all places with the same letters and to later imports (`word_corrections`).
+
+If no answer comes within 7 days of the last import, or with "Process them without an AI now", the words are processed as usual: DeepL translates those without a meaning.
+
 ### SQLite or Postgres
 
 By default, everything is stored in a SQLite file. With `DATABASE_URL=postgres://user:password@host:5432/watchabulary`, Watchabulary uses Postgres and creates the tables itself at startup. The password can also be set in `PGPASSWORD`, so that special characters cause no trouble. The dictionary and the auth secret stay in `DATA_DIR`.
@@ -682,6 +694,10 @@ rest:
 | `PATCH` | `/api/admin/words` | Remove or restore words: `{ ids, removed }` (admins only) |
 | `GET` | `/api/admin/words/export` | Export all words with meanings and sentences (admins only) |
 | `POST` | `/api/admin/words/import?apply=true` | Import an export or corrections (multipart: `file`), without `apply` only a preview (admins only) |
+| `GET` | `/api/admin/words/ai` | New words waiting for an AI, per language (admins only) |
+| `GET` | `/api/admin/words/ai/export?language=&offset=&limit=` | Waiting words with instructions for the AI as a text file (admins only) |
+| `POST` | `/api/admin/words/ai/import` | Answer from the AI: `{ answer, apply }`, without `apply` only a preview (admins only) |
+| `DELETE` | `/api/admin/words/ai?language=` | Process waiting words without an AI (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |
 | `GET` | `/api/admin/words/processing?language=` | Processing status of all words and estimated DeepL usage (admins only) |
 | `POST` | `/api/admin/words/processing` | Process all words of a language again (admins only) |

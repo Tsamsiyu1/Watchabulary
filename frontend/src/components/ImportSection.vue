@@ -5,6 +5,7 @@ import { api, countLabel, isBook, type BookImportResult, type ImportResult, type
 import { authConfig } from "../auth";
 import { languageName, type LearningLanguage } from "../languages";
 import { adminLanguage, hasLearningLanguage, languagesChosen, learningLanguage, refreshLanguages } from "../settings";
+import AiWords from "./AiWords.vue";
 import AutoImport from "./AutoImport.vue";
 import BookForm from "./BookForm.vue";
 import BookOrbitImport from "./BookOrbitImport.vue";
@@ -31,6 +32,13 @@ async function loadTitles() {
   media.value = await api.adminMedia().catch(() => []);
 }
 
+const aiWords = ref<InstanceType<typeof AiWords> | null>(null);
+/** Nach jedem Import können neue Wörter auf die KI warten */
+const onChanged = () => {
+  loadTitles();
+  aiWords.value?.load();
+};
+
 /** Mit dem ersten Titel einer Sprache kann man sie auch wählen */
 const updateLanguages = () => refreshLanguages().catch(() => {});
 
@@ -40,7 +48,7 @@ function onImported(result: ImportResult) {
   importedBook.value = null;
   // Die Meldung steht oben, das Upload-Formular weiter unten
   window.scrollTo({ top: 0, behavior: "smooth" });
-  loadTitles();
+  onChanged();
   updateLanguages();
 }
 
@@ -49,6 +57,7 @@ function onBookImported(result: BookImportResult) {
   importedLanguage.value = language.value;
   imported.value = null;
   window.scrollTo({ top: 0, behavior: "smooth" });
+  aiWords.value?.load();
   updateLanguages();
 }
 
@@ -76,9 +85,10 @@ onMounted(async () => {
       <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">{{ t("Choose the language you want to learn") }}</RouterLink>
       <template v-else>{{ t("You see it when you learn {language}.", { language: languageName(importedLanguage!) }) }}</template>
     </p>
+    <AiWords ref="aiWords" :language="language" />
     <template v-if="authConfig.jellyfin?.connected">
-      <JellyfinImport :language="language" @imported="onImported" @changed="loadTitles" />
-      <AutoImport @changed="loadTitles" />
+      <JellyfinImport :language="language" @imported="onImported" @changed="onChanged" />
+      <AutoImport @changed="onChanged" />
     </template>
     <p v-else-if="authConfig.jellyfin" class="card muted jf-hint">
       <TextWith text="Add a Jellyfin API key under {link} to import episodes directly from your library."><template #link><RouterLink :to="{ name: 'connections', params: { tab: 'media' } }">{{ t("Connections") }}</RouterLink></template></TextWith>

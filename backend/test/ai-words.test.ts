@@ -1,0 +1,223 @@
+import { eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import type { Db } from "../src/db/index.js";
+import { learningProgress, lemmaMeanings, lemmas, occurrences, serverSettings, subtitles, wordCorrections, wordForms } from "../src/db/schema.js";
+import type { Dictionary } from "../src/lib/japanese/dictionary.js";
+import { Tokenizer } from "../src/lib/japanese/tokenize.js";
+import { buildApp } from "../src/server/app.js";
+import { createServerSettings } from "../src/server/settings.js";
+import type { DeeplClient } from "../src/translation/deepl.js";
+import { AI_WAIT_MS } from "../src/vocabulary/ai-words.js";
+import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
+import { createTestDb } from "./helpers/db.js";
+
+const known: Record<string, Record<string, string>> = { 犬: { eng: "dog", ger: "Spion" }, 猫: { eng: "cat" }, 学校: { ger: "Schule" }, 自転: { ger: "Rotation" } };
+const dictionary: Dictionary = {
+  lookup: async (baseForm) =>
+    known[baseForm] ? { jmdictId: baseForm, reading: null, meanings: Object.entries(known[baseForm]).map(([language, text]) => ({ language, text })) } : null,
+};
+
+interface Exported {
+  id: number;
+  word: string;
+  meanings: string[];
+  english?: string[];
+  sentences: { place: number; title: string; text: string }[];
+}
+
+let tokenizer: Tokenizer;
+let db: Db;
+let app: FastifyInstance;
+let admin: string;
+let translated: string[];
+let episode: number;
+const deepl = {
+  translateMany: async (texts: string[]) => {
+    translated.push(...texts);
+    return texts;
+  },
+  usage: async () => ({ plan: "free", used: 0, limit: 500_000, key: null, left: 500_000, periodEnd: null }),
+} as unknown as DeeplClient;
+
+const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, cookie = admin) =>
+  app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
+const open = async () => {
+  const settings = await createServerSettings(db);
+  app = await buildApp({ db, tokenizer, dictionary, settings, deepl, auth: testAuth({ db }) });
+  await app.ready();
+};
+const add = async (...lines: string[]) => {
+  const srt = lines.map((text, i) => `${i + 1}\n00:00:0${i + 1},000 --> 00:00:0${i + 1},900\n${text}\n`).join("\n");
+  const fields = { title: "Conan", language: "ja", season: "1", episode: String(++episode) };
+  const parts = Object.entries(fields).map(([name, value]) => `--x\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/import",
+    headers: { origin: ORIGIN, cookie: admin, "content-type": "multipart/form-data; boundary=x" },
+    payload: `${parts.join("")}--x\r\nContent-Disposition: form-data; name="file"; filename="a.srt"\r\nContent-Type: text/plain\r\n\r\n${srt}\r\n--x--\r\n`,
+  });
+  expect(response.statusCode, response.body).toBe(201);
+};
+const status = async () => (await call("GET", "/api/admin/words/ai")).json();
+const exportFile = async (query = "") => (await call("GET", `/api/admin/words/ai/export?language=ja${query}`)).body;
+const exported = async (query = ""): Promise<Exported[]> =>
+  (await exportFile(query)).split("# Words\n")[1].trim().split("\n").map((line) => JSON.parse(line));
+const word = async (name: string) => (await exported()).find((entry) => entry.word === name)!;
+const answer = async (entries: unknown[] | string, apply = true) => {
+  const text = typeof entries === "string" ? entries : entries.map((entry) => JSON.stringify(entry)).join("\n");
+  const response = await call("POST", "/api/admin/words/ai/import", { answer: text, apply });
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json();
+};
+const meaningsOf = async (baseForm: string, language = "ger") =>
+  (await db.select({ language: lemmaMeanings.language, meaning: lemmaMeanings.meaning }).from(lemmaMeanings).innerJoin(lemmas, eq(lemmas.id, lemmaMeanings.lemmaId)).where(eq(lemmas.baseForm, baseForm)).orderBy(lemmaMeanings.position).all())
+    .filter((row) => row.language === language)
+    .map((row) => row.meaning);
+const textsOf = async (baseForm: string) =>
+  (await db.select({ text: subtitles.text, start: occurrences.positionStart, end: occurrences.positionEnd }).from(occurrences).innerJoin(subtitles, eq(subtitles.id, occurrences.subtitleId)).innerJoin(wordForms, eq(wordForms.id, occurrences.formId)).innerJoin(lemmas, eq(lemmas.id, wordForms.lemmaId)).where(eq(lemmas.baseForm, baseForm)).orderBy(occurrences.id).all())
+    .map(({ text, start, end }) => `${text}:${text.slice(start, end)}`);
+
+beforeAll(async () => {
+  tokenizer = await Tokenizer.create();
+});
+afterAll(() => tokenizer.close());
+beforeEach(async () => {
+  db = await createTestDb();
+  translated = [];
+  episode = 0;
+  await open();
+  admin = cookieOf(await call("POST", "/api/auth/sign-up/email", { username: "marcel", password: "geheim123" }, ""));
+  await call("PUT", "/api/settings", { nativeLanguage: "de" });
+  await add("学校だ。");
+  await call("PUT", "/api/admin/settings", { aiWords: true });
+});
+afterEach(() => app.close());
+
+describe("Neue Wörter per KI", () => {
+  it("wartet nur mit neuen Wörtern und schickt sie nicht an DeepL", async () => {
+    await add("犬と学校。", "鳥だ。");
+    expect(await status()).toMatchObject([{ language: "ja", words: 2 }]);
+    expect((await exported()).map((entry) => entry.word)).toEqual(["犬", "鳥"]);
+    expect(translated.join()).not.toMatch(/犬|鳥/);
+    // Ohne Häkchen wie bisher, die wartenden bleiben trotzdem aus
+    await call("PUT", "/api/admin/settings", { aiWords: false });
+    await add("馬だ。");
+    await expect.poll(() => translated.join()).toContain("馬");
+    expect(translated.join()).not.toContain("鳥");
+    expect(await status()).toMatchObject([{ words: 2 }]);
+  });
+
+  it("exportiert Anleitung, Bedeutungen und Sätze mit markiertem Wort, auch in Teilen", async () => {
+    await add("犬と猫。", "犬だ。");
+    const file = await exportFile();
+    expect(file).toContain("The learners speak German");
+    expect(file).toContain("for all 2 words");
+    const [dog, cat] = await exported();
+    expect(dog).toMatchObject({ word: "犬", meanings: ["Spion"], count: 2, sentences: [{ title: "Conan", text: "【犬】と猫。" }, { text: "【犬】だ。" }] });
+    expect(cat).toMatchObject({ word: "猫", meanings: [], english: ["cat"] });
+    expect((await exported("&offset=1&limit=1")).map((entry) => entry.word)).toEqual(["猫"]);
+    expect((await call("GET", "/api/admin/words/ai/export?language=ja&offset=2")).statusCode).toBe(404);
+  });
+
+  it("übernimmt nach der Vorschau, was die KI beantwortet hat, der Rest wartet weiter", async () => {
+    await add("犬と猫と鳥。");
+    const [dog, cat, bird] = await exported();
+    const text = `Gern!\n\n\`\`\`jsonl\n${JSON.stringify({ id: dog.id, word: "犬", meanings: ["Hund"], note: "Tier" })}\n${JSON.stringify({ id: cat.id, word: "猫", ok: true })}\n{"id":${bird.id},"word":"鳥","mean\n\`\`\``;
+    const preview = await answer(text, false);
+    // „ok“ zählt nicht, solange die deutsche Bedeutung fehlt
+    expect(preview).toMatchObject({ applied: false, answered: 1, changed: 1, skipped: { invalid: 1 }, changes: [{ baseForm: "犬", meanings: { before: ["Spion"], after: ["Hund"] } }] });
+    expect(await meaningsOf("犬")).toEqual(["Spion"]);
+    expect(await status()).toMatchObject([{ words: 3 }]);
+
+    await answer(text);
+    expect(await meaningsOf("犬")).toEqual(["Hund"]);
+    expect((await exported()).map((entry) => entry.word)).toEqual(["猫", "鳥"]);
+    await answer([{ id: cat.id, word: "猫", meanings: ["Katze"] }, { id: bird.id, word: "鳥", remove: true }]);
+    expect(await status()).toEqual([]);
+    expect(await meaningsOf("猫", "eng")).toEqual(["cat"]);
+  });
+
+  it("ändert keine Wörter, die nicht neu sind oder deren ID nicht passt", async () => {
+    await add("犬と猫。");
+    const [dog] = await exported();
+    const school = (await db.select().from(lemmas).where(eq(lemmas.baseForm, "学校")).get())!;
+    const result = await answer([{ id: school.id, word: "学校", meanings: ["Fisch"] }, { id: dog.id, word: "猫", meanings: ["Katze"] }]);
+    expect(result).toMatchObject({ changed: 0, answered: 0, skipped: { notNew: 2 } });
+    expect(await meaningsOf("学校")).toEqual(["Schule"]);
+    const response = await call("POST", "/api/admin/words/ai/import", { answer: "Das kann ich nicht." });
+    expect([response.statusCode, response.json().error]).toEqual([422, "This is not an answer from the AI in the expected format"]);
+  });
+
+  it("berichtigt falsch getrennte Wörter an allen gleichen Stellen und merkt sich das", async () => {
+    await add("犬小屋だ。", "犬がいる。", "犬小屋へ。");
+    const dog = await word("犬");
+    const place = dog.sentences.find((entry) => entry.text === "【犬】小屋だ。")!.place;
+    const entry = {
+      id: dog.id,
+      word: "犬",
+      meanings: ["Hund"],
+      fix: [{ places: [place], surface: "犬小屋", word: "犬小屋", pos: "NOUN", reading: "いぬごや", meanings: ["Hundehütte"] }],
+    };
+    expect(await answer([entry], false)).toMatchObject({ moved: 2, changed: 1, skipped: { places: 0 } });
+    await answer([entry]);
+    expect(await textsOf("犬小屋")).toEqual(["犬小屋だ。:犬小屋", "犬小屋へ。:犬小屋"]);
+    expect(await textsOf("犬")).toEqual(["犬がいる。:犬"]);
+    expect(await meaningsOf("犬小屋")).toEqual(["Hundehütte"]);
+    expect(await db.select().from(wordCorrections).all()).toMatchObject([{ before: 0, after: 2, surface: "犬小屋" }]);
+    await add("犬小屋か。");
+    expect(await textsOf("犬小屋")).toHaveLength(3);
+  });
+
+  it("ordnet ohne andere Zeichen nur die genannten Stellen um", async () => {
+    await add("犬だ。", "犬か。");
+    const dog = await word("犬");
+    await answer([{ id: dog.id, word: "犬", meanings: ["Hund"], fix: [{ places: [dog.sentences[1].place], surface: "犬", word: "狗", pos: "NOUN", meanings: ["Köter"] }] }]);
+    expect([await textsOf("犬"), await textsOf("狗")]).toEqual([["犬だ。:犬"], ["犬か。:犬"]]);
+    expect(await db.select().from(wordCorrections).all()).toEqual([]);
+  });
+
+  it("nimmt keine Korrektur, die nicht im Satz steht", async () => {
+    await add("犬だ。");
+    const dog = await word("犬");
+    const fix = { places: [dog.sentences[0].place], surface: "犬小屋", word: "犬小屋", pos: "NOUN", meanings: ["Hundehütte"] };
+    expect(await answer([{ id: dog.id, word: "犬", meanings: ["Hund"], fix: [fix] }])).toMatchObject({ moved: 0, changed: 0, skipped: { invalid: 1 } });
+    expect(await status()).toMatchObject([{ words: 1 }]);
+  });
+
+  it("lässt neue Wörter schon lernen und behält dabei den Lernstand", async () => {
+    await add("犬だ。");
+    const dog = await word("犬");
+    await db.insert(learningProgress).values({ userId: 1, lemmaId: dog.id, status: "learning", correctCount: 3 }).run();
+    const before = await db.select().from(learningProgress).all();
+    await answer([{ id: dog.id, word: "犬", meanings: ["Hund"] }]);
+    expect(await db.select().from(learningProgress).all()).toEqual(before);
+  });
+
+  it("macht auf Wunsch ohne KI weiter", async () => {
+    await add("鳥だ。");
+    expect((await call("DELETE", "/api/admin/words/ai?language=ja")).statusCode).toBe(204);
+    expect(await status()).toEqual([]);
+    await expect.poll(() => translated.join()).toContain("鳥");
+  });
+
+  it("macht nach einer Woche ohne Antwort von selbst weiter", async () => {
+    await add("鳥だ。");
+    const row = (await db.select().from(serverSettings).where(eq(serverSettings.key, "aiWaiting")).get())!;
+    const { ids } = (row.value as { ja: { ids: number[] } }).ja;
+    await db.update(serverSettings).set({ value: { ja: { ids, since: Date.now() - AI_WAIT_MS - 1000 } } }).where(eq(serverSettings.key, "aiWaiting")).run();
+    const before = app;
+    await open();
+    expect(await status()).toEqual([]);
+    await expect.poll(() => translated.join()).toContain("鳥");
+    await before.close();
+  });
+
+  it("ist nur für Admins", async () => {
+    const user = cookieOf(await call("POST", "/api/auth/sign-up/email", { username: "anna", password: "geheim123" }, ""));
+    for (const [method, url] of [["GET", "/api/admin/words/ai"], ["GET", "/api/admin/words/ai/export?language=ja"], ["POST", "/api/admin/words/ai/import"], ["DELETE", "/api/admin/words/ai?language=ja"]] as const) {
+      expect((await call(method, url, undefined, user)).statusCode).toBe(403);
+    }
+  });
+});

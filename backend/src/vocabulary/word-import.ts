@@ -226,7 +226,7 @@ async function reassign(tx: Db, tools: Awaited<ReturnType<ToolsFor>>, word: Word
     before: item.before,
     after: item.after,
     skip: [],
-    remember: false,
+    remember: item.remember ?? false,
     reading: item.target.reading === undefined ? (target?.reading ?? entry?.reading ?? null) : item.target.reading,
     meanings: meanings.length
       ? meanings
