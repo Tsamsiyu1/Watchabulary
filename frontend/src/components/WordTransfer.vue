@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 
-import { api, type WordImportResult } from "../api/client";
-import { saveFile, today } from "../save-file";
+import { api, type Media, type StudyTarget, type WordImportResult } from "../api/client";
+import { fileNamePart, saveFile, today } from "../save-file";
 import { refreshDueCounts } from "../settings";
+import ExportScope from "./ExportScope.vue";
 import WordImportPreview from "./WordImportPreview.vue";
 import { t } from "../i18n";
 
@@ -29,7 +30,16 @@ async function run(what: NonNullable<typeof busy.value>, action: () => Promise<v
   }
 }
 
-const exportWords = () => run("export", async () => saveFile(await api.exportWords(), `watchabulary-words-${today()}.json.gz`));
+const media = shallowRef<Omit<Media, "progress">[]>([]);
+const scope = ref<StudyTarget | null>(null);
+const scopeName = ref<string | null>(null);
+async function loadMedia(event: Event) {
+  // Ohne die Titel geht immer noch der Export von allem
+  if ((event.target as HTMLDetailsElement).open) media.value = await api.adminMedia().catch(() => media.value);
+}
+
+const exportWords = () =>
+  run("export", async () => saveFile(await api.exportWords(scope.value), `watchabulary-words${fileNamePart(scopeName.value)}-${today()}.json.gz`));
 
 function choose(event: Event) {
   file.value = (event.target as HTMLInputElement).files?.[0] ?? null;
@@ -62,9 +72,12 @@ function cancel() {
 </script>
 
 <template>
-  <details class="word-transfer">
+  <details class="word-transfer" @toggle="loadMedia">
     <summary>{{ t("Export and import words") }}</summary>
-    <p class="muted">{{ t("The export contains all words with their meanings and sentences, but no accounts and no learning progress. Keep it before larger changes: importing it later brings the old meanings back.") }}</p>
+    <p class="muted">{{ t("The export contains the words with their meanings and sentences, but no accounts and no learning progress. Keep it before larger changes: importing it later brings the old meanings back.") }}</p>
+    <div v-if="media.length" class="stack">
+      <ExportScope v-model="scope" :media="media" :disabled="busy !== null" @named="scopeName = $event" />
+    </div>
     <button type="button" :disabled="busy !== null" @click="exportWords">{{ busy === "export" ? t("Preparing …") : t("Export words") }}</button>
 
     <form class="stack" @submit.prevent="check">

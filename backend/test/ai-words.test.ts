@@ -121,6 +121,25 @@ describe("Neue Wörter per KI", () => {
     expect((await call("GET", "/api/admin/words/ai/export?language=ja&offset=2")).statusCode).toBe(404);
   });
 
+  it("exportiert auf Wunsch nur Wörter aus einer Folge, mit Sätzen von überall", async () => {
+    await add("犬と猫。");
+    await add("犬と鳥。");
+    const [{ units }] = await status();
+    expect(units).toHaveLength(2);
+    const [first, second] = [...units].sort((a: number, b: number) => a - b);
+    const scoped = async (query: string) => (await call("GET", `/api/admin/words/ai?${query}`)).json();
+    expect(await scoped(`unit=${second}`)).toMatchObject([{ words: 2, units: [second] }]);
+    expect(await scoped("media=1&season=1")).toMatchObject([{ words: 3 }]);
+    expect(await scoped("media=1&season=2")).toEqual([]);
+
+    const words = await exported(`&unit=${second}`);
+    expect(words.map((entry) => entry.word)).toEqual(["犬", "鳥"]);
+    expect(words[0].sentences.map((sentence) => sentence.text)).toEqual(["【犬】と猫。", "【犬】と鳥。"]);
+    expect((await exported(`&unit=${second}&offset=1&limit=1`)).map((entry) => entry.word)).toEqual(["鳥"]);
+    expect((await exported(`&unit=${first}`)).map((entry) => entry.word)).toEqual(["犬", "猫"]);
+    expect((await call("GET", "/api/admin/words/ai/export?language=ja&media=1&season=2")).statusCode).toBe(404);
+  });
+
   it("übernimmt nach der Vorschau, was die KI beantwortet hat, der Rest wartet weiter", async () => {
     await add("犬と猫と鳥。");
     const [dog, cat, bird] = await exported();

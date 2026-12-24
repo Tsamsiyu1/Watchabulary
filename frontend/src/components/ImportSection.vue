@@ -57,7 +57,7 @@ function onBookImported(result: BookImportResult) {
   importedLanguage.value = language.value;
   imported.value = null;
   window.scrollTo({ top: 0, behavior: "smooth" });
-  aiWords.value?.load();
+  onChanged();
   updateLanguages();
 }
 
@@ -85,7 +85,7 @@ onMounted(async () => {
       <RouterLink v-else-if="!languagesChosen" :to="{ name: 'languages' }">{{ t("Choose the language you want to learn") }}</RouterLink>
       <template v-else>{{ t("You see it when you learn {language}.", { language: languageName(importedLanguage!) }) }}</template>
     </p>
-    <AiWords ref="aiWords" :language="language" />
+    <AiWords ref="aiWords" :language="language" :media="media" />
     <template v-if="authConfig.jellyfin?.connected">
       <JellyfinImport :language="language" @imported="onImported" @changed="onChanged" />
       <AutoImport @changed="onChanged" />

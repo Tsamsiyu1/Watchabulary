@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
-import { api, type AiWordStatus, type WordImportResult } from "../api/client";
+import { api, type AiWordStatus, type Media, type StudyTarget, type WordImportResult } from "../api/client";
 import type { LearningLanguage } from "../languages";
-import { saveFile, today } from "../save-file";
+import { fileNamePart, saveFile, today } from "../save-file";
 import { refreshDueCounts } from "../settings";
+import ExportScope from "./ExportScope.vue";
 import WordImportPreview from "./WordImportPreview.vue";
 import { formatDate, formatNumber, t } from "../i18n";
 
 /** Neue Wörter aus Importen mit einer KI prüfen: Datei mit Anleitung herunterladen, der KI geben, Antwort einfügen. */
-const props = defineProps<{ language: LearningLanguage }>();
+const props = defineProps<{ language: LearningLanguage; media: Omit<Media, "progress">[] }>();
 
 const enabled = ref<boolean | null>(null);
 const status = ref<AiWordStatus[]>([]);
@@ -19,17 +20,40 @@ const error = ref<string | null>(null);
 const answer = ref("");
 const result = ref<WordImportResult | null>(null);
 
+/** Nur Titel und Folgen, in denen Wörter warten */
+const titles = computed(() => {
+  const units = new Set(waiting.value?.units);
+  return props.media
+    .filter((entry) => entry.language === props.language)
+    .map((entry) => ({ ...entry, units: entry.units.filter((unit) => units.has(unit.id)) }))
+    .filter((entry) => entry.units.length);
+});
+const scope = ref<StudyTarget | null>(null);
+const scopeName = ref<string | null>(null);
+/** Wartende Wörter in der Auswahl, null = wird noch gezählt */
+const inScope = ref<number | null>(null);
+const words = computed(() => (scope.value ? (inScope.value ?? 0) : (waiting.value?.words ?? 0)));
+async function count() {
+  const counted = scope.value;
+  inScope.value = null;
+  if (!counted) return;
+  const found = await api.aiWords(counted).catch(() => null);
+  // Inzwischen kann etwas anderes gewählt sein
+  if (found && scope.value === counted) inScope.value = found.find((entry) => entry.language === props.language)?.words ?? 0;
+}
+watch(scope, count);
+
 /** Wörter je Datei, 0 = alle. Mehr schaffen viele Chats nicht in einer Antwort. */
 const sizes = [50, 100, 200, 0];
 const size = ref(100);
 const parts = computed(() => {
-  const words = waiting.value?.words ?? 0;
-  const step = size.value || words;
-  return Array.from({ length: Math.ceil(words / step) }, (_, i) => ({ offset: i * step, from: i * step + 1, to: Math.min(words, (i + 1) * step) }));
+  const step = size.value || words.value || 1;
+  return Array.from({ length: Math.ceil(words.value / step) }, (_, i) => ({ offset: i * step, from: i * step + 1, to: Math.min(words.value, (i + 1) * step) }));
 });
 
 async function load() {
   status.value = await api.aiWords().catch(() => status.value);
+  await count();
 }
 defineExpose({ load });
 
@@ -58,8 +82,8 @@ const save = (event: Event) => {
 
 const download = (part: { offset: number; from: number; to: number }) =>
   run("export", async () => {
-    const file = await api.exportAiWords(props.language, part.offset, size.value || undefined);
-    saveFile(file, `watchabulary-ai-${props.language}-${today()}-${part.from}-${part.to}.txt`);
+    const file = await api.exportAiWords(props.language, scope.value, part.offset, size.value || undefined);
+    saveFile(file, `watchabulary-ai-${props.language}${fileNamePart(scopeName.value)}-${today()}-${part.from}-${part.to}.txt`);
   });
 
 const chooseFile = (event: Event) => {
@@ -118,6 +142,8 @@ onMounted(() => {
     <template v-if="waiting">
       <h3>{{ t("{n} new word is waiting|{n} new words are waiting", { n: waiting.words }) }}</h3>
       <div class="stack">
+        <ExportScope v-model="scope" :media="titles" :disabled="busy !== null" @named="scopeName = $event" />
+        <p v-if="scope && inScope !== null" class="muted hint">{{ t("{n} of them is in this selection.|{n} of them are in this selection.", { n: inScope }) }}</p>
         <label>
           {{ t("Words per file") }}
           <select v-model.number="size">

@@ -87,6 +87,40 @@ describe("Wörter exportieren und importieren", () => {
     expect(JSON.stringify(data)).not.toMatch(/marcel|jellyfin/);
   });
 
+  it("exportiert auf Wunsch nur eine Serie, eine Staffel oder eine Folge", async () => {
+    const add = (text: string, title: string, unit: { type: string; season?: number; number?: number }) =>
+      importSubtitles(db, tokenizer, dictionary, { content: `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`, media: { title, type: "anime" }, unit });
+    const second = await add("鳥だ。", "Test", { type: "episode", season: 2, number: 1 });
+    await add("馬だ。", "Test", { type: "special" });
+    const film = await add("犬と魚。", "Film", { type: "movie" });
+    const load = async (query: string) => {
+      const response = await call("GET", `/api/admin/words/export?${query}`);
+      expect(response.statusCode, response.body).toBe(200);
+      return JSON.parse(gunzipSync(response.rawPayload).toString());
+    };
+    const texts = async (query: string) => (await load(query)).subtitles.map((line: { text: string }) => line.text);
+
+    expect(await texts(`media=${second.mediaId}`)).toEqual(["犬と猫。", "犬だ。", "鳥だ。", "馬だ。"]);
+    expect(await texts(`media=${second.mediaId}&season=1`)).toEqual(["犬と猫。", "犬だ。"]);
+    expect(await texts(`media=${second.mediaId}&season=none`)).toEqual(["馬だ。"]);
+    expect(await texts(`unit=${second.mediaUnitId}`)).toEqual(["鳥だ。"]);
+
+    const data = await load(`media=${film.mediaId}`);
+    expect(data).toMatchObject({ media: [{ title: "Film" }], media_units: [{ id: film.mediaUnitId }], subtitles: [{ text: "犬と魚。" }] });
+    const words = data.lemmas.map((entry: { base_form: string }) => entry.base_form);
+    expect(words).toEqual(expect.arrayContaining(["犬", "魚"]));
+    expect(words).not.toContain("猫");
+    const lemmaIds = new Set(data.lemmas.map((entry: { id: number }) => entry.id));
+    expect(data.lemma_meanings.length).toBeGreaterThan(0);
+    expect([...data.lemma_meanings, ...data.word_forms].every((row: { lemma_id: number }) => lemmaIds.has(row.lemma_id))).toBe(true);
+    const formIds = new Set(data.word_forms.map((row: { id: number }) => row.id));
+    expect(data.occurrences.every((row: { form_id: number }) => formIds.has(row.form_id))).toBe(true);
+
+    for (const [query, code] of [["media=999", 404], [`media=${film.mediaId}&season=1`, 404], ["unit=x", 400], ["season=1", 400], ["media=1&unit=1", 400]] as const) {
+      expect((await call("GET", `/api/admin/words/export?${query}`)).statusCode, query).toBe(code);
+    }
+  });
+
   it("ändert mit dem eigenen Export nichts und macht damit spätere Änderungen rückgängig", async () => {
     const file = await exported();
     expect(await load(file)).toMatchObject({ changed: 0, removed: 0, restored: 0, skipped: { unknown: 0 } });

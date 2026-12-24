@@ -20,6 +20,7 @@ import type { WordProcessor } from "../vocabulary/process-words.js";
 import { aiWordStatus, exportAiWords, finishAiWords, readAiAnswer } from "../vocabulary/ai-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
+import { exportScopeSchema, scopeExists } from "../vocabulary/export-scope.js";
 import { exportWords } from "../vocabulary/word-export.js";
 import { MAX_WORD_FILE_BYTES, readWordFile, WordFileError } from "../vocabulary/word-file.js";
 import { importWords, IMPORT_SHOWN } from "../vocabulary/word-import.js";
@@ -151,10 +152,14 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Alle Wörter mit Bedeutungen und Sätzen als Datei, ohne Konten und Lernstand */
-  app.get("/api/admin/words/export", async (_request, reply) =>
-    // Nicht als Content-Encoding: Die Datei soll gepackt auf der Platte landen
-    reply.type("application/gzip").header("cache-control", "no-store").send(await exportWords(db)),
+  /** Alle Wörter oder die eines Titels oder einer Folge mit Bedeutungen und Sätzen als Datei, ohne Konten und Lernstand */
+  app.get("/api/admin/words/export", (request, reply) =>
+    run(reply, async () => {
+      const scope = exportScopeSchema.parse(request.query);
+      if (scope && !(await scopeExists(db, scope))) return reply.code(404).send({ error: "Not found" });
+      // Nicht als Content-Encoding: Die Datei soll gepackt auf der Platte landen
+      return reply.type("application/gzip").header("cache-control", "no-store").send(await exportWords(db, scope));
+    }),
   );
 
   /** Liest einen Export oder eine Korrekturdatei ein. Ohne `apply=true` nur die Vorschau, gespeichert wird dann nichts. */
@@ -170,8 +175,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Neue Wörter, die auf eine KI warten, siehe vocabulary/ai-words.ts */
-  app.get("/api/admin/words/ai", () => aiWordStatus(db));
+  /** Neue Wörter, die auf eine KI warten, auch nur die eines Titels oder einer Folge, siehe vocabulary/ai-words.ts */
+  app.get("/api/admin/words/ai", (request, reply) => run(reply, () => aiWordStatus(db, exportScopeSchema.parse(request.query))));
 
   /** Ein Teil davon als Textdatei samt Anleitung für die KI, ohne `limit` alle */
   app.get("/api/admin/words/ai/export", (request, reply) =>
@@ -179,7 +184,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       const { language, ...range } = z
         .object({ language: languageSchema, offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).optional() })
         .parse(request.query);
-      const file = await exportAiWords(db, language, await getNativeLanguage(db, request.userId), range);
+      const file = await exportAiWords(db, language, await getNativeLanguage(db, request.userId), { ...range, scope: exportScopeSchema.parse(request.query) });
       if (!file) return reply.code(404).send({ error: "No new words are waiting" });
       return reply.type("text/plain; charset=utf-8").header("cache-control", "no-store").send(file);
     }),
