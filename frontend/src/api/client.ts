@@ -438,6 +438,33 @@ export interface RestoreResult {
   lists: number;
 }
 
+export type WordSkipReason = "unknown" | "changed" | "places";
+
+export interface WordImportChange {
+  baseForm: string;
+  action: "change" | "remove" | "restore" | "reassign";
+  reading: { before: string | null; after: string | null } | null;
+  meanings: { before: string[]; after: string[] } | null;
+  /** Nur bei "reassign": das richtige Wort und wie viele Stellen es bekommt */
+  target: string | null;
+  places: number;
+  note: string | null;
+}
+
+/** Was ein Import von Wörtern ändert, mit `applied: false` nur die Vorschau */
+export interface WordImportResult {
+  applied: boolean;
+  changed: number;
+  removed: number;
+  restored: number;
+  moved: number;
+  unchanged: number;
+  skipped: Record<WordSkipReason, number>;
+  /** Höchstens die ersten 200 */
+  changes: WordImportChange[];
+  skippedWords: { baseForm: string; reason: WordSkipReason }[];
+}
+
 /** all: alles im Trainer, started: nur schon abgefragte Wörter */
 export type AnkiWords = "all" | "started";
 
@@ -971,6 +998,12 @@ export const api = {
   dismissReports: (id: number) => request<void>(`/api/admin/words/${id}/reports`, { method: "DELETE" }),
   setWordsRemoved: (ids: number[], removed: boolean) =>
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
+  exportWords: () => download("/api/admin/words/export"),
+  importWords: (file: File, apply: boolean) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<WordImportResult>(`/api/admin/words/import${apply ? "?apply=true" : ""}`, { method: "POST", body: form });
+  },
   lookupWord: (language: LearningLanguage, word: string, pos: string) =>
     request<{ reading: string | null; meanings: string[] }>(`/api/admin/words/lookup?${new URLSearchParams({ language, word, pos })}`),
   /** Vorschlag von DeepL, wird erst mit updateWord gespeichert */

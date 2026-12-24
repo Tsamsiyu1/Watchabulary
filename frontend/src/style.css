@@ -3613,6 +3613,59 @@ button.play {
   margin: 0;
 }
 
+.word-transfer {
+  margin: 0.8rem 0;
+}
+
+.word-transfer summary {
+  cursor: pointer;
+}
+
+.word-transfer > p,
+.word-transfer .word-import > p {
+  margin: 0.6rem 0;
+}
+
+.word-transfer .word-import {
+  margin-top: 0.8rem;
+}
+
+.word-transfer .word-import .primary {
+  width: auto;
+  margin: 0;
+}
+
+.word-transfer .word-import ul {
+  max-height: 24rem;
+  margin: 0.8rem 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.word-transfer .word-import li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.word-transfer .word-import li p {
+  margin: 0.15rem 0 0;
+}
+
+.word-transfer del {
+  color: var(--muted);
+}
+
+.word-transfer ins {
+  text-decoration: none;
+}
+
+.word-transfer .skipped-words {
+  display: block;
+  max-height: 5rem;
+  overflow-y: auto;
+}
+
 .word-manager .word-bar {
   display: flex;
   flex-wrap: wrap;
