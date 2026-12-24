@@ -472,6 +472,8 @@ export interface WordImportResult {
 export interface AiWordStatus {
   language: LearningLanguage;
   words: number;
+  /** Folgen und Kapitel, in denen sie vorkommen */
+  units: number[];
   /** Ab dann geht es ohne KI weiter (ISO 8601) */
   until: string;
 }
@@ -933,6 +935,12 @@ const studyPath = (target: StudyTarget) =>
     ? `/api/media-units/${target.mediaUnitId}/study`
     : `/api/media/${target.mediaId}/study${target.season === undefined ? "" : `?season=${target.season ?? "none"}`}`;
 
+const scopeQuery = (scope?: StudyTarget | null): Record<string, string> => {
+  if (!scope) return {};
+  if (scope.mediaUnitId !== undefined) return { unit: String(scope.mediaUnitId) };
+  return { media: String(scope.mediaId), ...(scope.season !== undefined && { season: String(scope.season ?? "none") }) };
+};
+
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const timeZoneQuery = () => new URLSearchParams({ timeZone: timeZone() });
 
@@ -1011,14 +1019,15 @@ export const api = {
   dismissReports: (id: number) => request<void>(`/api/admin/words/${id}/reports`, { method: "DELETE" }),
   setWordsRemoved: (ids: number[], removed: boolean) =>
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
-  aiWords: () => request<AiWordStatus[]>("/api/admin/words/ai"),
+  /** Mit `scope` nur Wörter aus diesem Titel oder dieser Folge */
+  aiWords: (scope?: StudyTarget | null) => request<AiWordStatus[]>(`/api/admin/words/ai?${new URLSearchParams(scopeQuery(scope))}`),
   /** Ohne `limit` alle */
-  exportAiWords: (language: LearningLanguage, offset: number, limit?: number) =>
-    download(`/api/admin/words/ai/export?${new URLSearchParams({ language, offset: String(offset), ...(limit ? { limit: String(limit) } : {}) })}`),
+  exportAiWords: (language: LearningLanguage, scope: StudyTarget | null, offset: number, limit?: number) =>
+    download(`/api/admin/words/ai/export?${new URLSearchParams({ language, ...scopeQuery(scope), offset: String(offset), ...(limit ? { limit: String(limit) } : {}) })}`),
   importAiWords: (answer: string, apply: boolean) =>
     request<WordImportResult>("/api/admin/words/ai/import", json("POST", { answer, apply })),
   releaseAiWords: (language: LearningLanguage) => request<void>(`/api/admin/words/ai?language=${language}`, { method: "DELETE" }),
-  exportWords: () => download("/api/admin/words/export"),
+  exportWords: (scope?: StudyTarget | null) => download(`/api/admin/words/export?${new URLSearchParams(scopeQuery(scope))}`),
   importWords: (file: File, apply: boolean) => {
     const form = new FormData();
     form.append("file", file);

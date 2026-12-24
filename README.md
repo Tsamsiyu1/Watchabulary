@@ -301,7 +301,7 @@ On the back of a flashcard, any user can report a word with "Report" and choose 
 
 ### Exporting and importing words
 
-Under "Server settings" → "Words" → "Export and import words", an admin downloads all words with their meanings, places and sentences as a file (`backend/src/vocabulary/word-export.ts`). Accounts and learning progress are not included. The import (`word-import.ts`) first shows what would change and saves only after confirmation. It takes two kinds of files, packed or unpacked:
+Under "Server settings" → "Words" → "Export and import words", an admin downloads all words with their meanings, places and sentences as a file (`backend/src/vocabulary/word-export.ts`), or only those from one show, season, episode, movie or book. Such a file contains only the sentences from there. Accounts and learning progress are not included. The import (`word-import.ts`) first shows what would change and saves only after confirmation. It takes two kinds of files, packed or unpacked:
 
 - **An export.** Readings, meanings and removed words go back to the state in the file. Words that don't exist on the server are skipped.
 - **Corrections** (`"format": "watchabulary-corrections"`), with only the changes:
@@ -333,7 +333,7 @@ Under "Server settings" → "Words" → "Export and import words", an admin down
 
 With "Hold back new words after an import" (at the top of "Server settings" → "Import"), words that did not exist on the server before wait for an AI instead of going to DeepL (`backend/src/vocabulary/ai-words.ts`). This applies to every import, including automatic ones. The words already have their meaning from the dictionary and can be learned in the meantime.
 
-1. Download the waiting words. The text file contains instructions for the AI (`ai-prompt.ts`) and, per word, the dictionary meanings and up to three sentences. For a chat, use about 100 words per file.
+1. Download the waiting words. The text file contains instructions for the AI (`ai-prompt.ts`) and, per word, the dictionary meanings and up to three sentences. For a chat, use about 100 words per file. You can also choose one show, season, episode, movie or book. Its words may then still come with sentences from other titles, because a meaning applies everywhere.
 2. Give the file to any AI and paste its answer, or choose it as a file.
 3. Check the preview and apply it.
 
@@ -692,10 +692,10 @@ rest:
 | `DELETE` | `/api/admin/words/:id/reports` | Close the reports for a word (admins only) |
 | `POST` | `/api/review/:id/report` | Report the card's word: `{ reason, note, subtitleId, positionStart }`, `reason`: `word`, `meaning`, `reading` or `other` |
 | `PATCH` | `/api/admin/words` | Remove or restore words: `{ ids, removed }` (admins only) |
-| `GET` | `/api/admin/words/export` | Export all words with meanings and sentences (admins only) |
+| `GET` | `/api/admin/words/export?media=&season=&unit=` | Export words with meanings and sentences: all, those of a title (`media`, with `season` only one season, `none` for episodes without one) or of an episode or chapter (`unit`) (admins only) |
 | `POST` | `/api/admin/words/import?apply=true` | Import an export or corrections (multipart: `file`), without `apply` only a preview (admins only) |
-| `GET` | `/api/admin/words/ai` | New words waiting for an AI, per language (admins only) |
-| `GET` | `/api/admin/words/ai/export?language=&offset=&limit=` | Waiting words with instructions for the AI as a text file (admins only) |
+| `GET` | `/api/admin/words/ai?media=&season=&unit=` | New words waiting for an AI, per language, selection as above (admins only) |
+| `GET` | `/api/admin/words/ai/export?language=&offset=&limit=&media=&season=&unit=` | Waiting words with instructions for the AI as a text file (admins only) |
 | `POST` | `/api/admin/words/ai/import` | Answer from the AI: `{ answer, apply }`, without `apply` only a preview (admins only) |
 | `DELETE` | `/api/admin/words/ai?language=` | Process waiting words without an AI (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |

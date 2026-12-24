@@ -7,6 +7,7 @@ import { chunks } from "../import/import-subtitles.js";
 import { learningLanguages, MEANING_LANGUAGES, translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { aiPrompt } from "./ai-prompt.js";
 import { correctablePos } from "./corrections.js";
+import { inScope, type ExportScope } from "./export-scope.js";
 import { FUNCTION_WORD_POS } from "./episode-vocabulary.js";
 import { WordFileError, type WordFile, type WordReassignment } from "./word-file.js";
 
@@ -33,6 +34,8 @@ type State = Partial<Record<LearningLanguage, Waiting>>;
 export interface AiWordStatus {
   language: LearningLanguage;
   words: number;
+  /** Folgen und Kapitel, in denen sie vorkommen */
+  units: number[];
   /** Ab dann geht es ohne KI weiter (ISO 8601) */
   until: string;
 }
@@ -85,8 +88,8 @@ interface WaitingWord {
 }
 
 /** Wartende Wörter, die es noch gibt, in der Reihenfolge des Imports */
-async function waitingWords(db: Db, language: LearningLanguage, range: { offset?: number; limit?: number } = {}): Promise<WaitingWord[]> {
-  const open = await openIds(db, language);
+async function waitingWords(db: Db, language: LearningLanguage, range: { offset?: number; limit?: number; scope?: ExportScope } = {}): Promise<WaitingWord[]> {
+  const open = await openIds(db, language, range.scope);
   const offset = range.offset ?? 0;
   const words = new Map<number, WaitingWord>();
   for (const batch of chunks(open.slice(offset, range.limit === undefined ? undefined : offset + range.limit))) {
@@ -119,29 +122,39 @@ async function waitingWords(db: Db, language: LearningLanguage, range: { offset?
   return [...words.values()];
 }
 
-/** Inzwischen entfernte Wörter und solche, die nirgends mehr vorkommen, warten auf nichts mehr */
-async function openIds(db: Db, language: LearningLanguage): Promise<number[]> {
-  const found: number[] = [];
-  for (const batch of chunks((await readState(db))[language]?.ids ?? [])) {
-    const rows = await db
-      .selectDistinct({ id: lemmas.id })
-      .from(lemmas)
-      .innerJoin(wordForms, eq(wordForms.lemmaId, lemmas.id))
-      .innerJoin(occurrences, eq(occurrences.formId, wordForms.id))
-      .where(and(inArray(lemmas.id, batch), eq(lemmas.removed, false)))
-      .all();
-    found.push(...rows.map((row) => row.id));
-  }
-  return found.sort((a, b) => a - b);
+/** Inzwischen entfernte Wörter und solche, die nirgends mehr vorkommen, warten auf nichts mehr. Mit `scope` nur die Wörter von dort. */
+async function openIds(db: Db, language: LearningLanguage, scope?: ExportScope): Promise<number[]> {
+  const found = new Set((await openPlaces(db, language, scope)).map((place) => place.lemmaId));
+  return [...found].sort((a, b) => a - b);
 }
 
-export async function aiWordStatus(db: Db): Promise<AiWordStatus[]> {
+async function openPlaces(db: Db, language: LearningLanguage, scope?: ExportScope): Promise<{ lemmaId: number; unitId: number }[]> {
+  const found: { lemmaId: number; unitId: number }[] = [];
+  for (const batch of chunks((await readState(db))[language]?.ids ?? [])) {
+    found.push(
+      ...(await db
+        .selectDistinct({ lemmaId: lemmas.id, unitId: mediaUnits.id })
+        .from(lemmas)
+        .innerJoin(wordForms, eq(wordForms.lemmaId, lemmas.id))
+        .innerJoin(occurrences, eq(occurrences.formId, wordForms.id))
+        .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+        .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+        .where(and(inArray(lemmas.id, batch), eq(lemmas.removed, false), scope && inScope(scope)))
+        .all()),
+    );
+  }
+  return found;
+}
+
+export async function aiWordStatus(db: Db, scope?: ExportScope): Promise<AiWordStatus[]> {
   const state = await readState(db);
   const result: AiWordStatus[] = [];
   for (const language of learningLanguages) {
     const waiting = state[language];
-    const words = waiting ? (await openIds(db, language)).length : 0;
-    if (waiting && words) result.push({ language, words, until: new Date(waiting.since + AI_WAIT_MS).toISOString() });
+    const places = waiting ? await openPlaces(db, language, scope) : [];
+    if (!waiting || !places.length) continue;
+    const distinct = (key: keyof (typeof places)[number]) => [...new Set(places.map((place) => place[key]))];
+    result.push({ language, words: distinct("lemmaId").length, units: distinct("unitId"), until: new Date(waiting.since + AI_WAIT_MS).toISOString() });
   }
   return result;
 }
@@ -153,8 +166,11 @@ function examplesOf(places: Place[]): Place[] {
   return [distinct[0], distinct[Math.floor(distinct.length / 2)], distinct.at(-1)!];
 }
 
-/** Anleitung und Wörter in einer Textdatei, je Wort eine Zeile JSON. null, wenn keine warten. */
-export async function exportAiWords(db: Db, language: LearningLanguage, native: NativeLanguage, range: { offset: number; limit?: number }): Promise<string | null> {
+/**
+ * Anleitung und Wörter in einer Textdatei, je Wort eine Zeile JSON. null, wenn keine warten. `scope` wählt nur die Wörter
+ * aus: Bedeutungen gelten überall, deshalb sieht die KI auch Sätze aus anderen Titeln.
+ */
+export async function exportAiWords(db: Db, language: LearningLanguage, native: NativeLanguage, range: { offset: number; limit?: number; scope?: ExportScope }): Promise<string | null> {
   const words = await waitingWords(db, language, range);
   if (!words.length) return null;
   const to = translationLanguage(native, language);

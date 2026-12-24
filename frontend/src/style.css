@@ -3628,6 +3628,10 @@ button.play {
   margin: 0.6rem 0;
 }
 
+.word-transfer > .stack + button {
+  margin-top: 0.8rem;
+}
+
 .word-import {
   margin-top: 0.8rem;
 }
