@@ -90,7 +90,7 @@ async function linkOidc() {
 
 <template>
   <div v-if="currentUser" class="account">
-    <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
+    <RouterLink to="/" class="muted back">← {{ t("Dashboard") }}</RouterLink>
     <h1>{{ t("Account") }}</h1>
     <p class="muted">
       <TextWith text="Signed in as {bold}"><template #bold><strong>{{ currentUser.displayName }}</strong></template></TextWith>
@@ -109,6 +109,12 @@ async function linkOidc() {
       </div>
       <RouterLink v-if="currentUser.isAdmin" to="/settings" class="button">{{ t("Server settings") }}</RouterLink>
       <button type="button" @click="signOut">{{ t("Sign out") }}</button>
+    </section>
+
+    <section class="card">
+      <h2>{{ t("Vocabulary lists") }}</h2>
+      <p class="muted">{{ t("Collect words, for example for one anime, and pass the list on as a file.") }}</p>
+      <RouterLink :to="{ name: 'lists' }" class="button account-lists">{{ t("Open lists") }}</RouterLink>
     </section>
 
     <section class="card">

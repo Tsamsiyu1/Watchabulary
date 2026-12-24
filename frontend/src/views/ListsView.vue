@@ -72,6 +72,7 @@ watch(learningMode, load);
 
 <template>
   <div class="lists">
+    <RouterLink to="/account" class="muted back">← {{ t("Account") }}</RouterLink>
     <div class="episode-head">
       <div>
         <h1>{{ t("Vocabulary lists") }}</h1>

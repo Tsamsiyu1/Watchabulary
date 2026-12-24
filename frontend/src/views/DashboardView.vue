@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, countLabel, isBook, type JlptLevelStats, type LearningStats, type Media, type OverallProgress } from "../api/client";
+import { api, type JlptLevelStats, type LearningStats, type LibraryMedia, type OverallProgress } from "../api/client";
 import { authConfig, currentUser } from "../auth";
+import EmptyLibrary from "../components/EmptyLibrary.vue";
 import ExamOffer from "../components/ExamOffer.vue";
 import JlptOverview from "../components/JlptOverview.vue";
-import MediaPoster from "../components/MediaPoster.vue";
+import MediaCard from "../components/MediaCard.vue";
 import ProgressBar from "../components/ProgressBar.vue";
-import StudyButton from "../components/StudyButton.vue";
 import { dueCounts, learningMode, refreshDueCounts } from "../settings";
 import TextWith from "../components/TextWith.vue";
 import { formatNumber, formatPercent, t } from "../i18n";
+import { byAdded } from "../library";
 
-const media = ref<Media[]>([]);
+/** Was heute ansteht, der eigene Fortschritt und was neu dazugekommen ist. Alle Titel stehen in der Bibliothek. */
+
+/** So viele Titel zeigt „Kürzlich hinzugefügt“ */
+const RECENT = 12;
+
+const media = ref<LibraryMedia[]>([]);
 const overall = ref<OverallProgress | null>(null);
 const loading = ref(true);
 /** Ohne Wörterbuch hat kein Wort eine Bedeutung, dann ist nichts lernbar */
@@ -22,13 +28,8 @@ let left = false;
 const jlpt = ref<JlptLevelStats[]>([]);
 const streak = ref<LearningStats["streak"] | null>(null);
 
-const series = computed(() => media.value.filter((m) => !isBook(m) && m.units.some((u) => u.number !== null)));
-const movies = computed(() => media.value.filter((m) => !isBook(m) && m.units.every((u) => u.number === null)));
-const books = computed(() => media.value.filter(isBook));
-const studyState = { all: "on", some: "some" } as const;
+const recent = computed(() => [...media.value].sort(byAdded).slice(0, RECENT));
 const byForm = computed(() => learningMode.value === "form");
-const learnedOf = ({ learned, total, ignored }: Media["progress"]) =>
-  t(byForm.value ? "{learned} / {total} forms" : "{learned} / {total} words", { learned, total: total - ignored });
 
 async function load() {
   [media.value, overall.value, jlpt.value] = await Promise.all([
@@ -66,10 +67,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
 <template>
   <div class="home">
     <section>
-      <div class="library-head">
-        <h1>{{ t("Library") }}</h1>
-        <RouterLink v-if="media.length" :to="{ name: 'next' }" class="button">{{ t("What’s next?") }}</RouterLink>
-      </div>
+      <h1>{{ t("Dashboard") }}</h1>
       <p v-if="dictionary === 'loading'" class="card notice" role="status">
         {{ t("The dictionary is being set up. You can already look around, meanings appear in a moment.") }}
       </p>
@@ -79,13 +77,7 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
         <template v-else>{{ t("Ask an admin to install it.") }}</template>
       </p>
       <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
-      <div v-else-if="media.length === 0" class="card empty">
-        <p>{{ currentUser?.isAdmin ? t("Nothing imported yet.") : t("There is nothing here for you yet. An admin can import titles or share them with you.") }}</p>
-        <RouterLink v-if="currentUser?.isAdmin" :to="{ name: 'settings', params: { section: 'import' } }" class="button primary">
-          {{ t("Import series, movies or books") }}
-        </RouterLink>
-        <p v-else class="muted">{{ t("An admin can import series, movies and books.") }}</p>
-      </div>
+      <EmptyLibrary v-else-if="media.length === 0" />
 
       <template v-else>
         <div v-if="overall" class="card overall">
@@ -105,71 +97,9 @@ onMounted(async () => (streak.value = (await api.learningStats().catch(() => nul
           </p>
         </div>
 
-        <h2 v-if="series.length" class="section-title">{{ t("Series") }}</h2>
-        <div v-if="series.length" class="poster-grid">
-          <div v-for="entry in series" :key="entry.id" class="poster-item">
-            <RouterLink :to="{ name: 'series', params: { id: entry.id } }" class="poster-link">
-              <MediaPoster
-                :src="entry.artwork.posterUrl"
-                :title="entry.title"
-                :subtitle="countLabel(entry.units.length, 'episode')"
-                :progress="entry.progress"
-                :media-id="entry.id"
-              />
-            </RouterLink>
-            <StudyButton
-              overlay
-              :target="{ mediaId: entry.id }"
-              :name="entry.title"
-              :state="entry.studying ? studyState[entry.studying] : 'off'"
-              @changed="load"
-            />
-          </div>
-        </div>
-
-        <h2 v-if="movies.length" class="section-title">{{ t("Movies") }}</h2>
-        <div v-if="movies.length" class="poster-grid">
-          <div v-for="entry in movies" :key="entry.id" class="poster-item">
-            <RouterLink :to="{ name: 'episode', params: { id: entry.units[0].id } }" class="poster-link">
-              <MediaPoster
-                :src="entry.artwork.posterUrl"
-                :title="entry.title"
-                :subtitle="learnedOf(entry.progress)"
-                :progress="entry.progress"
-                :media-id="entry.id"
-              />
-            </RouterLink>
-            <StudyButton
-              overlay
-              :target="{ mediaId: entry.id }"
-              :name="entry.title"
-              :state="entry.studying ? studyState[entry.studying] : 'off'"
-              @changed="load"
-            />
-          </div>
-        </div>
-
-        <h2 v-if="books.length" class="section-title">{{ t("Books") }}</h2>
-        <div v-if="books.length" class="poster-grid">
-          <div v-for="entry in books" :key="entry.id" class="poster-item">
-            <RouterLink :to="{ name: 'series', params: { id: entry.id } }" class="poster-link">
-              <MediaPoster
-                :src="entry.artwork.posterUrl"
-                :title="entry.title"
-                :subtitle="[entry.author, countLabel(entry.units.length, 'chapter')].filter(Boolean).join(' · ')"
-                :progress="entry.progress"
-                :media-id="entry.id"
-              />
-            </RouterLink>
-            <StudyButton
-              overlay
-              :target="{ mediaId: entry.id }"
-              :name="entry.title"
-              :state="entry.studying ? studyState[entry.studying] : 'off'"
-              book
-              @changed="load"
-            />
-          </div>
+        <h2 class="section-title">{{ t("Recently added") }}</h2>
+        <div class="poster-row">
+          <MediaCard v-for="entry in recent" :key="entry.id" :entry="entry" @changed="load" />
         </div>
       </template>
     </section>

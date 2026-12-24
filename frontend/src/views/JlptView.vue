@@ -50,7 +50,7 @@ watch(() => [props.level, learningMode.value], load, { immediate: true });
   <div class="episode">
     <div class="episode-head">
       <div>
-        <RouterLink to="/" class="muted back">← {{ t("Library") }}</RouterLink>
+        <RouterLink to="/" class="muted back">← {{ t("Dashboard") }}</RouterLink>
         <h1>{{ test }} {{ name }}</h1>
         <nav class="jlpt-tabs" :aria-label="t('{test} levels', { test })">
           <RouterLink

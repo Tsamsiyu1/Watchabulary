@@ -5,11 +5,12 @@ import { authConfig, currentUser, loadSession } from "./auth";
 import { browserLanguage, setUiLanguage } from "./i18n";
 import { languagesChosen, settingsOf } from "./settings";
 import AccountView from "./views/AccountView.vue";
+import DashboardView from "./views/DashboardView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
 import ExamView from "./views/ExamView.vue";
-import HomeView from "./views/HomeView.vue";
 import JlptView from "./views/JlptView.vue";
 import LanguagesView from "./views/LanguagesView.vue";
+import LibraryView from "./views/LibraryView.vue";
 import ListsView from "./views/ListsView.vue";
 import ListView from "./views/ListView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -33,7 +34,8 @@ const studyProps = ({ query }: RouteLocationNormalized) => ({
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: "/", name: "home", component: HomeView },
+    { path: "/", name: "home", component: DashboardView },
+    { path: "/library", name: "library", component: LibraryView },
     { path: "/next", name: "next", component: UpNextView },
     { path: "/series/:id", name: "series", component: SeriesView, props: (route) => ({ id: Number(route.params.id) }) },
     { path: "/episode/:id", name: "episode", component: EpisodeView, props: (route) => ({ id: Number(route.params.id) }) },

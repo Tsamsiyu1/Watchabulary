@@ -414,7 +414,7 @@ const back = computed(() => {
   if (props.list) return { label: t("List"), to: { name: "list", params: { id: props.list } } };
   if (props.episode) return { label: scopeIsBook.value ? t("Chapter") : t("Episode"), to: { name: "episode", params: { id: props.episode } } };
   if (props.series) return { label: scopeIsBook.value ? t("Book") : t("Series"), to: { name: "series", params: { id: props.series } } };
-  return { label: t("Library"), to: "/" };
+  return { label: t("Dashboard"), to: "/" };
 });
 
 onMounted(async () => {

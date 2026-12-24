@@ -67,7 +67,7 @@ watch(() => [props.id, learningMode.value], load, { immediate: true });
     <div class="episode-head">
       <div>
         <RouterLink
-          :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : '/'"
+          :to="unit.number !== null ? { name: 'series', params: { id: unit.mediaId } } : { name: 'library' }"
           class="muted back"
         >
           ← {{ unit.number !== null ? unit.mediaTitle : t("Library") }}

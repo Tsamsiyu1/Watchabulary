@@ -48,10 +48,11 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
       Watchabulary
     </RouterLink>
     <div v-if="currentUser && languagesChosen" class="topbar-setting">
+      <RouterLink to="/" class="review-link">{{ t("Dashboard") }}</RouterLink>
+      <RouterLink to="/library" class="review-link">{{ t("Library") }}</RouterLink>
       <RouterLink to="/review" class="review-link">
         {{ t("Review") }}<span v-if="dueTotal" class="due-pill">{{ dueTotal }}</span>
       </RouterLink>
-      <RouterLink to="/lists" class="review-link">{{ t("Lists") }}</RouterLink>
       <RouterLink to="/stats" class="review-link">{{ t("Statistics") }}</RouterLink>
       <span class="muted mode-label">{{ t("Learn by") }}</span>
       <ModeToggle :model-value="learningMode" @update:model-value="saveLearningMode" />
