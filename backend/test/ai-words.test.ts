@@ -148,8 +148,8 @@ describe("Neue Wörter per KI", () => {
     const choose = async (payload: object) => (await call("POST", "/api/admin/words/ai", { language: "ja", ...payload })).json();
     const units = (await db.select({ id: mediaUnits.id }).from(mediaUnits).orderBy(mediaUnits.id).all()).map((unit) => unit.id);
 
-    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 2, checked: 0 });
-    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 0, checked: 0 });
+    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 2, checked: 0, complete: 0 });
+    expect(await choose({ unit: String(units[1]) })).toEqual({ added: 0, checked: 0, complete: 0 });
     expect(await status()).toMatchObject([{ words: 2, chosen: 2, until: null }]);
     expect((await exported()).map((entry) => entry.word)).toEqual(["犬", "猫"]);
 
@@ -157,7 +157,7 @@ describe("Neue Wörter per KI", () => {
     await answer([{ id: dog.id, word: "犬", meanings: ["Hund"] }]);
     expect(await meaningsOf("犬")).toEqual(["Hund"]);
     // „学校だ。“ aus der ersten Folge gehört auch zur Serie
-    expect(await choose({ media: "1" })).toEqual({ added: 2, checked: 1 });
+    expect(await choose({ media: "1" })).toEqual({ added: 2, checked: 1, complete: 0 });
     expect((await exported()).map((entry) => entry.word)).toEqual(["学校", "だ", "猫"]);
 
     // Neue Wörter laufen ab, ausgewählte nicht
@@ -171,6 +171,41 @@ describe("Neue Wörter per KI", () => {
     expect((await exported()).map((entry) => entry.word)).toEqual(["魚"]);
 
     expect((await call("POST", "/api/admin/words/ai", { language: "ja", media: "999" })).statusCode).toBe(404);
+  });
+
+  it("ergänzt auf Wunsch nur fehlende Bedeutungen und lässt alle anderen in Ruhe", async () => {
+    await call("PUT", "/api/admin/settings", { aiWords: false });
+    await add("犬と猫。", "自転車と馬。");
+    // 猫 ist nur auf Englisch bekannt, 馬 gar nicht: Das DeepL im Test liefert keine brauchbare Übersetzung
+    await expect.poll(() => translated.join()).toContain("馬");
+    const idOf = async (name: string) => (await db.select({ id: lemmas.id }).from(lemmas).where(eq(lemmas.baseForm, name)).get())!.id;
+    const choose = async (onlyMissing: boolean) => (await call("POST", "/api/admin/words/ai", { language: "ja", onlyMissing })).json();
+
+    const result = await choose(true);
+    expect(result.complete).toBeGreaterThan(0);
+    const names = (await exported()).map((entry) => entry.word);
+    expect(names).toEqual(expect.arrayContaining(["猫", "馬"]));
+    expect(names).not.toContain("犬");
+    expect(names).toHaveLength(result.added);
+
+    // Eine Antwort für 犬 ändert nichts, auch nicht über den Umweg einer neuen Zuordnung
+    const cat = await word("猫");
+    const fix = [{ places: [cat.sentences[0].place], surface: "猫", word: "犬", pos: "NOUN", reading: "ワン", meanings: ["Hund"] }];
+    expect(await answer([{ id: await idOf("犬"), word: "犬", meanings: ["Hund"] }], false)).toMatchObject({ changed: 0, skipped: { notNew: 1 } });
+    await answer([{ id: cat.id, word: "猫", fix }]);
+    expect(await meaningsOf("犬")).toEqual(["Spion"]);
+
+    // Inzwischen von Hand ergänzt: wartet nicht mehr
+    const horse = await word("馬");
+    await db.insert(lemmaMeanings).values({ lemmaId: horse.id, language: "ger", meaning: "Pferd", position: 0 }).run();
+    expect(await answer([{ id: horse.id, word: "馬", meanings: ["Ross"] }])).toMatchObject({ changed: 0, skipped: { notNew: 1 } });
+    expect(await meaningsOf("馬")).toEqual(["Pferd"]);
+
+    // Ohne Häkchen darf die KI wieder alles ändern
+    await choose(false);
+    expect((await exported()).map((entry) => entry.word)).toEqual(expect.arrayContaining(["犬", "馬"]));
+    await answer([{ id: horse.id, word: "馬", meanings: ["Ross"] }]);
+    expect(await meaningsOf("馬")).toEqual(["Ross"]);
   });
 
   it("übernimmt nach der Vorschau, was die KI beantwortet hat, der Rest wartet weiter", async () => {

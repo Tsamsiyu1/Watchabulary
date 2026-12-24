@@ -1023,9 +1023,9 @@ export const api = {
     request<{ changed: number }>("/api/admin/words", json("PATCH", { ids, removed })),
   /** Mit `scope` nur Wörter aus diesem Titel oder dieser Folge */
   aiWords: (scope?: StudyTarget | null) => request<AiWordStatus[]>(`/api/admin/words/ai?${new URLSearchParams(scopeQuery(scope))}`),
-  /** Vorhandene Wörter zum Prüfen dazunehmen. `checked`: hat eine KI schon geprüft, bleiben weg */
-  chooseAiWords: (language: LearningLanguage, scope: StudyTarget | null) =>
-    request<{ added: number; checked: number }>("/api/admin/words/ai", json("POST", { language, ...scopeQuery(scope) })),
+  /** Vorhandene Wörter zum Prüfen dazunehmen. Weg bleiben `checked` (hat eine KI schon geprüft) und mit `onlyMissing` `complete` (haben eine Bedeutung) */
+  chooseAiWords: (language: LearningLanguage, scope: StudyTarget | null, onlyMissing: boolean) =>
+    request<{ added: number; checked: number; complete: number }>("/api/admin/words/ai", json("POST", { language, onlyMissing, ...scopeQuery(scope) })),
   dropChosenAiWords: (language: LearningLanguage) => request<void>(`/api/admin/words/ai?language=${language}&chosen=true`, { method: "DELETE" }),
   /** Ohne `limit` alle */
   exportAiWords: (language: LearningLanguage, scope: StudyTarget | null, offset: number, limit?: number) =>

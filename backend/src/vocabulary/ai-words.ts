@@ -35,6 +35,11 @@ interface Waiting {
   since: number;
   /** Vom Admin ausgewählte vorhandene Wörter */
   chosen?: number[];
+  /**
+   * Davon die, denen die KI nur eine fehlende Bedeutung geben soll, je Sprache der Bedeutungen (JMdict-Code). Haben sie
+   * inzwischen eine, warten sie nicht mehr, und keine Antwort ändert sie.
+   */
+  missing?: Record<string, number[]>;
 }
 type Checked = Partial<Record<string, number[]>>;
 type State = Partial<Record<LearningLanguage, Waiting>>;
@@ -68,7 +73,24 @@ function filtered(state: State, language: LearningLanguage, keep: (id: number, c
   const ids = waiting?.ids.filter((id) => keep(id, false)) ?? [];
   const chosen = waiting?.chosen?.filter((id) => keep(id, true)) ?? [];
   if (!waiting || !(ids.length || chosen.length)) return rest;
-  return { ...rest, [language]: { ids, since: waiting.since, ...(chosen.length > 0 && { chosen }) } };
+  return { ...rest, [language]: { ids, since: waiting.since, ...(chosen.length > 0 && { chosen }), ...missingOf(waiting, new Set(chosen)) } };
+}
+
+/** Die Einträge von `missing`, die `keep` enthält */
+function missingOf(waiting: Waiting, keep: ReadonlySet<number>): Pick<Waiting, "missing"> {
+  const entries = Object.entries(waiting.missing ?? {}).map(([code, ids]) => [code, ids.filter((id) => keep.has(id))] as const);
+  const left = entries.filter(([, ids]) => ids.length);
+  return left.length ? { missing: Object.fromEntries(left) } : {};
+}
+
+/** Welche der Wörter in dieser Sprache schon eine Bedeutung haben */
+async function withMeaning(db: Db, ids: number[], code: string): Promise<Set<number>> {
+  const found = new Set<number>();
+  for (const batch of chunks(ids)) {
+    const rows = await db.selectDistinct({ id: lemmaMeanings.lemmaId }).from(lemmaMeanings).where(and(inArray(lemmaMeanings.lemmaId, batch), eq(lemmaMeanings.language, code))).all();
+    for (const row of rows) found.add(row.id);
+  }
+  return found;
 }
 
 const allIds = (waiting: Waiting | undefined) => [...(waiting?.ids ?? []), ...(waiting?.chosen ?? [])];
@@ -96,20 +118,38 @@ export async function holdNewWords(db: Db, language: LearningLanguage, after: nu
   await changeState(db, (state) => ({ ...state, [language]: { ...state[language], ids: [...new Set([...(state[language]?.ids ?? []), ...ids])], since: now } }));
 }
 
-/** Nimmt vorhandene Wörter zum Prüfen dazu, ohne `scope` alle. Was eine KI schon geprüft hat, bleibt weg. */
-export async function chooseAiWords(db: Db, language: LearningLanguage, native: NativeLanguage, scope?: ExportScope): Promise<{ added: number; checked: number }> {
+/**
+ * Nimmt vorhandene Wörter zum Prüfen dazu, ohne `scope` alle. Was eine KI schon geprüft hat, bleibt weg, mit `onlyMissing`
+ * auch, was in der eigenen Sprache schon eine Bedeutung hat.
+ */
+export async function chooseAiWords(
+  db: Db,
+  language: LearningLanguage,
+  native: NativeLanguage,
+  { scope, onlyMissing = false }: { scope?: ExportScope; onlyMissing?: boolean } = {},
+): Promise<{ added: number; checked: number; complete: number }> {
+  const code = MEANING_LANGUAGES[translationLanguage(native, language)];
   const found = await checkable(db, language, scope && inScope(scope));
   const checked = new Set((await read<Checked>(db, CHECKED_KEY))[checkedKey(language, native)]);
-  const open = found.filter((id) => !checked.has(id));
-  let added = 0;
+  const unchecked = found.filter((id) => !checked.has(id));
+  const complete = onlyMissing ? await withMeaning(db, unchecked, code) : new Set<number>();
+  const open = unchecked.filter((id) => !complete.has(id));
+  const waitingNow = new Set(await openIds(db, language));
+  const more = open.filter((id) => !waitingNow.has(id));
   await changeState(db, (state) => {
     const waiting = state[language] ?? { ids: [], since: 0 };
-    const known = new Set(allIds(waiting));
-    const more = open.filter((id) => !known.has(id));
-    added = more.length;
-    return more.length ? { ...state, [language]: { ...waiting, chosen: [...(waiting.chosen ?? []), ...more] } } : state;
+    const chosen = [...new Set([...(waiting.chosen ?? []), ...more])];
+    if (!chosen.length) return state;
+    if (onlyMissing) {
+      const missing = { ...waiting.missing, [code]: [...new Set([...(waiting.missing?.[code] ?? []), ...more])] };
+      return { ...state, [language]: { ...waiting, chosen, ...missingOf({ ...waiting, missing }, new Set(chosen)) } };
+    }
+    // Ohne Häkchen noch einmal gewählt: Jetzt darf die KI sie auch ändern
+    const free = new Set(open);
+    const { missing: _, ...rest } = waiting;
+    return { ...state, [language]: { ...rest, chosen, ...missingOf(waiting, new Set(chosen.filter((id) => !free.has(id)))) } };
   });
-  return { added, checked: found.length - open.length };
+  return { added: more.length, checked: found.length - unchecked.length, complete: complete.size };
 }
 
 /** Nimmt die ausgewählten vorhandenen Wörter wieder heraus, neue warten weiter */
@@ -176,7 +216,10 @@ async function openIds(db: Db, language: LearningLanguage, scope?: ExportScope):
 
 async function openPlaces(db: Db, language: LearningLanguage, scope?: ExportScope): Promise<{ lemmaId: number; unitId: number }[]> {
   const found: { lemmaId: number; unitId: number }[] = [];
-  for (const batch of chunks(allIds((await readState(db))[language]))) {
+  const waiting = (await readState(db))[language];
+  const complete = new Set<number>();
+  for (const [code, ids] of Object.entries(waiting?.missing ?? {})) for (const id of await withMeaning(db, ids, code)) complete.add(id);
+  for (const batch of chunks(allIds(waiting).filter((id) => !complete.has(id)))) {
     found.push(
       ...(await db
         .selectDistinct({ lemmaId: lemmas.id, unitId: mediaUnits.id })
@@ -329,6 +372,9 @@ export async function readAiAnswer(db: Db, answer: string, native: NativeLanguag
     }
   }
 
+  const state = await readState(db);
+  const onlyMissing = new Set(Object.values(state).flatMap((entry) => Object.values(entry.missing ?? {}).flat()));
+
   const result: AiAnswer = { reassignments: [], changes: [], done: new Map(), skipped: [] };
   const seen = new Set<number>();
   for (const entry of entries) {
@@ -347,11 +393,24 @@ export async function readAiAnswer(db: Db, answer: string, native: NativeLanguag
       continue;
     }
     seen.add(word.id);
+    if (onlyMissing.has(word.id)) for (const item of change.reassignments) await keepTarget(db, item);
     result.reassignments.push(...change.reassignments);
     result.changes.push(...change.changes);
     result.done.set(word.language, (result.done.get(word.language) ?? new Set()).add(word.id));
   }
   return result;
+}
+
+/** Auch das richtige Wort behält seine Bedeutung und Lesung, wenn die KI nur Fehlendes ergänzen soll */
+async function keepTarget(db: Db, { language, target, native }: WordReassignment): Promise<void> {
+  const known = await db
+    .select({ id: lemmas.id })
+    .from(lemmas)
+    .where(and(eq(lemmas.language, language), eq(lemmas.baseForm, target.baseForm), eq(lemmas.pos, target.pos)))
+    .get();
+  if (!known || !(await withMeaning(db, [known.id], MEANING_LANGUAGES[translationLanguage(native, language)])).size) return;
+  delete target.meanings;
+  delete target.reading;
 }
 
 function planAnswer(word: WaitingWord & { language: LearningLanguage }, answer: z.infer<typeof answerSchema>, native: NativeLanguage, translated: ReadonlySet<string>): WordFile | null {

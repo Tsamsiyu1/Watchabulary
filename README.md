@@ -339,7 +339,7 @@ With "Hold back new words after an import" (at the top of "Server settings" → 
 
 The answer has one JSON object per line: `{"id":1,"word":"犬","meanings":["Hund"]}`, `"ok":true` if the dictionary is right, `"remove":true` for what isn't a word, or `"fix"` for wrongly split words. The server only accepts words that are waiting and whose `id` and `word` match. Everything else on the server stays as it is. Words the AI left out keep waiting. A corrected split also applies to all places with the same letters and to later imports (`word_corrections`).
 
-"Check words that are already there" adds existing words of a show, season, episode, movie or book (or all of them) to the waiting words. Nothing changes for them until you apply an answer, and they wait without a time limit. The server remembers which words an AI has checked, per language of the meanings, and leaves them out next time.
+"Check words that are already there" adds existing words of a show, season, episode, movie or book (or all of them) to the waiting words. Nothing changes for them until you apply an answer, and they wait without a time limit. The server remembers which words an AI has checked, per language of the meanings, and leaves them out next time. With "Only add missing meanings", only words without a meaning in your own language are added. If one gets a meaning in the meantime, it stops waiting and no answer changes it anymore.
 
 If no answer for new words comes within 7 days of the last import, or with "Process them without an AI now", the words are processed as usual: DeepL translates those without a meaning.
 
@@ -698,7 +698,7 @@ rest:
 | `POST` | `/api/admin/words/import?apply=true` | Import an export or corrections (multipart: `file`), without `apply` only a preview (admins only) |
 | `GET` | `/api/admin/words/ai?media=&season=&unit=` | Words waiting for an AI, per language, selection as above (admins only) |
 | `GET` | `/api/admin/words/ai/export?language=&offset=&limit=&media=&season=&unit=` | Waiting words with instructions for the AI as a text file (admins only) |
-| `POST` | `/api/admin/words/ai` | Let an AI check existing words too: `{ language, media, season, unit }`, all words of the language without a selection (admins only) |
+| `POST` | `/api/admin/words/ai` | Let an AI check existing words too: `{ language, media, season, unit, onlyMissing }`, all words of the language without a selection (admins only) |
 | `POST` | `/api/admin/words/ai/import` | Answer from the AI: `{ answer, apply }`, without `apply` only a preview (admins only) |
 | `DELETE` | `/api/admin/words/ai?language=&chosen=` | Process new words without an AI, with `chosen=true` only take existing words out again (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |

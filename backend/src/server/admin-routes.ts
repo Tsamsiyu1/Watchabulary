@@ -178,13 +178,13 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   /** Wörter, die auf eine KI warten, auch nur die eines Titels oder einer Folge, siehe vocabulary/ai-words.ts */
   app.get("/api/admin/words/ai", (request, reply) => run(reply, () => aiWordStatus(db, exportScopeSchema.parse(request.query))));
 
-  /** Nimmt vorhandene Wörter zum Prüfen dazu, alle oder die eines Titels oder einer Folge */
+  /** Nimmt vorhandene Wörter zum Prüfen dazu, alle oder die eines Titels oder einer Folge, mit `onlyMissing` nur die ohne Bedeutung */
   app.post("/api/admin/words/ai", (request, reply) =>
     run(reply, async () => {
-      const { language } = z.object({ language: languageSchema }).parse(request.body);
+      const { language, onlyMissing } = z.object({ language: languageSchema, onlyMissing: z.boolean().default(false) }).parse(request.body);
       const scope = exportScopeSchema.parse(request.body);
       if (scope && !(await scopeExists(db, scope))) return reply.code(404).send({ error: "Not found" });
-      return await chooseAiWords(db, language, await getNativeLanguage(db, request.userId), scope);
+      return await chooseAiWords(db, language, await getNativeLanguage(db, request.userId), { scope, onlyMissing });
     }),
   );
 

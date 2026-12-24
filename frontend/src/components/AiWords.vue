@@ -117,11 +117,12 @@ function cancel() {
 /** Vorhandene Wörter dazunehmen: alle Titel der Sprache stehen zur Wahl */
 const allTitles = computed(() => props.media.filter((entry) => entry.language === props.language));
 const existing = ref<StudyTarget | null>(null);
-const added = ref<{ added: number; checked: number } | null>(null);
-watch(existing, () => (added.value = null));
+const onlyMissing = ref(false);
+const added = ref<{ added: number; checked: number; complete: number } | null>(null);
+watch([existing, onlyMissing], () => (added.value = null));
 const choose = () =>
   run("choose", async () => {
-    added.value = await api.chooseAiWords(props.language, existing.value);
+    added.value = await api.chooseAiWords(props.language, existing.value, onlyMissing.value);
     await load();
   });
 const dropChosen = () =>
@@ -161,11 +162,14 @@ onMounted(() => {
       <p class="muted">{{ t("Adds the words of a title to the file for the AI. They stay as they are until you apply an answer. Words an AI has already checked are left out.") }}</p>
       <div class="stack">
         <ExportScope v-model="existing" :media="allTitles" :disabled="busy !== null" />
+        <label class="check"><input v-model="onlyMissing" type="checkbox" :disabled="busy !== null" /> <span>{{ t("Only add missing meanings") }}</span></label>
+        <p class="muted hint">{{ onlyMissing ? t("Words that already have a meaning in your language stay as they are.") : t("The AI may also replace existing meanings, including those you corrected yourself.") }}</p>
         <button type="button" :disabled="busy !== null" @click="choose">{{ busy === "choose" ? t("Adding …") : t("Add words") }}</button>
       </div>
       <p v-if="added" class="success" role="status">
         {{ t("Added {n} word.|Added {n} words.", { n: added.added }) }}
         <template v-if="added.checked">{{ t("An AI has already checked {n} word.|An AI has already checked {n} words.", { n: added.checked }) }}</template>
+        <template v-if="added.complete">{{ " " }}{{ t("{n} word already has a meaning.|{n} words already have a meaning.", { n: added.complete }) }}</template>
       </p>
     </details>
 
