@@ -32,7 +32,7 @@ export const progressPositions = ref(true);
 /** Lernmethoden in Prüfung, Auffrischen und Runden mit neuen Wörtern */
 export const examTasks = ref<ExamTaskType[]>(["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"]);
 /** Neue Wörter in Runden mit wechselnden Aufgaben lernen */
-export const newWordRounds = ref(false);
+export const newWordRounds = ref(true);
 /** Was heute im Trainer ansteht (für die Kopfzeile) */
 export const dueCounts = ref<ReviewCounts | null>(null);
 

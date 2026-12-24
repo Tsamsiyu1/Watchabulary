@@ -79,12 +79,12 @@ describe("Runde mit neuen Wörtern", () => {
       await setExamTasks(db, userId, types);
       return (await getNewWordRound(db, userId, scope(), listening)).map(({ tasks }) => tasks.map(({ kind }) => kind).join());
     };
-    expect(await kinds(["gap"])).toEqual(Array(5).fill("gap"));
-    expect(await kinds(["choice"])).toEqual(Array(5).fill("meaning"));
+    expect(await kinds(["gap"])).toEqual(Array(ROUND_WORDS).fill("gap"));
+    expect(await kinds(["choice"])).toEqual(Array(ROUND_WORDS).fill("meaning"));
     // Ohne Ton und Übersetzungen kommt etwas Ähnliches
-    expect(await kinds(["listenWord"])).toEqual(Array(5).fill("gap"));
-    expect(await kinds(["listenSentence"])).toEqual(Array(5).fill("meaning"));
-    expect(await kinds(["gap", "listenSentence"])).toEqual(Array(5).fill("gap"));
+    expect(await kinds(["listenWord"])).toEqual(Array(ROUND_WORDS).fill("gap"));
+    expect(await kinds(["listenSentence"])).toEqual(Array(ROUND_WORDS).fill("meaning"));
+    expect(await kinds(["gap", "listenSentence"])).toEqual(Array(ROUND_WORDS).fill("gap"));
 
     await db.update(mediaUnits).set({ jellyfinItemId: "x" }).run();
     await startStudy(db, userId, { mediaUnitId: unitId });
@@ -94,7 +94,7 @@ describe("Runde mit neuen Wörtern", () => {
       others: async () => ["東", "西", "南"].map((text) => ({ text, sentence: `Falsch${text} drei${text}` })),
     };
     const all = await kinds(["gap", "choice", "listenWord", "listenSentence"], { audio: true, sentences });
-    expect(all).toEqual(["meaning,listenWord", "listenSentence,gap", "meaning,listenWord", "listenSentence,gap", "meaning,listenWord"]);
+    expect(all).toEqual(["meaning,listenWord", "listenSentence,gap", "meaning,listenWord"]);
   });
 
   it("lässt die Auswahl weg, wenn es kein anderes Wort gibt", async () => {
@@ -113,6 +113,19 @@ describe("Runde mit neuen Wörtern", () => {
     expect(await getNewWordRound(db, userId, scope())).toEqual([]);
   });
 
+  it("lässt am Ende kein Wort allein übrig", async () => {
+    await addToDeck(db, userId, { mediaUnitId: unitId }, "form");
+    const sizes: number[] = [];
+    for (let round = await getNewWordRound(db, userId, scope()); round.length; round = await getNewWordRound(db, userId, scope())) {
+      sizes.push(round.length);
+      for (const { card } of round) await answerCard(db, userId, card.progressId, ratings.hard, now);
+    }
+    expect(sizes).toEqual([3, 3, 2]);
+    const more = await importLines(["桜。", "花。", "空。", "海。"], tokenizer, "Andere");
+    await addToDeck(db, userId, { mediaUnitId: more }, "form");
+    expect(await getNewWordRound(db, userId, scope({ mediaUnitId: more }))).toHaveLength(2);
+  });
+
   it("geht auch nach Grundformen und für Englisch", async () => {
     await addToDeck(db, userId, { mediaUnitId: unitId }, "lemma");
     expect(await getNewWordRound(db, userId, scope({ mode: "lemma" }))).toHaveLength(ROUND_WORDS);
@@ -121,17 +134,17 @@ describe("Runde mit neuen Wörtern", () => {
     await setLanguages(db, userId, { native: "de", learning: "en" });
     await addToDeck(db, userId, { mediaUnitId: english }, "form");
     const round = await getNewWordRound(db, userId, scope());
-    expect(wordsOf(round)).toEqual(["cat", "ate", "bread", "dog", "drinks"]);
+    expect(wordsOf(round)).toEqual(["cat", "ate", "bread"]);
     expect(round.every(({ tasks: [{ options }] }) => options.length > 1 && options.every((option) => option.text.startsWith("de ")))).toBe(true);
   });
 
   it("steht als Einstellung in der Sicherung", async () => {
-    expect(await getNewWordRounds(db, userId)).toBe(false);
-    await setNewWordRounds(db, userId, true);
-    const backup = await createBackup(db, userId);
-    await setNewWordRounds(db, userId, false);
-    await restoreBackup(db, userId, backup, { toolsFor: async () => ({ tokenizer, dictionary }), replace: true, trusted: true });
     expect(await getNewWordRounds(db, userId)).toBe(true);
+    await setNewWordRounds(db, userId, false);
+    const backup = await createBackup(db, userId);
+    await setNewWordRounds(db, userId, true);
+    await restoreBackup(db, userId, backup, { toolsFor: async () => ({ tokenizer, dictionary }), replace: true, trusted: true });
+    expect(await getNewWordRounds(db, userId)).toBe(false);
   });
 
   it("läuft über die API, nur mit eigenen Karten", async () => {

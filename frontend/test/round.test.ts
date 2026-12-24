@@ -12,8 +12,13 @@ const word = (progressId: number, options = 4) =>
 const names = (steps: RoundStep[]) => steps.map(({ kind, word: { card } }) => `${card.progressId} ${kind}`);
 
 describe("Runde mit neuen Wörtern", () => {
-  it("zeigt jedes Wort erst, lässt dann die Bedeutung wählen und zuletzt tippen, nie zweimal hintereinander dasselbe", () => {
-    for (const count of [2, 3, 5]) {
+  it("zeigt erst alle Wörter, lässt dann die Bedeutungen wählen und zuletzt tippen, nie zweimal hintereinander dasselbe", () => {
+    expect(names(planRound([word(1), word(2), word(3)]))).toEqual([
+      "1 intro", "2 intro", "3 intro",
+      "1 meaning", "2 meaning", "3 meaning",
+      "1 gap", "2 gap", "3 gap",
+    ]);
+    for (const count of [2, 3]) {
       const steps = planRound(Array.from({ length: count }, (_, i) => word(i)));
       expect(steps).toHaveLength(count * 3);
       for (let i = 0; i < count; i++) expect(steps.filter((step) => step.word.card.progressId === i).map(({ kind }) => kind)).toEqual(["intro", "meaning", "gap"]);
@@ -26,7 +31,7 @@ describe("Runde mit neuen Wörtern", () => {
   });
 
   it("wiederholt einen Fehler etwas später, aber vor der nächsten Aufgabe zum selben Wort", () => {
-    const [, , first, ...rest] = planRound([word(1), word(2), word(3)]);
+    const [, , , first, ...rest] = planRound([word(1), word(2), word(3)]);
     expect(names([first])).toEqual(["1 meaning"]);
     const steps = names(repeatStep(first, rest));
     expect(steps.indexOf("1 meaning")).toBe(2);

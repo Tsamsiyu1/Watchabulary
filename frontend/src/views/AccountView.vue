@@ -160,8 +160,8 @@ async function linkOidc() {
         <label>
           {{ t("How you learn new words") }}
           <select v-model="rounds">
+            <option :value="true">{{ t("In small rounds of 2 or 3 words") }}</option>
             <option :value="false">{{ t("One card at a time, as in Anki") }}</option>
-            <option :value="true">{{ t("In rounds of 5 words") }}</option>
           </select>
           <small v-if="rounds" class="muted">{{ t("You see each new word, then practise it with the learning methods you have switched on below, mixed with the others. After that it is reviewed as usual.") }}</small>
         </label>
