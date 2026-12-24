@@ -1,6 +1,6 @@
 {
   "name": "watchabulary",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "private": true,
   "description": "Japanisch lernen mit Untertiteln aus Serien und Filmen",
   "repository": {
@@ -27,5 +27,10 @@
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.28.0"
+    }
   }
 }
