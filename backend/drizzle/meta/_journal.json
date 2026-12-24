@@ -204,6 +204,13 @@
       "when": 1798039455237,
       "tag": "0028_new_word_rounds",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798096122006,
+      "tag": "0029_new_word_rounds_default",
+      "breakpoints": true
     }
   ]
 }

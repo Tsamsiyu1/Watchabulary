@@ -52,7 +52,7 @@ export const isExamTasks = (value: unknown): value is ExamTaskType[] =>
   Array.isArray(value) && value.length > 0 && value.every((type) => examTaskTypes.includes(type));
 
 export async function getNewWordRounds(db: Db, userId: number): Promise<boolean> {
-  return (await db.select({ value: users.newWordRounds }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+  return (await db.select({ value: users.newWordRounds }).from(users).where(eq(users.id, userId)).get())?.value ?? true;
 }
 
 export async function setNewWordRounds(db: Db, userId: number, value: boolean) {

@@ -955,7 +955,7 @@ const texts = {
   "Most common words first": "Häufigste Wörter zuerst",
   "How you learn new words": "Neue Wörter lernen",
   "One card at a time, as in Anki": "Einzelne Karten wie in Anki",
-  "In rounds of 5 words": "In Runden zu 5 Wörtern",
+  "In small rounds of 2 or 3 words": "In kleinen Runden zu 2 oder 3 Wörtern",
   "You see each new word, then practise it with the learning methods you have switched on below, mixed with the others. After that it is reviewed as usual.": "Du siehst jedes neue Wort und übst es dann mit den Lernmethoden, die du weiter unten eingeschaltet hast, gemischt mit den anderen. Danach wird es wie gewohnt wiederholt.",
   "Video on the card": "Video auf der Karte",
   Small: "Klein",

@@ -2,8 +2,8 @@ import type { ExamTask, NewWord, Rating, SceneRequest } from "./api/client";
 import { sceneOf } from "./scene";
 
 /**
- * Runde mit neuen Wörtern (backend/src/review/new-word-round.ts): Jedes Wort wird erst gezeigt, dann kommen seine
- * Aufgaben: meist die Bedeutung wählen und zuletzt das Wort tippen. Dazwischen kommen die anderen dran.
+ * Runde mit neuen Wörtern (backend/src/review/new-word-round.ts): Erst werden alle Wörter gezeigt, dann
+ * kommt zu jedem eine Aufgabe, meist die Bedeutung wählen, und zuletzt zu jedem eine zweite, meist das Wort tippen.
  */
 export interface RoundStep {
   /** intro: das Wort kennenlernen */
@@ -14,11 +14,11 @@ export interface RoundStep {
 /** Folge der Schritte. Dasselbe Wort kommt erst nach mindestens einem anderen wieder, wenn es mehrere sind. */
 export function planRound(words: NewWord[]): RoundStep[] {
   return words
-    .flatMap((word, index) => {
+    .flatMap((word) => {
       const kinds: RoundStep["kind"][] = ["intro", ...word.tasks.map((task) => task.kind)];
-      return kinds.map((kind, step) => ({ kind, word, place: index + step * 2 }));
+      return kinds.map((kind, step) => ({ kind, word, step }));
     })
-    .sort((a, b) => a.place - b.place)
+    .sort((a, b) => a.step - b.step)
     .map(({ kind, word }) => ({ kind, word }));
 }
 
