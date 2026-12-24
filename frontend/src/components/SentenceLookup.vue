@@ -11,6 +11,8 @@ const props = defineProps<{
   example: ReviewExample;
   /** DeepL ist eingerichtet: auch zeigen, was das Wort in diesem Satz heißt */
   canTranslate: boolean;
+  /** Element (Selektor), in dem die Erklärung zum Wort erscheint, wenn beim Satz selbst kein Platz ist */
+  infoTo?: string;
 }>();
 
 const words = ref<SentenceWord[]>([]);
@@ -42,7 +44,9 @@ function select(word: SentenceWord) {
 <template>
   <div>
     <SentenceText :example="example" :words="words" :selected="selected" @select="select" />
-    <WordInfo v-if="selected" :word="selected" :subtitle-id="example.subtitleId" :can-translate="canTranslate" @close="selected = null" />
-    <p v-if="error" class="muted hint">{{ t("Could not load the words of this sentence: {error}", { error }) }}</p>
+    <Teleport :to="infoTo ?? 'body'" :disabled="!infoTo" defer>
+      <WordInfo v-if="selected" :word="selected" :subtitle-id="example.subtitleId" :can-translate="canTranslate" @close="selected = null" />
+      <p v-if="error" class="muted hint">{{ t("Could not load the words of this sentence: {error}", { error }) }}</p>
+    </Teleport>
   </div>
 </template>

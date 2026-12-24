@@ -6,7 +6,7 @@ import { learningLanguage } from "../settings";
 import { playback, togglePlayback, type PlaybackSettings } from "../playback";
 import { t, type MessageKey } from "../i18n";
 
-/** Schalter über der Lernkarte. Die für die Szene gibt es nur mit verknüpftem Jellyfin. */
+/** Schalter für die Lernkarte, jeder mit einer kurzen Erklärung. Die für die Szene gibt es nur mit verknüpftem Jellyfin. */
 const props = defineProps<{ scenes: boolean }>();
 
 const sceneSwitches: { key: keyof PlaybackSettings; label: MessageKey; hint: MessageKey }[] = [
@@ -39,11 +39,6 @@ const switches = computed(() => [
   ...(learningLanguage.value === "ja" ? [furiganaSwitch.value] : []),
 ]);
 
-function press(toggle: () => void, event: MouseEvent) {
-  toggle();
-  // Nach einem Mausklick soll die Leertaste wieder die Karte aufdecken, nicht den Schalter umlegen
-  if (event.detail > 0) (event.currentTarget as HTMLElement).blur();
-}
 </script>
 
 <template>
@@ -54,10 +49,10 @@ function press(toggle: () => void, event: MouseEvent) {
       type="button"
       role="switch"
       :aria-checked="on"
-      :title="hint"
-      @click="press(toggle, $event)"
+      @click="toggle"
     >
-      <span class="switch-track" aria-hidden="true" />{{ label }}
+      <span class="switch-track" aria-hidden="true" />
+      <span>{{ label }}<small class="muted">{{ hint }}</small></span>
     </button>
   </div>
 </template>

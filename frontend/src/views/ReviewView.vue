@@ -2,11 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 
 import { api, isBook, isChapter, positionLabel, seasonLabel, unitLabel, type LineTranslation, type Rating, type ReviewCard, type ReviewCounts, type ReviewExample, type SceneRequest, type TypedResult } from "../api/client";
+import CardOptions from "../components/CardOptions.vue";
 import JlptBadge from "../components/JlptBadge.vue";
 import ExamOffer from "../components/ExamOffer.vue";
 import FuriganaText from "../components/FuriganaText.vue";
 import KanjiLinks from "../components/KanjiLinks.vue";
-import PlaybackSwitches from "../components/PlaybackSwitches.vue";
 import ReportWord from "../components/ReportWord.vue";
 import SceneClip from "../components/SceneClip.vue";
 import MeaningList from "../components/MeaningList.vue";
@@ -17,7 +17,6 @@ import SentenceText from "../components/SentenceText.vue";
 import TaskCard from "../components/TaskCard.vue";
 import TypedAnswer from "../components/TypedAnswer.vue";
 import TranslatedSentence from "../components/TranslatedSentence.vue";
-import { authConfig } from "../auth";
 import { showFurigana } from "../furigana";
 import { levelName, levelTest } from "../languages";
 import { isPhone } from "../layout";
@@ -25,7 +24,7 @@ import { playback, preloadScene } from "../playback";
 import { planRound, repeatStep, roundRating, taskOf, upcomingScene, type RoundStep } from "../round";
 import { currentScene, playScene, sceneOf } from "../scene";
 import { largePlayer, learningLanguage, learningMode, nativeLanguage, newWordRounds, refreshDueCounts } from "../settings";
-import { canPlay, videoMode, videosAllowed } from "../videos";
+import { canPlay } from "../videos";
 import TextWith from "../components/TextWith.vue";
 import { formatDate, formatNumber, grammarText, sourceText, t, type MessageKey } from "../i18n";
 
@@ -84,14 +83,11 @@ const stateLabels: Record<ReviewCard["state"], MessageKey> = {
 const steps = shallowRef<RoundStep[]>([]);
 /** Zählt jeden gezeigten Schritt, damit auch dieselbe Aufgabe beim zweiten Versuch leer ist */
 const shown = ref(0);
-/** Wie viele Wörter und Schritte die Runde hat */
-const roundSize = ref({ words: 0, steps: 0 });
 /** Wörter der Runde, bei denen etwas falsch war */
 const roundMistakes = new Set<number>();
 /** Aufgabe der Runde, null beim Kennenlernen und außerhalb */
 const task = computed(() => (steps.value.length ? taskOf(steps.value[0]) : null));
 const introducing = computed(() => steps.value.length > 0 && !task.value);
-const wordsDone = computed(() => roundSize.value.words - new Set(steps.value.map(({ word }) => word)).size);
 
 /** Gesetzt, wenn gleich wiederkommende Lernkarten vorgezogen werden: jede, die bis dahin dran war, einmal */
 const ahead = ref<string | null>(null);
@@ -150,7 +146,6 @@ async function loadNext() {
     counts.value = next.counts;
     roundMistakes.clear();
     steps.value = planRound(words);
-    roundSize.value = { words: words.length, steps: steps.value.length };
     showCard(steps.value[0]?.word.card ?? next.card);
     // Nichts mehr dran: auch die Zahl in der Kopfzeile
     if (!next.card) await refreshDueCounts();
@@ -189,7 +184,7 @@ watch([card, counts], () => {
   if (wait < 60 * 60_000) dueTimer = setTimeout(loadNext, Math.max(wait, 0) + 1500);
 });
 
-async function answer(rating: Rating) {
+async function rate(rating: Rating) {
   if (!card.value || !revealed.value || busy.value) return;
   busy.value = true;
   try {
@@ -268,6 +263,16 @@ const suggested = computed<Rating>(() => {
 const concealed = computed(
   () => canPlay.value && playback.value.listening && cardScene.value !== null && !sceneFailed.value && !revealed.value,
 );
+/** Das Bild ist zu sehen, dann steht der Satz als Untertitel darin statt auf der Karte */
+const subtitled = computed(() => inline.value && cardScene.value !== null && playback.value.video && !concealed.value);
+/** So viele Bedeutungen aus dem Wörterbuch stehen direkt unter dem Wort, wenn die aus dem Satz fehlt */
+const ANSWER_MEANINGS = 3;
+/** Was das Wort heißt: im Satz, sonst laut Wörterbuch */
+const answer = computed(() => {
+  if (translation.value) return translation.value.word;
+  const { meanings = [], baseMeanings = [] } = card.value ?? {};
+  return (meanings.length ? meanings : baseMeanings).slice(0, ANSWER_MEANINGS).join(", ");
+});
 /** Szene, die in der Runde als nächste zu hören ist */
 const nextInRound = computed(() => upcomingScene(steps.value.slice(1).map(({ kind, word }) => ({ kind, card: word.card }))));
 /** Szene der voraussichtlich nächsten Karte */
@@ -322,7 +327,7 @@ function reveal() {
   gaveUp.value = typing.value && !typed.value;
   revealed.value = true;
   if (heard && playback.value.autoplay && playback.value.video) clip.value?.playRevealed();
-  if (isPhone.value) nextTick(() => document.querySelector(".flash-meanings")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  if (isPhone.value) nextTick(() => document.querySelector(".flash-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 
 function onTyped(result: TypedResult, text: string) {
@@ -384,11 +389,11 @@ function onKey(event: KeyboardEvent) {
   if (revealed.value) {
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      answer(suggested.value);
+      rate(suggested.value);
       return;
     }
     const button = buttons.find((b) => b.key === event.key);
-    if (button) answer(button.rating);
+    if (button) rate(button.rating);
   }
 }
 
@@ -441,36 +446,25 @@ watch(
 
 <template>
   <div class="review">
+    <h1 class="visually-hidden">{{ t("Review") }}</h1>
     <div class="review-head">
       <div>
         <RouterLink :to="back.to" class="muted back">← {{ back.label }}</RouterLink>
-        <h1>{{ t("Review") }}</h1>
-        <p class="muted">
-          {{ scopeTitle ?? t("All words") }} · {{ learningMode === "form" ? t("each form separately") : t("by base form") }}
-        </p>
-        <!-- Ist nichts mehr dran, steht das Angebot groß in der Mitte -->
-        <RouterLink v-if="card && counts?.exam" :to="{ name: 'exam', query: $route.query }" class="text-link">{{ t("Exam with {n} word|Exam with {n} words", { n: counts.exam }) }}</RouterLink>
+        <p v-if="scopeTitle" class="muted">{{ scopeTitle }}</p>
       </div>
-      <div v-if="counts" class="review-counts" :title="t('New · Learning · Review')">
-        <span class="count-new">{{ counts.new }}</span>
-        <span class="count-learning">{{ counts.learning }}</span>
-        <span class="count-review">{{ counts.review }}</span>
+      <div class="review-status">
+        <span v-if="card && !loading" :class="['state-badges', `state-${card.state}`]">
+          <JlptBadge :level="card.jlpt" />
+          <span class="badge state-badge">{{ t(stateLabels[card.state]) }}</span>
+        </span>
+        <div v-if="counts" class="review-counts" :title="t('New · Learning · Review')">
+          <span class="count-new">{{ counts.new }}</span>
+          <span class="count-learning">{{ counts.learning }}</span>
+          <span class="count-review">{{ counts.review }}</span>
+        </div>
+        <CardOptions />
       </div>
     </div>
-
-    <template v-if="steps.length && !loading">
-      <div class="round-head">
-        <strong>{{ t("New words") }}</strong>
-        <span class="muted">{{ t("{done} of {total} words done", { done: wordsDone, total: roundSize.words }) }}</span>
-      </div>
-      <progress class="exam-progress" :value="roundSize.steps - steps.length" :max="roundSize.steps" :aria-label="t('New words')" />
-    </template>
-
-    <PlaybackSwitches :scenes="canPlay" />
-    <p v-if="authConfig.jellyfin?.connected && !videosAllowed" class="muted videos-off">
-      {{ videoMode === "never" ? t("Videos are off on this device.") : t("Videos are off on mobile data.") }}
-      <RouterLink :to="{ name: 'account' }" class="text-link">{{ t("Change") }}</RouterLink>
-    </p>
 
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
@@ -508,24 +502,25 @@ watch(
 
     <TaskCard v-else-if="task" :key="shown" :task="task" :next-scene="canPlay ? nextInRound : null" :busy="busy" @done="(passed) => nextStep(passed)" />
 
-    <article v-else class="card flashcard" :class="[`state-${card.state}`, { typing }]">
-      <span class="state-badges">
-        <JlptBadge :level="card.jlpt" />
-        <span class="badge state-badge">{{ t(stateLabels[card.state]) }}</span>
-      </span>
-
-      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" :keep-preloaded="steps.length > 0" @other="otherScene" @failed="sceneFailed = true" />
+    <article v-else class="card flashcard" :class="{ typing }">
+      <SceneClip v-if="inline" ref="clip" :scene="cardScene" :next="nextScene" :audio-only="concealed || !playback.video" :autoplay="playback.autoplay" :large="largePlayer" :concealed="concealed || typing" :has-other="hasOther" :busy="switching" :keep-preloaded="steps.length > 0" @other="otherScene" @failed="sceneFailed = true">
+        <template v-if="card.examples[0] && !concealed" #subtitle>
+          <SentenceLookup v-if="revealed" :example="card.examples[0]" :can-translate="canTranslate" info-to="#clip-word-info" />
+          <SentenceText v-else :example="card.examples[0]" :gap="typing" />
+        </template>
+      </SceneClip>
+      <!-- Im Bild ist für die Erklärung eines Worts zu wenig Platz -->
+      <div v-if="subtitled" id="clip-word-info" />
 
       <figure v-if="passage" class="book-passage">
         <blockquote>
           <SentenceLookup v-if="revealed" :example="passage" :can-translate="canTranslate" />
           <SentenceText v-else :example="passage" :gap="typing" />
         </blockquote>
-        <figcaption v-if="revealed && translation" class="flash-translation"><TranslatedSentence :translation="translation" /></figcaption>
       </figure>
 
       <div v-if="typing" class="flash-front">
-        <p v-if="card.examples[0] && !passage" class="flash-sentence typed-sentence"><SentenceText :example="card.examples[0]" gap /></p>
+        <p v-if="card.examples[0] && !passage && !subtitled" class="flash-sentence typed-sentence"><SentenceText :example="card.examples[0]" gap /></p>
         <TypedAnswer ref="typedAnswer" :key="card.progressId" :card="card" :audible="audible" @checked="onTyped" @replay="replay" />
         <button v-if="canPlay && !inline && cardScene" type="button" class="play scene-button" @click="play(card.examples[0])">▶ {{ t("Watch scene") }}</button>
         <button v-if="hasOther && (!inline || !cardScene)" type="button" class="play scene-button" :disabled="switching" @click="otherScene">⇄ {{ t("Other scene") }}</button>
@@ -554,11 +549,12 @@ watch(
           :text="card.text"
           :reading="(revealed || showFurigana) && card.kind === 'lemma' ? card.reading : null"
         />
-        <template v-if="card.examples[0] && !passage">
+        <p v-if="revealed && answer" class="flash-answer" :lang="nativeLanguage">{{ answer }}</p>
+        <template v-if="card.examples[0] && !passage && !subtitled">
           <SentenceLookup v-if="revealed" class="flash-sentence" :example="card.examples[0]" :can-translate="canTranslate" />
           <p v-else class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
         </template>
-        <p v-if="revealed && translation && !passage" class="flash-translation"><TranslatedSentence :translation="translation" /></p>
+        <p v-if="revealed && translation" class="flash-translation"><TranslatedSentence :translation="translation" /></p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
@@ -582,12 +578,9 @@ watch(
           <span v-if="card.baseMeanings.length">{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
         </p>
         <p v-if="card.grammar" class="grammar">{{ grammarText(card.grammar) }}</p>
-        <p v-if="translation" class="flash-in-sentence" :lang="nativeLanguage">
-          <span class="muted">{{ t("In this sentence") }}</span> <strong>{{ translation.word }}</strong>
-        </p>
-        <p v-else-if="translationError" class="muted hint">{{ t("No translation of the sentence: {translationError}", { translationError }) }}</p>
-        <MeaningList v-if="card.meanings.length" :meanings="card.meanings" :fits="translation?.fits ?? null" />
-        <p v-else class="muted">{{ t("No meaning in the dictionary.") }}</p>
+        <p v-if="translationError" class="muted hint">{{ t("No translation of the sentence: {translationError}", { translationError }) }}</p>
+        <MeaningList v-if="card.meanings.length && (translation || card.meanings.length > ANSWER_MEANINGS)" :meanings="card.meanings" :fits="translation?.fits ?? null" />
+        <p v-else-if="!card.meanings.length" class="muted">{{ t("No meaning in the dictionary.") }}</p>
 
         <KanjiLinks :text="card.baseForm" />
         <SentenceGrammar v-if="card.examples[0]" :subtitle-id="card.examples[0].subtitleId" />
@@ -629,7 +622,7 @@ watch(
             type="button"
             :class="['rate', `rate-${button.rating}`, { suggested: playback.typing && button.rating === suggested }]"
             :disabled="busy"
-            @click="answer(button.rating)"
+            @click="rate(button.rating)"
           >
             <span class="rate-interval">{{ formatInterval(card.intervals[button.rating]) }}</span>
             {{ t(button.label) }}
