@@ -2758,6 +2758,7 @@ button.play {
   border-radius: 0;
   background: none;
   color: white;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .clip-replay {
@@ -2773,6 +2774,28 @@ button.play {
 .clip-other {
   inset: 0 0 0 auto;
   width: 22%;
+}
+
+.clip-other:disabled {
+  opacity: 1;
+}
+
+/* Das Symbol erscheint nur beim Drücken, bis die andere Szene da ist, und verblasst dann. Mit der Maus schon beim Darüberfahren. */
+.clip-other .clip-icon {
+  opacity: 0;
+  transition: opacity 0.4s 0.3s;
+}
+
+.clip-other:is(:active, :disabled, :focus-visible) .clip-icon {
+  opacity: 0.85;
+  transition: none;
+}
+
+@media (hover: hover) {
+  .clip-other:hover .clip-icon {
+    opacity: 0.85;
+    transition: none;
+  }
 }
 
 .clip-enlarge {
