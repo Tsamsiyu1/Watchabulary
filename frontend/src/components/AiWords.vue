@@ -9,13 +9,13 @@ import ExportScope from "./ExportScope.vue";
 import WordImportPreview from "./WordImportPreview.vue";
 import { formatDate, formatNumber, t } from "../i18n";
 
-/** Neue Wörter aus Importen mit einer KI prüfen: Datei mit Anleitung herunterladen, der KI geben, Antwort einfügen. */
+/** Neue Wörter aus Importen und ausgewählte vorhandene mit einer KI prüfen: Datei mit Anleitung herunterladen, der KI geben, Antwort einfügen. */
 const props = defineProps<{ language: LearningLanguage; media: Omit<Media, "progress">[] }>();
 
 const enabled = ref<boolean | null>(null);
 const status = ref<AiWordStatus[]>([]);
 const waiting = computed(() => status.value.find((entry) => entry.language === props.language) ?? null);
-const busy = ref<"save" | "export" | "check" | "import" | "release" | null>(null);
+const busy = ref<"save" | "export" | "check" | "import" | "release" | "choose" | null>(null);
 const error = ref<string | null>(null);
 const answer = ref("");
 const result = ref<WordImportResult | null>(null);
@@ -96,7 +96,7 @@ watch(answer, (text) => {
   // Nach dem Übernehmen wird das Feld leer, das Ergebnis bleibt stehen
   if (text) result.value = null;
 });
-watch(() => props.language, () => (result.value = null));
+watch(() => props.language, () => (result.value = added.value = null));
 
 const check = () =>
   run("check", async () => {
@@ -114,6 +114,24 @@ function cancel() {
   result.value = null;
 }
 
+/** Vorhandene Wörter dazunehmen: alle Titel der Sprache stehen zur Wahl */
+const allTitles = computed(() => props.media.filter((entry) => entry.language === props.language));
+const existing = ref<StudyTarget | null>(null);
+const onlyMissing = ref(false);
+const added = ref<{ added: number; checked: number; complete: number } | null>(null);
+watch([existing, onlyMissing], () => (added.value = null));
+const choose = () =>
+  run("choose", async () => {
+    added.value = await api.chooseAiWords(props.language, existing.value, onlyMissing.value);
+    await load();
+  });
+const dropChosen = () =>
+  run("release", async () => {
+    await api.dropChosenAiWords(props.language);
+    added.value = null;
+    await load();
+  });
+
 const release = () =>
   run("release", async () => {
     await api.releaseAiWords(props.language);
@@ -130,7 +148,7 @@ onMounted(() => {
 
 <template>
   <section class="card ai-words">
-    <h2>{{ t("Check new words with an AI") }}</h2>
+    <h2>{{ t("Check words with an AI") }}</h2>
     <label class="check">
       <input type="checkbox" :checked="enabled ?? false" :disabled="enabled === null || busy !== null" @change="save" />
       {{ t("Hold back new words after an import so that an AI can check them") }}
@@ -139,8 +157,28 @@ onMounted(() => {
       {{ t("Applies to every import, also automatic ones. You download the new words with their sentences and finished instructions, give the file to an AI such as ChatGPT, Claude or Gemini, and paste its answer here. Until then the words have the meaning from the dictionary, and DeepL does not translate them.") }}
     </p>
 
+    <details v-if="allTitles.length" class="existing-words">
+      <summary>{{ t("Check words that are already there") }}</summary>
+      <p class="muted">{{ t("Adds the words of a title to the file for the AI. They stay as they are until you apply an answer. Words an AI has already checked are left out.") }}</p>
+      <div class="stack">
+        <ExportScope v-model="existing" :media="allTitles" :disabled="busy !== null" />
+        <label class="check"><input v-model="onlyMissing" type="checkbox" :disabled="busy !== null" /> <span>{{ t("Only add missing meanings") }}</span></label>
+        <p class="muted hint">{{ onlyMissing ? t("Words that already have a meaning in your language stay as they are.") : t("The AI may also replace existing meanings, including those you corrected yourself.") }}</p>
+        <button type="button" :disabled="busy !== null" @click="choose">{{ busy === "choose" ? t("Adding …") : t("Add words") }}</button>
+      </div>
+      <p v-if="added" class="success" role="status">
+        {{ t("Added {n} word.|Added {n} words.", { n: added.added }) }}
+        <template v-if="added.checked">{{ t("An AI has already checked {n} word.|An AI has already checked {n} words.", { n: added.checked }) }}</template>
+        <template v-if="added.complete">{{ " " }}{{ t("{n} word already has a meaning.|{n} words already have a meaning.", { n: added.complete }) }}</template>
+      </p>
+    </details>
+
     <template v-if="waiting">
-      <h3>{{ t("{n} new word is waiting|{n} new words are waiting", { n: waiting.words }) }}</h3>
+      <h3>{{ t("{n} word is waiting for the AI|{n} words are waiting for the AI", { n: waiting.words }) }}</h3>
+      <p v-if="waiting.chosen" class="muted">
+        {{ t("{n} of them was already there.|{n} of them were already there.", { n: waiting.chosen }) }}
+        <button type="button" class="link" :disabled="busy !== null" @click="dropChosen">{{ t("Do not check them") }}</button>
+      </p>
       <div class="stack">
         <ExportScope v-model="scope" :media="titles" :disabled="busy !== null" @named="scopeName = $event" />
         <p v-if="scope && inScope !== null" class="muted hint">{{ t("{n} of them is in this selection.|{n} of them are in this selection.", { n: inScope }) }}</p>
@@ -174,8 +212,8 @@ onMounted(() => {
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <WordImportPreview v-if="result" :result="result" :busy="busy !== null" :importing="busy === 'import'" @apply="apply" @cancel="cancel" />
 
-    <p v-if="waiting" class="muted">
-      {{ t("Without an answer, the words are processed without an AI from {date}.", { date: formatDate(waiting.until, { dateStyle: "medium" }) }) }}
+    <p v-if="waiting?.until" class="muted">
+      {{ t("Without an answer, the new words are processed without an AI from {date}.", { date: formatDate(waiting.until, { dateStyle: "medium" }) }) }}
       <button type="button" class="link" :disabled="busy !== null" @click="release">{{ t("Process them without an AI now") }}</button>
     </p>
   </section>

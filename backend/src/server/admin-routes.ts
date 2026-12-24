@@ -17,7 +17,7 @@ import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
 import type { WordProcessor } from "../vocabulary/process-words.js";
-import { aiWordStatus, exportAiWords, finishAiWords, readAiAnswer } from "../vocabulary/ai-words.js";
+import { aiWordStatus, chooseAiWords, dropChosenWords, exportAiWords, finishAiWords, readAiAnswer } from "../vocabulary/ai-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
 import { exportScopeSchema, scopeExists } from "../vocabulary/export-scope.js";
@@ -175,8 +175,18 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Neue Wörter, die auf eine KI warten, auch nur die eines Titels oder einer Folge, siehe vocabulary/ai-words.ts */
+  /** Wörter, die auf eine KI warten, auch nur die eines Titels oder einer Folge, siehe vocabulary/ai-words.ts */
   app.get("/api/admin/words/ai", (request, reply) => run(reply, () => aiWordStatus(db, exportScopeSchema.parse(request.query))));
+
+  /** Nimmt vorhandene Wörter zum Prüfen dazu, alle oder die eines Titels oder einer Folge, mit `onlyMissing` nur die ohne Bedeutung */
+  app.post("/api/admin/words/ai", (request, reply) =>
+    run(reply, async () => {
+      const { language, onlyMissing } = z.object({ language: languageSchema, onlyMissing: z.boolean().default(false) }).parse(request.body);
+      const scope = exportScopeSchema.parse(request.body);
+      if (scope && !(await scopeExists(db, scope))) return reply.code(404).send({ error: "Not found" });
+      return await chooseAiWords(db, language, await getNativeLanguage(db, request.userId), { scope, onlyMissing });
+    }),
+  );
 
   /** Ein Teil davon als Textdatei samt Anleitung für die KI, ohne `limit` alle */
   app.get("/api/admin/words/ai/export", (request, reply) =>
@@ -185,7 +195,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
         .object({ language: languageSchema, offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).optional() })
         .parse(request.query);
       const file = await exportAiWords(db, language, await getNativeLanguage(db, request.userId), { ...range, scope: exportScopeSchema.parse(request.query) });
-      if (!file) return reply.code(404).send({ error: "No new words are waiting" });
+      if (!file) return reply.code(404).send({ error: "No words are waiting" });
       return reply.type("text/plain; charset=utf-8").header("cache-control", "no-store").send(file);
     }),
   );
@@ -194,10 +204,11 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
   app.post("/api/admin/words/ai/import", { bodyLimit: MAX_AI_ANSWER_BYTES }, (request, reply) =>
     run(reply, async () => {
       const { answer, apply } = z.object({ answer: z.string(), apply: z.boolean().default(false) }).parse(request.body);
-      const { done, skipped, ...file } = await readAiAnswer(db, answer, await getNativeLanguage(db, request.userId));
+      const native = await getNativeLanguage(db, request.userId);
+      const { done, skipped, ...file } = await readAiAnswer(db, answer, native);
       const result = await importWords(db, toolsFor, file, { apply });
       if (apply) {
-        await finishAiWords(db, done);
+        await finishAiWords(db, done, native);
         await syncStudies(db);
       }
       const count = (reason: string) => skipped.filter((word) => word.reason === reason).length;
@@ -210,10 +221,12 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     }),
   );
 
-  /** Nicht länger auf die KI warten: Was im Wörterbuch fehlt, geht an DeepL */
+  /** Nicht länger auf die KI warten: Neue Wörter, die im Wörterbuch fehlen, gehen an DeepL. Mit `chosen=true` nur die ausgewählten vorhandenen herausnehmen. */
   app.delete("/api/admin/words/ai", (request, reply) =>
     run(reply, async () => {
-      await deps.processWaiting(z.object({ language: languageSchema }).parse(request.query));
+      const { language, chosen } = z.object({ language: languageSchema, chosen: z.literal("true").optional() }).parse(request.query);
+      if (chosen) await dropChosenWords(db, language);
+      else await deps.processWaiting({ language });
       return reply.code(204).send();
     }),
   );

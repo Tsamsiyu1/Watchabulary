@@ -110,10 +110,22 @@ const texts = {
   number: "Zahl",
 
   // components/AiWords.vue
-  "Check new words with an AI": "Neue Wörter von einer KI prüfen lassen",
+  "Check words with an AI": "Wörter von einer KI prüfen lassen",
+  "Check words that are already there": "Vorhandene Wörter prüfen lassen",
+  "Adds the words of a title to the file for the AI. They stay as they are until you apply an answer. Words an AI has already checked are left out.": "Nimmt die Wörter eines Titels mit in die Datei für die KI. Sie bleiben, wie sie sind, bis du eine Antwort übernimmst. Was eine KI schon geprüft hat, wird ausgelassen.",
+  "Only add missing meanings": "Nur fehlende Bedeutungen ergänzen",
+  "Words that already have a meaning in your language stay as they are.": "Wörter, die in deiner Sprache schon eine Bedeutung haben, bleiben, wie sie sind.",
+  "The AI may also replace existing meanings, including those you corrected yourself.": "Die KI darf auch vorhandene Bedeutungen ersetzen, auch die, die du selbst korrigiert hast.",
+  "{n} word already has a meaning.|{n} words already have a meaning.": "{n} Wort hat schon eine Bedeutung.|{n} Wörter haben schon eine Bedeutung.",
+  "Add words": "Wörter dazunehmen",
+  "Adding …": "Wird dazugenommen …",
+  "Added {n} word.|Added {n} words.": "{n} Wort dazugenommen.|{n} Wörter dazugenommen.",
+  "An AI has already checked {n} word.|An AI has already checked {n} words.": "{n} Wort hat eine KI schon geprüft.|{n} Wörter hat eine KI schon geprüft.",
+  "{n} of them was already there.|{n} of them were already there.": "{n} davon war schon vorhanden.|{n} davon waren schon vorhanden.",
+  "Do not check them": "Doch nicht prüfen",
   "Hold back new words after an import so that an AI can check them": "Neue Wörter nach dem Import zurückhalten, damit eine KI sie prüfen kann",
   "Applies to every import, also automatic ones. You download the new words with their sentences and finished instructions, give the file to an AI such as ChatGPT, Claude or Gemini, and paste its answer here. Until then the words have the meaning from the dictionary, and DeepL does not translate them.": "Gilt für jeden Import, auch für automatische. Du lädst die neuen Wörter mit ihren Sätzen und einer fertigen Anleitung herunter, gibst die Datei einer KI wie ChatGPT, Claude oder Gemini und fügst ihre Antwort hier ein. Bis dahin haben die Wörter die Bedeutung aus dem Wörterbuch, und DeepL übersetzt sie nicht.",
-  "{n} new word is waiting|{n} new words are waiting": "{n} neues Wort wartet|{n} neue Wörter warten",
+  "{n} word is waiting for the AI|{n} words are waiting for the AI": "{n} Wort wartet auf die KI|{n} Wörter warten auf die KI",
   "Words from": "Wörter aus",
   "Season or episode": "Staffel oder Folge",
   "{season}, all episodes": "{season}, alle Folgen",
@@ -126,7 +138,7 @@ const texts = {
   "Answer from the AI": "Antwort der KI",
   "Paste the answer here": "Antwort hier einfügen",
   "or choose it as a file": "oder als Datei auswählen",
-  "Without an answer, the words are processed without an AI from {date}.": "Ohne Antwort geht es am {date} ohne KI weiter.",
+  "Without an answer, the new words are processed without an AI from {date}.": "Ohne Antwort geht es mit den neuen Wörtern am {date} ohne KI weiter.",
   "Process them without an AI now": "Jetzt ohne KI verarbeiten",
 
   // components/AccessEditor.vue
@@ -956,9 +968,9 @@ const texts = {
   suffix: "Suffix",
 
   // components/WordTransfer.vue, components/WordImportPreview.vue
-  "{n} word is not one of the new words and stays as it is.|{n} words are not among the new words and stay as they are.": "{n} Wort gehört nicht zu den neuen Wörtern und bleibt, wie es ist.|{n} Wörter gehören nicht zu den neuen Wörtern und bleiben, wie sie sind.",
+  "{n} word is not waiting for the AI and stays as it is.|{n} words are not waiting for the AI and stay as they are.": "{n} Wort wartet nicht auf die KI und bleibt, wie es ist.|{n} Wörter warten nicht auf die KI und bleiben, wie sie sind.",
   "{n} word was not answered completely and keeps waiting.|{n} words were not answered completely and keep waiting.": "{n} Wort ist nicht vollständig beantwortet und wartet weiter.|{n} Wörter sind nicht vollständig beantwortet und warten weiter.",
-  "{n} new word checked|{n} new words checked": "{n} neues Wort geprüft|{n} neue Wörter geprüft",
+  "{n} word checked|{n} words checked": "{n} Wort geprüft|{n} Wörter geprüft",
   "Export and import words": "Wörter exportieren und importieren",
   "The export contains the words with their meanings and sentences, but no accounts and no learning progress. Keep it before larger changes: importing it later brings the old meanings back.": "Der Export enthält die Wörter mit ihren Bedeutungen und Sätzen, aber keine Konten und keinen Lernfortschritt. Heb ihn vor größeren Änderungen auf: Importierst du ihn später, sind die alten Bedeutungen wieder da.",
   "Export words": "Wörter exportieren",
