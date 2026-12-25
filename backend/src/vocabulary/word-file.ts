@@ -50,6 +50,10 @@ export interface WordReassignment extends WordKey {
 export interface WordFile {
   reassignments: WordReassignment[];
   changes: WordChange[];
+  /** Nur bei Korrekturen: geprüfte Wörter, die schon stimmen. Damit warten sie nicht länger auf eine KI. */
+  checked?: WordKey[];
+  /** Nur bei Korrekturen: für wen die Bedeutungen sind */
+  native?: NativeLanguage;
 }
 
 const id = z.int().positive();
@@ -58,8 +62,9 @@ const meanings = z.array(z.string().max(500)).max(100);
 const offset = z.int().min(-100).max(100);
 const position = z.int().min(0);
 
+const lemma = z.object({ baseForm: z.string().min(1).max(500), pos: z.string().min(1).max(50) });
 const entry = {
-  lemma: z.object({ baseForm: z.string().min(1).max(500), pos: z.string().min(1).max(50) }),
+  lemma,
   note: z.string().max(500).optional(),
 };
 const previous = z.array(z.string()).optional();
@@ -80,6 +85,7 @@ const correctionsSchema = z.object({
   /** Sprache der Bedeutungen */
   native: z.enum(nativeLanguages),
   corrections: z.array(correction),
+  checked: z.array(lemma).optional(),
 });
 
 const wordsSchema = z.object({
@@ -96,9 +102,9 @@ const wordsSchema = z.object({
   lemma_meanings: z.array(z.object({ lemma_id: id, language: z.string().min(1).max(20), meaning: z.string().min(1), position: z.int() })),
 });
 
-function fromCorrections({ language, native, corrections }: z.infer<typeof correctionsSchema>): WordFile {
+function fromCorrections({ language, native, corrections, checked }: z.infer<typeof correctionsSchema>): WordFile {
   const meaningLanguage = MEANING_LANGUAGES[translationLanguage(native, language)];
-  const file: WordFile = { reassignments: [], changes: [] };
+  const file: WordFile = { reassignments: [], changes: [], checked: checked?.map((key) => ({ language, ...key })), native };
   for (const item of corrections) {
     const common = { language, ...item.lemma, note: item.note };
     if (item.action === "reassign") {

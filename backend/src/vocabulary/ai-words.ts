@@ -482,6 +482,44 @@ export async function finishAiWords(db: Db, done: AiAnswer["done"], native: Nati
   });
 }
 
+/**
+ * Hakt wartende Wörter ab, die auf anderem Weg geprüft wurden, zum Beispiel mit einer Korrekturdatei. Ohne Bedeutung in der
+ * eigenen Sprache wartet ein Wort weiter. Gibt zurück, wie viele es waren.
+ */
+export async function settleWords(db: Db, ids: ReadonlySet<number>, native: NativeLanguage): Promise<number> {
+  const state = await readState(db);
+  const done: AiAnswer["done"] = new Map();
+  for (const language of learningLanguages) {
+    const waiting = allIds(state[language]).filter((id) => ids.has(id));
+    const finished = await withMeaning(db, waiting, MEANING_LANGUAGES[translationLanguage(native, language)]);
+    for (const batch of chunks(waiting)) {
+      for (const row of await db.select({ id: lemmas.id }).from(lemmas).where(and(inArray(lemmas.id, batch), eq(lemmas.removed, true))).all()) finished.add(row.id);
+    }
+    if (finished.size) done.set(language, finished);
+  }
+  if (done.size) await finishAiWords(db, done, native);
+  return [...done.values()].reduce((sum, finished) => sum + finished.size, 0);
+}
+
+/**
+ * Der Admin hakt wartende Wörter selbst ab, alle oder die aus `scope`. `process` übernimmt neue ab der höchsten ID davor,
+ * damit DeepL übersetzt, was noch gar keine Bedeutung hat.
+ */
+export async function markChecked(
+  db: Db,
+  language: LearningLanguage,
+  native: NativeLanguage,
+  process: (language: LearningLanguage, after: number) => Promise<void>,
+  scope?: ExportScope,
+): Promise<number> {
+  const ids = new Set(await openIds(db, language, scope));
+  if (!ids.size) return 0;
+  const added = ((await readState(db))[language]?.ids ?? []).filter((id) => ids.has(id));
+  await finishAiWords(db, new Map([[language, ids]]), native);
+  if (added.length) await process(language, added.reduce((a, b) => Math.min(a, b)) - 1);
+  return ids.size;
+}
+
 /** Gibt neue Wörter frei, mit `before` nur, wenn der letzte Import älter ist. `process` übernimmt sie ab der höchsten ID davor. */
 export async function releaseAiWords(
   db: Db,

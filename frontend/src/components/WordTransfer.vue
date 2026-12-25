@@ -6,6 +6,7 @@ import { fileNamePart, saveFile, today } from "../save-file";
 import { refreshDueCounts } from "../settings";
 import ExportScope from "./ExportScope.vue";
 import WordImportPreview from "./WordImportPreview.vue";
+import TextWith from "./TextWith.vue";
 import { t } from "../i18n";
 
 /** Wörter mit Bedeutungen und Sätzen als Datei sichern und eine Datei mit Korrekturen einspielen, nach einer Vorschau. */
@@ -17,6 +18,8 @@ const file = ref<File | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 /** Vorschau, nach dem Übernehmen das Ergebnis */
 const result = ref<WordImportResult | null>(null);
+/** Wörter, die danach immer noch auf eine KI warten. Eine Korrekturdatei nennt nur, was sich ändert. */
+const stillWaiting = ref(0);
 
 async function run(what: NonNullable<typeof busy.value>, action: () => Promise<void>) {
   busy.value = what;
@@ -55,6 +58,7 @@ const check = () =>
 const apply = () =>
   run("import", async () => {
     result.value = await api.importWords(file.value!, true);
+    stillWaiting.value = (await api.aiWords().catch(() => [])).reduce((sum, entry) => sum + entry.words, 0);
     clear();
     await refreshDueCounts().catch(() => {});
     emit("done");
@@ -90,5 +94,9 @@ function cancel() {
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <WordImportPreview v-if="result" :result="result" :busy="busy !== null" :importing="busy === 'import'" @apply="apply" @cancel="cancel" />
+    <p v-if="result?.applied && stillWaiting" class="muted">
+      {{ t("{n} word is still waiting for the AI.|{n} words are still waiting for the AI.", { n: stillWaiting }) }}
+      <TextWith text="If this file was a check of all words of a title, mark the rest as checked under {link}."><template #link><RouterLink :to="{ name: 'settings', params: { section: 'import' } }">{{ t("Import##section") }}</RouterLink></template></TextWith>
+    </p>
   </details>
 </template>

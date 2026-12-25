@@ -132,6 +132,15 @@ const dropChosen = () =>
     await load();
   });
 
+const markChecked = () => {
+  const text = t("Mark {n} word as checked? It then no longer waits for the AI and is left out next time.|Mark {n} words as checked? They then no longer wait for the AI and are left out next time.", { n: words.value });
+  if (!window.confirm(text)) return;
+  return run("release", async () => {
+    await api.markAiWordsChecked(props.language, scope.value);
+    await load();
+  });
+};
+
 const release = () =>
   run("release", async () => {
     await api.releaseAiWords(props.language);
@@ -195,6 +204,11 @@ onMounted(() => {
           {{ parts.length === 1 ? t("Download words") : t("Download words {from}–{to}", { from: part.from, to: part.to }) }}
         </button>
       </div>
+
+      <p v-if="words" class="muted">
+        {{ t("Already checked elsewhere, for example with a file with corrections?") }}
+        <button type="button" class="link" :disabled="busy !== null" @click="markChecked">{{ t("Mark {n} word as checked|Mark {n} words as checked", { n: words }) }}</button>
+      </p>
 
       <form class="stack" @submit.prevent="check">
         <label>

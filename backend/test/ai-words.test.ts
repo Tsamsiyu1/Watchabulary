@@ -208,6 +208,75 @@ describe("Neue Wörter per KI", () => {
     expect(await meaningsOf("馬")).toEqual(["Ross"]);
   });
 
+  describe("anderswo geprüfte Wörter", () => {
+    const upload = async (content: object | Buffer, apply = true) => {
+      const body = Buffer.isBuffer(content) ? content : Buffer.from(JSON.stringify(content));
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/admin/words/import${apply ? "?apply=true" : ""}`,
+        headers: { origin: ORIGIN, cookie: admin, "content-type": "multipart/form-data; boundary=x" },
+        payload: Buffer.concat([Buffer.from('--x\r\nContent-Disposition: form-data; name="file"; filename="w.json"\r\n\r\n'), body, Buffer.from("\r\n--x--\r\n")]),
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json();
+    };
+    const noun = (baseForm: string) => ({ baseForm, pos: "NOUN" });
+    const corrections = (items: object[], checked?: object[]) => ({ format: "watchabulary-corrections", version: 1, language: "ja", native: "de", corrections: items, checked });
+    const waiting = async () => ((await status()).length ? (await exported()).map((entry) => entry.word) : []);
+
+    it("hakt mit einer Korrekturdatei ab, was darin steht", async () => {
+      await add("犬と猫と鳥。", "自転だ。");
+      expect(await waiting()).toEqual(["犬", "猫", "鳥", "自転"]);
+      const file = corrections([{ lemma: noun("犬"), action: "meanings", meanings: ["Hund"], previous: ["Spion"] }, { lemma: noun("鳥"), action: "remove" }]);
+      expect(await upload(file, false)).toMatchObject({ applied: false, answered: 2 });
+      expect(await waiting()).toHaveLength(4);
+      expect(await upload(file)).toMatchObject({ changed: 1, removed: 1, answered: 2 });
+      expect(await waiting()).toEqual(["猫", "自転"]);
+      expect(await upload(file)).toMatchObject({ unchanged: 2, answered: 0 });
+
+      // 猫 hat noch keine deutsche Bedeutung und wartet deshalb weiter
+      expect(await upload(corrections([], [noun("自転"), noun("猫"), noun("馬")]))).toMatchObject({ changed: 0, answered: 1 });
+      expect(await waiting()).toEqual(["猫"]);
+      expect((await call("POST", "/api/admin/words/ai", { language: "ja" })).json()).toMatchObject({ checked: 2 });
+    });
+
+    it("hakt auch ab, was schon vorher mit derselben Datei geändert wurde, aber nicht, was inzwischen anders ist", async () => {
+      await add("犬と自転。");
+      const { id } = await word("犬");
+      await db.update(lemmaMeanings).set({ meaning: "Hund" }).where(eq(lemmaMeanings.lemmaId, id)).run();
+      const file = corrections([
+        { lemma: noun("犬"), action: "meanings", meanings: ["Hund"], previous: ["Spion"] },
+        { lemma: noun("自転"), action: "meanings", meanings: ["Umdrehung"], previous: ["Kreisel"] },
+      ]);
+      expect(await upload(file)).toMatchObject({ changed: 0, answered: 1, skipped: { changed: 1 } });
+      expect(await waiting()).toEqual(["自転"]);
+    });
+
+    it("hakt mit einem Export nur ab, was er ändert", async () => {
+      await add("犬と自転。");
+      const backup = (await call("GET", "/api/admin/words/export")).rawPayload;
+      expect(await upload(backup)).toMatchObject({ changed: 0, answered: 0 });
+      const { id } = await word("犬");
+      await db.update(lemmaMeanings).set({ meaning: "Hund" }).where(eq(lemmaMeanings.lemmaId, id)).run();
+      expect(await upload(backup)).toMatchObject({ changed: 1, answered: 1 });
+      expect(await waiting()).toEqual(["自転"]);
+    });
+
+    it("lässt sich für einen Titel oder eine Folge von Hand abhaken, Unbekanntes geht dann an DeepL", async () => {
+      await add("犬と猫。");
+      await add("鳥だ。");
+      const [{ units }] = await status();
+      const last = Math.max(...units);
+      expect(translated.join()).not.toContain("鳥");
+      expect((await call("POST", "/api/admin/words/ai/checked", { language: "ja", unit: last })).json()).toEqual({ checked: 1 });
+      expect(await waiting()).toEqual(["犬", "猫"]);
+      await expect.poll(() => translated.join()).toContain("鳥");
+      expect((await call("POST", "/api/admin/words/ai/checked", { language: "ja" })).json()).toEqual({ checked: 2 });
+      expect(await status()).toEqual([]);
+      expect((await call("POST", "/api/admin/words/ai", { language: "ja", media: 1, season: 1 })).json()).toMatchObject({ checked: 3 });
+    });
+  });
+
   it("übernimmt nach der Vorschau, was die KI beantwortet hat, der Rest wartet weiter", async () => {
     await add("犬と猫と鳥。");
     const [dog, cat, bird] = await exported();
@@ -303,7 +372,7 @@ describe("Neue Wörter per KI", () => {
 
   it("ist nur für Admins", async () => {
     const user = cookieOf(await call("POST", "/api/auth/sign-up/email", { username: "anna", password: "geheim123" }, ""));
-    for (const [method, url] of [["GET", "/api/admin/words/ai"], ["POST", "/api/admin/words/ai"], ["GET", "/api/admin/words/ai/export?language=ja"], ["POST", "/api/admin/words/ai/import"], ["DELETE", "/api/admin/words/ai?language=ja"]] as const) {
+    for (const [method, url] of [["GET", "/api/admin/words/ai"], ["POST", "/api/admin/words/ai"], ["GET", "/api/admin/words/ai/export?language=ja"], ["POST", "/api/admin/words/ai/import"], ["POST", "/api/admin/words/ai/checked"], ["DELETE", "/api/admin/words/ai?language=ja"]] as const) {
       expect((await call(method, url, undefined, user)).statusCode).toBe(403);
     }
   });

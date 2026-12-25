@@ -17,7 +17,7 @@ const reasonIds = Object.keys(reasons) as WordSkipReason[];
 
 const hasChanges = (r: WordImportResult) => r.changed + r.removed + r.restored + r.moved > 0;
 /** Auch Antworten, die nichts ändern, müssen übernommen werden, sonst warten die Wörter weiter auf die KI */
-const canApply = (r: WordImportResult) => !r.applied && (hasChanges(r) || Boolean(r.answered));
+const canApply = (r: WordImportResult) => !r.applied && (hasChanges(r) || r.answered > 0);
 
 function summary(r: WordImportResult): string {
   const parts = [
