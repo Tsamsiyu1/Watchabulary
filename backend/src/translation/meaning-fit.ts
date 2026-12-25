@@ -28,7 +28,8 @@ const GERMAN_IRREGULAR = new Map(
   fiel fallen|schrieb geschrieben schreiben|blieb geblieben bleiben|fand gefunden finden|trank getrunken trinken|sang gesungen singen|sprang gesprungen springen
   half geholfen hilft helfen|starb gestorben stirbt sterben|warf geworfen wirft werfen|traf getroffen trifft treffen|las gelesen liest lesen|saß gesessen sitzen
   lag gelegen liegen|flog geflogen fliegen|zog gezogen ziehen|verlor verloren verlieren|wusste gewusst weiß wissen|dachte gedacht denken|brachte gebracht bringen
-  tat getan tun|log gelogen lügen|schwamm geschwommen schwimmen|begann begonnen beginnen|vergaß vergessen vergisst|kannte gekannt kennen`
+  tat getan tun|log gelogen lügen|schwamm geschwommen schwimmen|begann begonnen beginnen|vergaß vergessen vergisst|kannte gekannt kennen
+  war waren wäre gewesen bin bist ist sind sein`
     .split(/[|\n]/)
     .flatMap((entry) => {
       const forms = entry.trim().split(" ");

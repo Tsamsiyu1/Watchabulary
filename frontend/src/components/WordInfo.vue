@@ -42,9 +42,9 @@ watch(
       <span v-if="word.grammar" class="muted">{{ grammarText(word.grammar) }}</span>
       <button type="button" class="word-info-close" :aria-label="t('Close')" @click="$emit('close')">×</button>
     </p>
-    <p v-if="translation" :lang="nativeLanguage"><span class="muted">{{ t("In this sentence") }}</span> <strong>{{ translation.word }}</strong></p>
+    <p v-if="translation?.word" :lang="nativeLanguage"><span class="muted">{{ t("In this sentence") }}</span> <strong>{{ translation.word }}</strong></p>
     <MeaningList v-if="word.meanings.length" :meanings="word.meanings" :fits="translation?.fits ?? null" />
-    <p v-else-if="!translation" class="muted">{{ t("No meaning in the dictionary.") }}</p>
+    <p v-else-if="!translation?.word" class="muted">{{ t("No meaning in the dictionary.") }}</p>
     <p v-if="word.baseMeanings.length" class="muted">{{ t("Base form") }}: {{ word.baseMeanings.slice(0, 3).join("; ") }}</p>
     <KanjiLinks :text="word.baseForm" />
     <slot />

@@ -5,7 +5,7 @@ import type { Db } from "../db/index.js";
 import { lemmaMeanings, lemmas, lineTranslations, media, mediaUnits, occurrences, subtitles, wordForms } from "../db/schema.js";
 import { MEANING_LANGUAGES, translationLanguage, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { isVisible } from "../users/access.js";
-import { getSentenceWords } from "../vocabulary/sentence-words.js";
+import { getSentenceWords, type SentenceWord } from "../vocabulary/sentence-words.js";
 import type { SentencePair, SentenceSource } from "../review/sentence-choice.js";
 import { DeeplError, MAX_TEXTS, type DeeplClient, type Patience } from "./deepl.js";
 import { fitsMeaning, groupByMeaning } from "./meaning-fit.js";
@@ -26,8 +26,8 @@ const MAX_LINES = 500;
 export interface LineTranslation {
   /** Die ganze Untertitelzeile */
   sentence: string;
-  /** Das Wort, wie es in dieser Zeile gemeint ist */
-  word: string;
+  /** Das Wort, wie es in dieser Zeile gemeint ist. `null`, wenn DeepL stattdessen ein anderes Wort der Zeile markiert hat */
+  word: string | null;
   /** Wo es in der übersetzten Zeile steht, von/bis. Leer, wenn DeepL es dort nicht zuordnen konnte */
   marks: [start: number, end: number][];
   /** Bedeutungen aus dem Wörterbuch, die dazu passen. `null`, wenn es dort keine zum Vergleichen gibt */
@@ -35,7 +35,8 @@ export interface LineTranslation {
 }
 
 /** Ein Satz mit dem Wort darin, im Original und übersetzt */
-export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "word" | "marks"> {
+export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "marks"> {
+  word: string;
   text: string;
   positionStart: number;
   positionEnd: number;
@@ -211,10 +212,15 @@ export function createLineTranslator(db: Db) {
     return { sentence: translation.sentence, word: withoutDot(alone), marks: [], surface };
   }
 
-  /** Bedeutungen aus dem Wörterbuch, die zur Übersetzung im Satz passen. `null`, wenn es nichts zu vergleichen gibt. */
-  async function fitting(subtitleId: number, start: number, word: string, native: NativeLanguage, to: NativeLanguage): Promise<string[] | null> {
-    const entry = (await getSentenceWords(db, subtitleId, native)).find((candidate) => candidate.start === start);
-    if (!entry || entry.functionWord) return null;
+  /**
+   * Bedeutungen aus dem Wörterbuch, die zur Übersetzung im Satz passen. `null`, wenn es nichts zu vergleichen gibt.
+   * `misplaced`: Es passt keine, aber die eines anderen Worts. In うん、いるよ („Ja, ich bin da“) markiert DeepL für いる das „Ja“ von うん.
+   */
+  async function fitting(subtitleId: number, start: number, word: string, native: NativeLanguage, to: NativeLanguage): Promise<{ fits: string[] | null; misplaced: boolean }> {
+    const words = await getSentenceWords(db, subtitleId, native);
+    const entry = words.find((candidate) => candidate.start === start);
+    const unknown = { fits: null, misplaced: false };
+    if (!entry || entry.functionWord) return unknown;
     // Fehlt die eigene Sprache im Wörterbuch, stehen dort englische Bedeutungen. Mit denen lässt sich nichts vergleichen.
     const comparable = await db
       .select({ id: lemmaMeanings.id })
@@ -224,8 +230,11 @@ export function createLineTranslator(db: Db) {
       .where(and(eq(occurrences.subtitleId, subtitleId), eq(occurrences.positionStart, start), eq(lemmaMeanings.language, MEANING_LANGUAGES[to])))
       .limit(1)
       .get();
-    if (!comparable) return null;
-    return [...new Set([...entry.meanings, ...entry.baseMeanings])].filter((meaning) => fitsMeaning(word, meaning, to));
+    if (!comparable) return unknown;
+    const fitsOf = (candidate: SentenceWord) => [...new Set([...candidate.meanings, ...candidate.baseMeanings])].filter((meaning) => fitsMeaning(word, meaning, to));
+    const fits = fitsOf(entry);
+    const misplaced = !fits.length && words.some((other) => other.lemmaId !== entry.lemmaId && !other.functionWord && fitsOf(other).length > 0);
+    return { fits, misplaced };
   }
 
   /**
@@ -260,7 +269,8 @@ export function createLineTranslator(db: Db) {
 
     const languages = { from: found.language, to: translationLanguage(native, found.language) };
     const { sentence, word, marks } = await marked(deepl, found, position, languages);
-    return { sentence, word, marks, fits: await fitting(subtitleId, position.start, word, native, languages.to) };
+    const { fits, misplaced } = await fitting(subtitleId, position.start, word, native, languages.to);
+    return misplaced ? { sentence, word: null, marks: [], fits: null } : { sentence, word, marks, fits };
   }
 
   /**
@@ -282,6 +292,7 @@ export function createLineTranslator(db: Db) {
     const alone = alias(lineTranslations, "alone");
     const rows = await db
       .select({
+        subtitleId: subtitles.id,
         text: subtitles.text,
         positionStart: occurrences.positionStart,
         positionEnd: occurrences.positionEnd,
@@ -306,8 +317,17 @@ export function createLineTranslator(db: Db) {
       .limit(MAX_LINES)
       .all();
 
+    const known = (
+      await db
+        .select({ meaning: lemmaMeanings.meaning })
+        .from(lemmaMeanings)
+        .where(and(eq(lemmaMeanings.lemmaId, target.id), eq(lemmaMeanings.language, MEANING_LANGUAGES[to])))
+        .orderBy(asc(lemmaMeanings.position))
+        .all()
+    ).map((row) => row.meaning);
+
     const examples = new Map<string, TranslatedExample>();
-    for (const { translation, alone: single, ...place } of rows) {
+    for (const { subtitleId: id, translation, alone: single, ...place } of rows) {
       const surface = oneLine(place.text.slice(place.positionStart, place.positionEnd), target.language);
       const sentence = oneLine(place.text, target.language);
       const parsed = parseMarked(translation);
@@ -315,16 +335,14 @@ export function createLineTranslator(db: Db) {
       if (lost && !single) continue;
       const example = { ...place, sentence: parsed.sentence, word: withoutDot(lost ? single! : parsed.word), marks: lost ? [] : parsed.marks };
       const key = `${sentence}:${place.positionStart}`;
-      if (!examples.has(key)) examples.set(key, example);
+      if (examples.has(key)) continue;
+      // Die Übersetzung eines anderen Worts ist keine eigene Bedeutung
+      const listed = known.some((meaning) => fitsMeaning(example.word, meaning, to));
+      if (!listed && (await fitting(id, place.positionStart, example.word, native, to)).misplaced) continue;
+      examples.set(key, example);
     }
 
-    const known = await db
-      .select({ meaning: lemmaMeanings.meaning })
-      .from(lemmaMeanings)
-      .where(and(eq(lemmaMeanings.lemmaId, target.id), eq(lemmaMeanings.language, MEANING_LANGUAGES[to])))
-      .orderBy(asc(lemmaMeanings.position))
-      .all();
-    return groupByMeaning([...examples.values()], known.map((row) => row.meaning), to).map(({ items, ...group }, index) => ({
+    return groupByMeaning([...examples.values()], known, to).map(({ items, ...group }, index) => ({
       ...group,
       count: items.length,
       // Der Satz, um den es geht, steht schon auf der Karte

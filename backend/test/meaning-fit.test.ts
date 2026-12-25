@@ -30,6 +30,7 @@ describe("Passt die Bedeutung zur Übersetzung im Satz?", () => {
     ["ging", "gehen"],
     ["aß", "essen"],
     ["schöne", "schön"],
+    ["war", "sein"],
   ])("deutsch: %s passt zu %s", (translation, meaning) => expect(fitsMeaning(translation, meaning, "de")).toBe(true));
 
   it.each([

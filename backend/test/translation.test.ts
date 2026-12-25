@@ -224,6 +224,23 @@ describe("Übersetzung auf der Lernkarte", () => {
     expect((await get(await place("猫"))).json()).toMatchObject({ word: "wheelbarrow", fits: [] });
   });
 
+  it("lässt die Bedeutung im Satz weg, wenn DeepL die eines anderen Worts markiert", async () => {
+    await addLines(["うん、いるよ。", "犬がいるよ。"]);
+    await know("うん", ["yes"]);
+    await know("いる", ["to be"]);
+    answer({ "うん、<w>いる</w>よ。": "<w>Yes</w>, I'm here.", "犬が<w>いる</w>よ。": "A dog <w>exists</w>." });
+    const at = async (text: string, start: number) => {
+      const { id } = (await db.select().from(subtitles).all()).find((line) => line.text === text)!;
+      return `/api/subtitles/${id}/translation?start=${start}&end=${start + 2}`;
+    };
+    const url = await at("うん、いるよ。", 3);
+    expect((await get(url)).json()).toEqual({ sentence: "Yes, I'm here.", word: null, marks: [], fits: null });
+    // Eine freie Übersetzung, die zu keinem anderen Wort gehört, bleibt stehen
+    expect((await get(await at("犬がいるよ。", 2))).json()).toMatchObject({ word: "exists", fits: [] });
+    // Auch keine eigene Bedeutung unter den Beispielsätzen
+    expect((await get(url.replace("translation", "meanings"))).json()).toMatchObject([{ meaning: "exists", count: 1 }]);
+  });
+
   it("übersetzt das Wort einzeln, wenn DeepL die Markierung verliert", async () => {
     answer({ "<w>猫</w>がいた。": "It was there.", 猫: "Cat." });
     const expected = { sentence: "It was there.", word: "Cat", marks: [], fits: null };
