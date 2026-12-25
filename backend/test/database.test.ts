@@ -84,6 +84,22 @@ describe("Migrationen", () => {
   });
 });
 
+describe("Ersteinrichtung", () => {
+  it("bleibt Konten erspart, die schon eine Sprache gewählt hatten", async () => {
+    await db.insert(users).values([{ username: "alt", nativeLanguage: "de" }, { username: "neu" }]).run();
+
+    const file = db.kind === "sqlite" ? "0030_setup_done.sql" : "0020_setup_done.sql";
+    const statements = readFileSync(join(config.migrations[db.kind], file), "utf8").split("--> statement-breakpoint");
+    // Die Spalte gibt es schon
+    for (const statement of statements.filter((text) => !text.includes("ALTER TABLE"))) await db.run(sql.raw(statement));
+
+    expect(await db.select({ username: users.username, setupDone: users.setupDone }).from(users).orderBy(users.id).all()).toEqual([
+      { username: "alt", setupDone: true },
+      { username: "neu", setupDone: false },
+    ]);
+  });
+});
+
 describe("Transaktionen", () => {
   const add = (to: Db, username: string) => to.insert(users).values({ username }).run();
   const names = async () => (await db.select().from(users).orderBy(users.id).all()).map((u) => u.username);

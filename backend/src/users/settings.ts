@@ -59,6 +59,14 @@ export async function setNewWordRounds(db: Db, userId: number, value: boolean) {
   await db.update(users).set({ newWordRounds: value }).where(eq(users.id, userId)).run();
 }
 
+export async function getSetupDone(db: Db, userId: number): Promise<boolean> {
+  return (await db.select({ value: users.setupDone }).from(users).where(eq(users.id, userId)).get())?.value ?? false;
+}
+
+export async function setSetupDone(db: Db, userId: number, value: boolean) {
+  await db.update(users).set({ setupDone: value }).where(eq(users.id, userId)).run();
+}
+
 export async function getTheme(db: Db, userId: number): Promise<{ theme: Theme; themeColors: ThemeColors | null }> {
   const row = await db.select({ theme: users.theme, themeColors: users.themeColors }).from(users).where(eq(users.id, userId)).get();
   return row ?? { theme: "system", themeColors: null };

@@ -11,7 +11,7 @@ import { showBadge } from "./install";
 import { closeKanji, kanjiTrail } from "./kanji";
 import { loadReminder } from "./reminder";
 import { closeScene, currentScene } from "./scene";
-import { dueCounts, forgetSettings, languagesChosen, learningMode, saveLearningMode, settingsOf } from "./settings";
+import { accountReady, dueCounts, forgetSettings, learningMode, saveLearningMode, settingsOf } from "./settings";
 import { useSignOut } from "./sign-out";
 import { videosAllowed } from "./videos";
 import { t } from "./i18n";
@@ -42,12 +42,12 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
 </script>
 
 <template>
-  <header :class="['topbar', { 'signed-in': currentUser && languagesChosen }]">
+  <header :class="['topbar', { 'signed-in': currentUser && accountReady }]">
     <RouterLink to="/" class="brand">
       <span class="brand-mark">見</span>
       Watchabulary
     </RouterLink>
-    <div v-if="currentUser && languagesChosen" class="topbar-setting">
+    <div v-if="currentUser && accountReady" class="topbar-setting">
       <RouterLink to="/" class="review-link">{{ t("Dashboard") }}</RouterLink>
       <RouterLink to="/library" class="review-link">{{ t("Library") }}</RouterLink>
       <RouterLink to="/review" class="review-link">
@@ -70,11 +70,11 @@ watch(videosAllowed, (allowed) => allowed || closeScene());
   </header>
   <main class="container">
     <!-- Nicht beim Lernen, dort gehört der Platz der Karte -->
-    <InstallOffer v-if="route.name && !['review', 'exam', 'brush-up', 'watch'].includes(String(route.name)) && languagesChosen" />
+    <InstallOffer v-if="route.name && !['review', 'exam', 'brush-up', 'watch'].includes(String(route.name)) && accountReady" />
     <RouterView />
   </main>
   <!-- Beim Lernen gehört der ganze Bildschirm der Karte, zurück geht es dort über den Link oben -->
-  <BottomNav v-if="currentUser && languagesChosen && !['review', 'exam', 'brush-up'].includes(String(route.name))" :due="dueTotal" />
+  <BottomNav v-if="currentUser && accountReady && !['review', 'exam', 'brush-up'].includes(String(route.name))" :due="dueTotal" />
   <KanjiDialog v-if="kanjiTrail.length" :character="kanjiTrail[kanjiTrail.length - 1]" />
   <ScenePlayer v-if="currentScene" :scene="currentScene" />
 </template>

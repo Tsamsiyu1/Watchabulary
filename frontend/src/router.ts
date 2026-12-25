@@ -3,7 +3,7 @@ import { createRouter, createWebHistory, type RouteLocationNormalized } from "vu
 import { onUnauthorized } from "./api/client";
 import { authConfig, currentUser, loadSession } from "./auth";
 import { browserLanguage, setUiLanguage } from "./i18n";
-import { languagesChosen, settingsOf } from "./settings";
+import { languagesChosen, settingsOf, setupDone } from "./settings";
 import AccountView from "./views/AccountView.vue";
 import DashboardView from "./views/DashboardView.vue";
 import EpisodeView from "./views/EpisodeView.vue";
@@ -20,6 +20,7 @@ import ServerSettingsView from "./views/ServerSettingsView.vue";
 import SetupView from "./views/SetupView.vue";
 import StatsView from "./views/StatsView.vue";
 import UpNextView from "./views/UpNextView.vue";
+import WelcomeView from "./views/WelcomeView.vue";
 
 /** Was gelernt oder geprüft wird, steht in der Adresse */
 const studyProps = ({ query }: RouteLocationNormalized) => ({
@@ -73,6 +74,9 @@ export const router = createRouter({
     },
     { path: "/settings/:rest(.*)?", redirect: "/settings/import" },
     { path: "/languages", name: "languages", component: LanguagesView },
+    { path: "/welcome/:step(trainer|methods|tutorial)?", name: "welcome", component: WelcomeView, props: ({ params }) => ({ step: params.step || "trainer" }) },
+    // Noch einmal ansehen, von der Kontoseite aus
+    { path: "/tutorial", name: "tutorial", component: WelcomeView, props: { step: "tutorial", again: true } },
     { path: "/setup", name: "setup", component: SetupView, meta: { public: true } },
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
   ],
@@ -89,10 +93,17 @@ router.beforeEach(async (to) => {
   if (user) {
     // Scheitert das Laden, soll die Seite selbst den Fehler zeigen
     await settingsOf(user.id).catch(() => {});
-    if (!languagesChosen.value && to.name !== "languages") {
-      return { name: "languages", query: { redirect: to.name === "login" ? String(to.query.redirect ?? "/") : to.fullPath } };
+    const query = ["login", "languages", "welcome"].includes(String(to.name)) ? { redirect: String(to.query.redirect ?? "/") } : { redirect: to.fullPath };
+    if (!languagesChosen.value) {
+      if (to.name !== "languages") return { name: "languages", query };
+    } else if (!setupDone.value) {
+      // Zurück zu den Sprachen darf man dabei noch
+      if (to.name !== "welcome" && to.name !== "languages") return { name: "welcome", query };
+    } else if (to.name === "languages") {
+      return { name: "account" };
+    } else if (to.name === "welcome") {
+      return { name: "home" };
     }
-    if (languagesChosen.value && to.name === "languages") return { name: "account" };
   }
   if (to.meta.admin && !user?.isAdmin) return { name: "home" };
   if (user && to.name === "login") return { name: "home" };

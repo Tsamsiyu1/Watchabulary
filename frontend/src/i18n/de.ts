@@ -1018,9 +1018,13 @@ const texts = {
   "One card at a time, as in Anki": "Einzelne Karten wie in Anki",
   "In small rounds of 2 or 3 words": "In kleinen Runden zu 2 oder 3 Wörtern",
   "You see each new word, then practise it with the learning methods you have switched on below, mixed with the others. After that it is reviewed as usual.": "Du siehst jedes neue Wort und übst es dann mit den Lernmethoden, die du weiter unten eingeschaltet hast, gemischt mit den anderen. Danach wird es wie gewohnt wiederholt.",
+  "You see each new word, then practise it with the learning methods you choose in the next step, mixed with the others. After that it is reviewed as usual.": "Du siehst jedes neue Wort und übst es dann mit den Lernmethoden, die du im nächsten Schritt auswählst, gemischt mit den anderen. Danach wird es wie gewohnt wiederholt.",
   "Video on the card": "Video auf der Karte",
   Small: "Klein",
   "Large, across the whole card": "Groß, über die ganze Karte",
+  Tutorial: "Tutorial",
+  "A short introduction to learning with Watchabulary.": "Eine kurze Einführung ins Lernen mit Watchabulary.",
+  "Show tutorial": "Tutorial ansehen",
   "Your account is linked. You can sign in with {name}.": "Dein Konto ist verknüpft. Du kannst dich mit {name} anmelden.",
   Unlink: "Verknüpfung lösen",
   "Link your account to sign in with {name} and keep your learning progress.": "Verknüpfe dein Konto, um dich mit {name} anzumelden und deinen Lernfortschritt zu behalten.",
@@ -1087,6 +1091,30 @@ const texts = {
   // views/LanguagesView.vue
   "Choose your languages": "Wähle deine Sprachen",
   "You only see series, movies and books in the language you learn. You can change this later under Account.": "Du siehst nur Serien, Filme und Bücher in der Sprache, die du lernst. Du kannst das später unter „Konto“ ändern.",
+
+  // views/WelcomeView.vue, components/SetupSteps.vue
+  "How do you want to learn?": "Wie möchtest du lernen?",
+  "You can leave everything as it is and change it later under Account.": "Du kannst alles so lassen und später unter „Konto“ ändern.",
+  "Step {step} of {total}": "Schritt {step} von {total}",
+
+  // components/AppTutorial.vue
+  "How Watchabulary works": "So funktioniert Watchabulary",
+  "Pick what you want to understand": "Such dir aus, was du verstehen willst",
+  "Open the library and press “+ Study” on a series, movie or book. Its words then come up in your trainer.": "Öffne die Bibliothek und drück bei einer Serie, einem Film oder einem Buch auf „+ Lernen“. Die Wörter daraus kommen dann in deinem Trainer dran.",
+  "You can also pick just one episode or chapter, or single words in it.": "Du kannst auch nur eine Folge oder ein Kapitel auswählen, oder einzelne Wörter darin.",
+  "Meet new words where they are used": "Lerne neue Wörter dort kennen, wo sie vorkommen",
+  "Every word comes with a sentence it appears in, and with the scene if there is a video.": "Zu jedem Wort siehst du einen Satz, in dem es vorkommt, und die Szene, wenn es ein Video gibt.",
+  "Once you see the answer, you can click any word in the sentence to look it up.": "Sobald die Antwort zu sehen ist, kannst du jedes Wort im Satz anklicken und nachschlagen.",
+  "Say how well you knew it": "Sag, wie gut du es wusstest",
+  "Words come back for review. Try to remember the meaning first, then show the answer and rate yourself.": "Wörter kommen zum Wiederholen zurück. Überleg erst selbst, was das Wort bedeutet, zeig dann die Antwort und bewerte dich.",
+  "The easier it was, the longer the break until the word comes back.": "Je leichter es war, desto länger dauert es, bis das Wort wiederkommt.",
+  "Come back every day": "Schau jeden Tag vorbei",
+  "Under “Review” you find everything that is due today. A due review comes even when you have no new words left for today.": "Unter „Wiederholen“ findest du alles, was heute ansteht. Fällige Wiederholungen kommen auch dann, wenn es heute keine neuen Wörter mehr gibt.",
+  "The bar on every title shows how far you are. When you have practised enough words, you are offered an exam.": "Der Balken bei jedem Titel zeigt, wie weit du bist. Hast du genug Wörter geübt, wird dir eine Prüfung angeboten.",
+  "Page {page} of {total}": "Seite {page} von {total}",
+  "Skip tutorial": "Tutorial überspringen",
+  Back: "Zurück",
+  Done: "Fertig",
 
   // views/LibraryView.vue
   "What’s next?": "Was als Nächstes?",

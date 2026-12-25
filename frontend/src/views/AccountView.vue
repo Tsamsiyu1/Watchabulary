@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import { useRoute } from "vue-router";
 
 import ApiAccess from "../components/ApiAccess.vue";
@@ -9,8 +9,8 @@ import ExamSettings from "../components/ExamSettings.vue";
 import AnkiExport from "../components/AnkiExport.vue";
 import ProgressBackup from "../components/ProgressBackup.vue";
 import ModeToggle from "../components/ModeToggle.vue";
-import { languageName, levelTest } from "../languages";
-import { hasLearningLanguage, largePlayer, learningLanguage, learningMode, newCardOrder, newCardsPerDay, newWordRounds, saveLearningMode, saveTrainerSettings } from "../settings";
+import { languageName } from "../languages";
+import { hasLearningLanguage, learningLanguage, learningMode, saveLearningMode } from "../settings";
 import { useSignOut } from "../sign-out";
 
 import {
@@ -24,6 +24,7 @@ import {
   type User,
 } from "../auth";
 import PhoneSettings from "../components/PhoneSettings.vue";
+import TrainerSettings from "../components/TrainerSettings.vue";
 import VideoSettings from "../components/VideoSettings.vue";
 import TextWith from "../components/TextWith.vue";
 import { t } from "../i18n";
@@ -55,26 +56,6 @@ async function savePassword() {
   );
   currentPassword.value = "";
   newPassword.value = "";
-}
-
-const newPerDay = ref(newCardsPerDay.value);
-watch(newCardsPerDay, (value) => (newPerDay.value = value));
-const order = ref(newCardOrder.value);
-watch(newCardOrder, (value) => (order.value = value));
-const rounds = ref(newWordRounds.value);
-watch(newWordRounds, (value) => (rounds.value = value));
-const large = ref(largePlayer.value);
-watch(largePlayer, (value) => (large.value = value));
-
-async function saveTrainer() {
-  message.value = null;
-  error.value = null;
-  try {
-    await saveTrainerSettings({ newCardsPerDay: Number(newPerDay.value), newCardOrder: order.value, newWordRounds: rounds.value, largePlayer: large.value });
-    message.value = t("Setting saved.");
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  }
 }
 
 async function linkOidc() {
@@ -141,40 +122,7 @@ async function linkOidc() {
       </form>
     </section>
 
-    <section class="card">
-      <h2>{{ t("Vocabulary trainer") }}</h2>
-      <p class="muted">{{ t("How many new words are added per day. Due reviews are always shown.") }}</p>
-      <form class="stack" @submit.prevent="saveTrainer">
-        <label>
-          {{ t("New cards per day") }}
-          <input v-model.number="newPerDay" type="number" min="0" max="500" required />
-        </label>
-        <label>
-          {{ t("Order of new words") }}
-          <select v-model="order">
-            <option value="appearance">{{ t("First appearance, as in the series or book") }}</option>
-            <option value="easy">{{ t("Easy words first, by {levelTest} level", { levelTest: levelTest(learningLanguage) }) }}</option>
-            <option value="common">{{ t("Most common words first") }}</option>
-          </select>
-        </label>
-        <label>
-          {{ t("How you learn new words") }}
-          <select v-model="rounds">
-            <option :value="true">{{ t("In small rounds of 2 or 3 words") }}</option>
-            <option :value="false">{{ t("One card at a time, as in Anki") }}</option>
-          </select>
-          <small v-if="rounds" class="muted">{{ t("You see each new word, then practise it with the learning methods you have switched on below, mixed with the others. After that it is reviewed as usual.") }}</small>
-        </label>
-        <label>
-          {{ t("Video on the card") }}
-          <select v-model="large">
-            <option :value="false">{{ t("Small") }}</option>
-            <option :value="true">{{ t("Large, across the whole card") }}</option>
-          </select>
-        </label>
-        <button type="submit">{{ t("Save") }}</button>
-      </form>
-    </section>
+    <TrainerSettings @saved="message = t('Setting saved.')" />
 
     <ExamSettings />
 
@@ -186,6 +134,12 @@ async function linkOidc() {
     <AnkiExport />
 
     <PhoneSettings />
+
+    <section class="card">
+      <h2>{{ t("Tutorial") }}</h2>
+      <p class="muted">{{ t("A short introduction to learning with Watchabulary.") }}</p>
+      <RouterLink :to="{ name: 'tutorial' }" class="button account-lists">{{ t("Show tutorial") }}</RouterLink>
+    </section>
 
     <ApiAccess />
 
