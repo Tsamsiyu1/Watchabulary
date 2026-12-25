@@ -44,6 +44,7 @@ import {
   getAvailableLanguages, getChosenLanguages, getExamTasks, getLargePlayer, getLearningLanguage, getLearningMode, getNativeLanguage, getNewCardOrder,
   getNewCardsPerDay, getNewWordRounds,
   getProgressPositions,
+  getSetupDone,
   getTheme,
   isExamTasks,
   isThemeColors,
@@ -51,6 +52,7 @@ import {
   setExamTasks, setLanguages, setLargePlayer, setLearningMode, setNewCardOrder,
   setNewCardsPerDay, setNewWordRounds,
   setProgressPositions,
+  setSetupDone,
   setTheme,
 } from "../users/settings.js";
 import { jlptCards, listCards } from "../study/jlpt-cards.js";
@@ -286,13 +288,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       progressPositions: await getProgressPositions(db, userId),
       examTasks: await getExamTasks(db, userId),
       newWordRounds: await getNewWordRounds(db, userId),
+      setupDone: await getSetupDone(db, userId),
     };
   };
 
   app.get("/api/settings", async (request) => await settingsOf(request.userId));
 
-  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean; examTasks?: ExamTaskType[]; newWordRounds?: boolean } }>("/api/settings", async (request, reply) => {
-    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions, examTasks, newWordRounds } = request.body ?? {};
+  app.put<{ Body: { nativeLanguage?: string; learningLanguage?: string | null; learningMode?: string; newCardsPerDay?: number; newCardOrder?: NewCardOrder; largePlayer?: boolean; theme?: Theme; themeColors?: ThemeColors; progressPositions?: boolean; examTasks?: ExamTaskType[]; newWordRounds?: boolean; setupDone?: boolean } }>("/api/settings", async (request, reply) => {
+    const { learningMode: mode, newCardsPerDay, newCardOrder, largePlayer, theme, themeColors, progressPositions, examTasks, newWordRounds, setupDone } = request.body ?? {};
     const current = await getChosenLanguages(db, request.userId);
     const native = nativeLanguages.find((language) => language === (request.body?.nativeLanguage ?? current.native ?? DEFAULT_NATIVE_LANGUAGE));
     // null: Es gibt noch nichts zu lernen, die Sprache wird später gewählt
@@ -327,6 +330,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (newWordRounds !== undefined && typeof newWordRounds !== "boolean") {
       return reply.code(400).send({ error: "newWordRounds must be true or false" });
     }
+    if (setupDone !== undefined && typeof setupDone !== "boolean") {
+      return reply.code(400).send({ error: "setupDone must be true or false" });
+    }
     if (theme !== undefined && !themes.includes(theme)) {
       return reply.code(400).send({ error: `theme must be one of ${themes.join(", ")}` });
     }
@@ -350,6 +356,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     if (progressPositions !== undefined) await setProgressPositions(db, request.userId, progressPositions);
     if (examTasks !== undefined) await setExamTasks(db, request.userId, examTasks);
     if (newWordRounds !== undefined) await setNewWordRounds(db, request.userId, newWordRounds);
+    if (setupDone !== undefined) await setSetupDone(db, request.userId, setupDone);
     if (theme !== undefined || themeColors !== undefined) {
       await setTheme(db, request.userId, {
         theme,

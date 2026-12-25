@@ -37,6 +37,8 @@ data/                    Local data (not in Git): database, JMdict, WikDict
 
 After signing in for the first time, each user first chooses their own language (German or English) and then the language they want to learn (Japanese or English). Both can be changed under "Account" → "Languages". For now, learning English only works with German as your own language.
 
+After the languages, a new account goes through the settings for the vocabulary trainer, the learning methods and (with Jellyfin connected) videos, followed by a short tutorial (`frontend/src/views/WelcomeView.vue`). Everything is preset with the defaults. Until that is finished (`users.setup_done`), every page leads there. Accounts that had already chosen a language before version 0.25 skip it. The tutorial can be opened again under "Account" → "Tutorial".
+
 - The interface, meanings and sentences translated with DeepL appear in your own language, and so do error messages and the reminders on your phone. Before signing in, the language of the browser counts. If a Japanese word has no German meaning, the English one is shown.
 - Anki decks always have English field names and grammar labels. To Anki, other field names would be a different note type, and cards you already imported could no longer be updated.
 - Library, trainer, statistics and lists only show the language you are learning. When you switch, your progress in the other language is kept.

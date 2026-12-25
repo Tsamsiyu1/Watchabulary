@@ -420,6 +420,8 @@ export interface Settings {
   examTasks: ExamTaskType[];
   /** Neue Wörter in Runden mit wechselnden Aufgaben statt als einzelne Karten */
   newWordRounds: boolean;
+  /** false: Einstellungen und Tutorial nach der ersten Anmeldung stehen noch aus */
+  setupDone: boolean;
 }
 
 /** merge: je Wort gilt der neuere Stand, replace: der bisherige Lernstand wird verworfen */

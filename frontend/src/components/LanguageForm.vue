@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import { currentUser } from "../auth";
 import { languageName, nativeLanguages, ownNames, type LearningLanguage, type NativeLanguage } from "../languages";
 import {
-  availableLanguages, choicesFor, hasLearningLanguage, languagesChosen, learningLanguage, nativeChosen, nativeLanguage, saveLanguages,
+  availableLanguages, choicesFor, hasLearningLanguage, languagesChosen, learningLanguage, nativeChosen, nativeLanguage, saveLanguages, setupDone,
 } from "../settings";
 import { setUiLanguage, t } from "../i18n";
 
@@ -20,7 +20,7 @@ const error = ref<string | null>(null);
 
 const choices = computed(() => (native.value ? choicesFor(native.value) : []));
 const saved = computed(() => (hasLearningLanguage.value ? learningLanguage.value : null));
-const changed = computed(() => !known || native.value !== nativeLanguage.value || learning.value !== saved.value);
+const changed = computed(() => !known || !setupDone.value || native.value !== nativeLanguage.value || learning.value !== saved.value);
 /** Ohne Auswahl reicht die eigene Sprache */
 const complete = computed(() => Boolean(native.value && (learning.value || !choices.value.length)));
 
@@ -79,7 +79,7 @@ async function save() {
     </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button type="submit" :class="{ primary: first }" :disabled="busy || !complete || !changed">
-      {{ busy ? t("One moment …") : !first ? t("Save") : choices.length || !native ? t("Start learning") : t("Continue") }}
+      {{ busy ? t("One moment …") : !first ? t("Save") : setupDone && (choices.length || !native) ? t("Start learning") : t("Continue") }}
     </button>
   </form>
 </template>

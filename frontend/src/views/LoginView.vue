@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import { authConfig, oidcError, oidcOtherAddress, signIn, signInWithJellyfin, signUp, startOidc } from "../auth";
 import TextWith from "../components/TextWith.vue";
 import { t } from "../i18n";
+import { redirectTarget } from "../redirect";
 
 type Tab = "login" | "register" | "jellyfin";
 
@@ -18,15 +19,10 @@ const passwordRepeat = ref("");
 const busy = ref(false);
 const error = ref<string | null>(oidcError(route.query.error));
 
-const redirectTarget = () => {
-  const { redirect } = route.query;
-  return typeof redirect === "string" && /^\/(?![/\\])/.test(redirect) ? redirect : "/";
-};
-
 async function signInWithOidc() {
   error.value = null;
   busy.value = true;
-  const redirect = redirectTarget();
+  const redirect = redirectTarget(route.query);
   const other = oidcOtherAddress();
   if (other) {
     window.location.assign(`${other}/login?${new URLSearchParams({ redirect })}`);
@@ -56,7 +52,7 @@ async function submit() {
   try {
     const action = { login: signIn, register: signUp, jellyfin: signInWithJellyfin }[tab.value];
     await action(username.value, password.value);
-    router.replace(redirectTarget());
+    router.replace(redirectTarget(route.query));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

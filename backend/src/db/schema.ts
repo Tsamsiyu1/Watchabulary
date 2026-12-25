@@ -96,6 +96,8 @@ export const users = sqliteTable("users", {
   examTasks: text("exam_tasks", { mode: "json" }).$type<ExamTaskType[]>(),
   /** Neue Wörter in Runden mit wechselnden Aufgaben lernen (review/new-word-round.ts) statt als einzelne Karten */
   newWordRounds: integer("new_word_rounds", { mode: "boolean" }).notNull().default(true),
+  /** Einstellungen und Tutorial nach der ersten Anmeldung sind durch. Bis dahin zeigt das Frontend sie zuerst. */
+  setupDone: integer("setup_done", { mode: "boolean" }).notNull().default(false),
   /** Letzte Anmeldung und womit, bleibt anders als die Sitzung nach dem Abmelden stehen */
   lastLoginAt: timestamp("last_login_at"),
   lastLoginMethod: text("last_login_method", { enum: loginMethods }),

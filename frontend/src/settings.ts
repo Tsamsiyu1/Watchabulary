@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { api, type ExamTaskType, type LearningMode, type NewCardOrder, type ReviewCounts, type Settings } from "./api/client";
 import { canLearn, learningLanguages, type LearningLanguage, type NativeLanguage } from "./languages";
@@ -19,6 +19,10 @@ export const nativeChosen = ref(true);
 export const hasLearningLanguage = ref(true);
 /** false: Der Nutzer muss die Sprachen erst noch wählen */
 export const languagesChosen = ref(true);
+/** false: Einstellungen und Tutorial nach der ersten Anmeldung stehen noch aus */
+export const setupDone = ref(true);
+/** Alles eingerichtet, die App ist nutzbar */
+export const accountReady = computed(() => languagesChosen.value && setupDone.value);
 /** Lernmodus des Nutzers, app-weit geteilt. */
 export const learningMode = ref<LearningMode>("form");
 /** Neue Karten pro Tag im Vokabeltrainer */
@@ -76,6 +80,7 @@ export function forgetSettings() {
 export async function loadSettings() {
   const settings = await api.getSettings();
   await useLanguages(settings);
+  setupDone.value = settings.setupDone;
   learningMode.value = settings.learningMode;
   newCardsPerDay.value = settings.newCardsPerDay;
   newCardOrder.value = settings.newCardOrder;
@@ -112,6 +117,10 @@ export async function saveLearningMode(mode: LearningMode) {
 
 export async function saveProgressPositions(value: boolean) {
   progressPositions.value = (await api.saveSettings({ progressPositions: value })).progressPositions;
+}
+
+export async function finishSetup() {
+  setupDone.value = (await api.saveSettings({ setupDone: true })).setupDone;
 }
 
 export async function saveExamTasks(value: ExamTaskType[]) {

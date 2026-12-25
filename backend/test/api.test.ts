@@ -130,7 +130,7 @@ describe("API", () => {
   });
 
   it("liefert die Vokabeln im eingestellten Modus", async () => {
-    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"], newWordRounds: true });
+    expect((await app.inject("/api/settings")).json()).toEqual({ nativeLanguage: null, learningLanguage: null, activeLanguages: ["ja", "en"], availableLanguages: ["ja"], learningMode: "form", newCardsPerDay: 20, newCardOrder: "appearance", largePlayer: false, theme: "system", themeColors: null, progressPositions: true, examTasks: ["gap", "choice", "listenWord", "listenSentence", "watchWord", "watchSentence"], newWordRounds: true, setupDone: false });
 
     const byForm = (await app.inject(`/api/media-units/${unitId}/vocabulary`)).json();
     expect(byForm.mode).toBe("form");
@@ -153,6 +153,8 @@ describe("API", () => {
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { examTasks: ["choice"] } })).json()).toMatchObject({ examTasks: ["choice"] });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newWordRounds: 1 } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { newWordRounds: false } })).json()).toMatchObject({ newWordRounds: false });
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { setupDone: "yes" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { setupDone: true } })).json()).toMatchObject({ setupDone: true });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { progressPositions: false } })).json()).toMatchObject({ progressPositions: false });
     expect((await app.inject({ method: "PUT", url: "/api/settings", payload: { largePlayer: true } })).json()).toMatchObject({ newCardOrder: "common", largePlayer: true });
   });
