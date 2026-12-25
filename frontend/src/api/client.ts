@@ -772,8 +772,8 @@ export interface SubtitleSearchResult {
 
 export interface LineTranslation {
   sentence: string;
-  /** Das Wort, wie es in diesem Satz gemeint ist */
-  word: string;
+  /** Das Wort, wie es in diesem Satz gemeint ist. null, wenn es sich in der Übersetzung nicht zuordnen lässt */
+  word: string | null;
   /** Wo es in der Übersetzung steht, von/bis */
   marks: [number, number][];
   /** Bedeutungen aus dem Wörterbuch, die dazu passen. null, wenn es nichts zu vergleichen gibt */
@@ -804,7 +804,8 @@ export interface ProcessingStatus {
 }
 
 /** Ein Satz mit dem Wort darin, im Original und übersetzt */
-export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "word" | "marks"> {
+export interface TranslatedExample extends Pick<LineTranslation, "sentence" | "marks"> {
+  word: string;
   text: string;
   positionStart: number;
   positionEnd: number;

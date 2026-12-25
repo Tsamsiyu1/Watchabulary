@@ -265,13 +265,13 @@ const concealed = computed(
 );
 /** Das Bild ist zu sehen, dann steht der Satz als Untertitel darin statt auf der Karte */
 const subtitled = computed(() => inline.value && cardScene.value !== null && playback.value.video && !concealed.value);
-/** So viele Bedeutungen aus dem Wörterbuch stehen direkt unter dem Wort, wenn die aus dem Satz fehlt */
+/** So viele Bedeutungen aus dem Wörterbuch stehen direkt unter dem Wort */
 const ANSWER_MEANINGS = 3;
-/** Was das Wort heißt: im Satz, sonst laut Wörterbuch */
+/** Was die Vokabel heißt, laut Wörterbuch. Was sie im Satz heißt, steht weiter unten und nur dann hier, wenn das Wörterbuch nichts hat. */
 const answer = computed(() => {
-  if (translation.value) return translation.value.word;
   const { meanings = [], baseMeanings = [] } = card.value ?? {};
-  return (meanings.length ? meanings : baseMeanings).slice(0, ANSWER_MEANINGS).join(", ");
+  const known = meanings.length ? meanings : baseMeanings;
+  return known.length ? known.slice(0, ANSWER_MEANINGS).join(", ") : translation.value?.word;
 });
 /** Szene, die in der Runde als nächste zu hören ist */
 const nextInRound = computed(() => upcomingScene(steps.value.slice(1).map(({ kind, word }) => ({ kind, card: word.card }))));
@@ -507,6 +507,7 @@ watch(
         <template v-if="card.examples[0] && !concealed" #subtitle>
           <SentenceLookup v-if="revealed" :example="card.examples[0]" :can-translate="canTranslate" info-to="#clip-word-info" />
           <SentenceText v-else :example="card.examples[0]" :gap="typing" />
+          <p v-if="revealed && translation" class="clip-translation"><TranslatedSentence :translation="translation" /></p>
         </template>
       </SceneClip>
       <!-- Im Bild ist für die Erklärung eines Worts zu wenig Platz -->
@@ -554,7 +555,8 @@ watch(
           <SentenceLookup v-if="revealed" class="flash-sentence" :example="card.examples[0]" :can-translate="canTranslate" />
           <p v-else class="flash-sentence"><SentenceText :example="card.examples[0]" /></p>
         </template>
-        <p v-if="revealed && translation" class="flash-translation"><TranslatedSentence :translation="translation" /></p>
+        <!-- Mit Bild ist sie der zweite Untertitel -->
+        <p v-if="revealed && translation && !subtitled" class="flash-translation"><TranslatedSentence :translation="translation" /></p>
         <RouterLink
           v-if="revealed && card.examples[0]"
           :to="{ name: 'episode', params: { id: card.examples[0].mediaUnitId } }"
@@ -576,6 +578,9 @@ watch(
           <span class="muted">{{ t("Base form") }}</span>
           <FuriganaText class="flash-base-word" :text="card.baseForm" :reading="card.reading" />
           <span v-if="card.baseMeanings.length">{{ card.baseMeanings.slice(0, 3).join(", ") }}</span>
+        </p>
+        <p v-if="translation?.word && translation.word !== answer" class="flash-in-sentence">
+          <span class="muted">{{ t("In this sentence") }}</span> <strong :lang="nativeLanguage">{{ translation.word }}</strong>
         </p>
         <p v-if="card.grammar" class="grammar">{{ grammarText(card.grammar) }}</p>
         <p v-if="translationError" class="muted hint">{{ t("No translation of the sentence: {translationError}", { translationError }) }}</p>

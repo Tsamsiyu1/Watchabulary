@@ -1927,6 +1927,10 @@ a.button.disabled {
   margin: 0 0 0.5rem;
 }
 
+.flash-in-sentence {
+  margin: 0 0 0.5rem;
+}
+
 .flash-base-word {
   font-size: 1.6rem;
 }
@@ -2849,6 +2853,13 @@ button.play {
 
 .clip-large .clip-subtitle {
   font-size: 1.5rem;
+}
+
+/* Zweiter Untertitel: der übersetzte Satz */
+.clip-translation {
+  margin: 0.15rem 0 0;
+  font-size: 0.8em;
+  line-height: 1.5;
 }
 
 .clip-subtitle [lang] {
