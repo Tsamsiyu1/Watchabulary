@@ -2,8 +2,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
 import { lemmaMeanings, lemmas, occurrences, subtitles, wordForms } from "../db/schema.js";
-import { pickMeanings, type LearningLanguage } from "../languages.js";
+import { pickMeanings, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
+import { settleWords } from "./ai-words.js";
 import { CorrectionError, correctWord } from "./corrections.js";
 import { dismissReports } from "./reports.js";
 import type { WordChange, WordFile, WordKey, WordReassignment } from "./word-file.js";
@@ -35,6 +36,8 @@ export interface WordImportResult {
   /** Fundstellen, die zu einem anderen Wort kommen */
   moved: number;
   unchanged: number;
+  /** So viele Wörter haben auf eine KI gewartet und sind damit geprüft, auch unveränderte */
+  answered: number;
   skipped: Record<SkipReason, number>;
   changes: ImportedChange[];
   skippedWords: { baseForm: string; reason: SkipReason }[];
@@ -53,8 +56,16 @@ class Preview extends Error {}
 /**
  * Übernimmt Änderungen aus einer Datei. Ohne `apply` läuft alles genauso ab und wird danach zurückgenommen, die Vorschau
  * zeigt also, was wirklich passiert. Neue Wörter legt nur "reassign" an, der Lernstand bleibt immer erhalten.
+ *
+ * Mit `settle` warten die Wörter danach nicht mehr auf eine KI: bei Korrekturen alle, die darin stehen, bei einem Export
+ * nur die geänderten, denn er enthält auch alles, was niemand geprüft hat.
  */
-export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { apply }: { apply: boolean }): Promise<WordImportResult> {
+export async function importWords(
+  db: Db,
+  toolsFor: ToolsFor,
+  file: WordFile,
+  { apply, settle }: { apply: boolean; settle?: NativeLanguage },
+): Promise<WordImportResult> {
   // Vor der Transaktion, das Laden kann dauern
   const tools = new Map<LearningLanguage, Awaited<ReturnType<ToolsFor>>>();
   for (const { language } of file.reassignments) if (!tools.has(language)) tools.set(language, await toolsFor(language));
@@ -66,6 +77,7 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
     restored: 0,
     moved: 0,
     unchanged: 0,
+    answered: 0,
     skipped: { unknown: 0, changed: 0, places: 0 },
     changes: [],
     skippedWords: [],
@@ -77,6 +89,9 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
   const show = (change: Partial<ImportedChange> & Pick<ImportedChange, "baseForm" | "action">, note?: string) => {
     if (result.changes.length < IMPORT_SHOWN) result.changes.push({ reading: null, meanings: null, target: null, places: 0, ...change, note: note || null });
   };
+
+  /** Wörter, für die diese Datei gilt, auch wenn sie nichts mehr ändert */
+  const settled = new Set<number>();
 
   try {
     await db.transaction(async (tx) => {
@@ -91,7 +106,10 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
         const { moved, done, missing } = await reassign(tx, tools.get(item.language)!, word, item);
         result.moved += moved;
         if (missing) skip(item.baseForm, "places", missing);
-        else if (!moved && done) result.unchanged++;
+        else {
+          settled.add(word.id);
+          if (!moved && done) result.unchanged++;
+        }
         if (moved) show({ baseForm: item.baseForm, action: "reassign", target: item.target.baseForm, places: moved }, item.note);
       }
 
@@ -107,6 +125,7 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
         const plan = planChange(item, word, current.get(word.id) ?? new Map());
         if (!plan) {
           result.unchanged++;
+          if (file.native) settled.add(word.id);
           continue;
         }
         const { previous } = item;
@@ -124,6 +143,7 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
           if (after.length) await tx.insert(lemmaMeanings).values(after.map((meaning, position) => ({ lemmaId: word.id, language, meaning, position }))).run();
         }
         reported.push(word.id);
+        settled.add(word.id);
 
         if (removed === true) result.removed++;
         else if (removed === false) result.restored++;
@@ -140,6 +160,13 @@ export async function importWords(db: Db, toolsFor: ToolsFor, file: WordFile, { 
       }
       // Wie beim Bearbeiten von Hand sind Meldungen damit erledigt
       for (let i = 0; i < reported.length; i += 500) await dismissReports(tx, reported.slice(i, i + 500));
+      if (settle) {
+        for (const key of file.checked ?? []) {
+          const word = words.get(keyOf(key));
+          if (word) settled.add(word.id);
+        }
+        result.answered = await settleWords(tx, settled, file.native ?? settle);
+      }
       if (!apply) throw new Preview();
     });
   } catch (error) {

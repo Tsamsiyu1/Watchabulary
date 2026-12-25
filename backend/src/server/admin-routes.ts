@@ -17,7 +17,7 @@ import { getServerStats } from "../stats/server-stats.js";
 import { timeZoneFrom } from "../stats/stats.js";
 import { syncStudies } from "../study/studies.js";
 import type { WordProcessor } from "../vocabulary/process-words.js";
-import { aiWordStatus, chooseAiWords, dropChosenWords, exportAiWords, finishAiWords, readAiAnswer } from "../vocabulary/ai-words.js";
+import { aiWordStatus, chooseAiWords, dropChosenWords, exportAiWords, finishAiWords, markChecked, readAiAnswer } from "../vocabulary/ai-words.js";
 import { correctablePos, CorrectionError, correctWord, previewCorrection } from "../vocabulary/corrections.js";
 import { dismissReports } from "../vocabulary/reports.js";
 import { exportScopeSchema, scopeExists } from "../vocabulary/export-scope.js";
@@ -66,6 +66,8 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     words: WordProcessor;
     /** Wörter, die auf eine KI warten, ohne sie verarbeiten */
     processWaiting: (filter: { language: LearningLanguage }) => Promise<void>;
+    /** Neue Wörter ab der höchsten ID davor zu DeepL, soweit sie keine Bedeutung haben */
+    processNew: (language: LearningLanguage, after: number) => Promise<void>;
     autoImport: AutoImport;
     /** Woher Altersfreigaben kommen */
     ratingSources: () => RatingSources;
@@ -168,7 +170,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       const file = await request.file({ limits: { fileSize: MAX_WORD_FILE_BYTES } });
       if (!file) return reply.code(400).send({ error: "No file uploaded" });
       const apply = request.query.apply === "true";
-      const result = await importWords(db, toolsFor, await readWordFile(await file.toBuffer()), { apply });
+      const result = await importWords(db, toolsFor, await readWordFile(await file.toBuffer()), { apply, settle: await getNativeLanguage(db, request.userId) });
       // Neue Bedeutungen machen Wörter lernbar
       if (apply) await syncStudies(db);
       return result;
@@ -218,6 +220,15 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
         skipped: { ...result.skipped, notNew: count("notNew"), invalid: count("invalid") },
         skippedWords: [...result.skippedWords, ...skipped.slice(0, IMPORT_SHOWN)],
       };
+    }),
+  );
+
+  /** Hakt wartende Wörter ab, die schon woanders geprüft wurden, alle oder die eines Titels oder einer Folge */
+  app.post("/api/admin/words/ai/checked", (request, reply) =>
+    run(reply, async () => {
+      const { language } = z.object({ language: languageSchema }).parse(request.body);
+      const scope = exportScopeSchema.parse(request.body);
+      return { checked: await markChecked(db, language, await getNativeLanguage(db, request.userId), deps.processNew, scope) };
     }),
   );
 

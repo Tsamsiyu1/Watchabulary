@@ -189,14 +189,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return result;
   };
   /** Ohne KI weiter: wie nach einem Import ohne Warten */
-  const processWaiting = async (filter: { language?: LearningLanguage; before?: number }) =>
-    releaseAiWords(
-      db,
-      async (language, after) => {
-        if ((await toolsFor(language)).dictionary) await words.processNew(language, after);
-      },
-      filter,
-    );
+  const processNew = async (language: LearningLanguage, after: number) => {
+    if ((await toolsFor(language)).dictionary) await words.processNew(language, after);
+  };
+  const processWaiting = (filter: { language?: LearningLanguage; before?: number }) => releaseAiWords(db, processNew, filter);
   /** Lesungen über dem Satz einer Lernkarte */
   const withFurigana = async <T extends { text: string }>(userId: number, examples: T[]) => {
     const { tokenizer } = await toolsFor(await getLearningLanguage(db, userId));
@@ -1010,6 +1006,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     translator,
     words,
     processWaiting,
+    processNew,
     autoImport,
     get deepl() {
       return deps.deepl ?? null;

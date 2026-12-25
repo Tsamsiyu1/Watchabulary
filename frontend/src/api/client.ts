@@ -460,8 +460,8 @@ export interface WordImportResult {
   restored: number;
   moved: number;
   unchanged: number;
-  /** Nur bei Antworten einer KI: so viele Wörter sind damit erledigt, auch unveränderte */
-  answered?: number;
+  /** So viele Wörter haben auf eine KI gewartet und sind damit geprüft, auch unveränderte */
+  answered: number;
   skipped: Partial<Record<WordSkipReason, number>>;
   /** Höchstens die ersten 200 */
   changes: WordImportChange[];
@@ -1033,6 +1033,9 @@ export const api = {
     download(`/api/admin/words/ai/export?${new URLSearchParams({ language, ...scopeQuery(scope), offset: String(offset), ...(limit ? { limit: String(limit) } : {}) })}`),
   importAiWords: (answer: string, apply: boolean) =>
     request<WordImportResult>("/api/admin/words/ai/import", json("POST", { answer, apply })),
+  /** Wartende Wörter abhaken, die schon woanders geprüft wurden */
+  markAiWordsChecked: (language: LearningLanguage, scope: StudyTarget | null) =>
+    request<{ checked: number }>("/api/admin/words/ai/checked", json("POST", { language, ...scopeQuery(scope) })),
   releaseAiWords: (language: LearningLanguage) => request<void>(`/api/admin/words/ai?language=${language}`, { method: "DELETE" }),
   exportWords: (scope?: StudyTarget | null) => download(`/api/admin/words/export?${new URLSearchParams(scopeQuery(scope))}`),
   importWords: (file: File, apply: boolean) => {

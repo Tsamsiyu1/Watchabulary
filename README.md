@@ -329,6 +329,8 @@ Under "Server settings" → "Words" → "Export and import words", an admin down
 
 `meanings` replaces the meanings in the language `native`; the other languages stay, and so does the reading if `reading` is missing. With `previous` (the meanings the correction is based on), words changed in the meantime are skipped. `reassign` moves places to another word, like the correction by hand; `before` and `after` are the letters added on either side. Words are found by language, base form and part of speech, places by sentence and position. Learning progress is always kept.
 
+Words waiting for an AI (see below) count as checked once corrections that name them are applied, even if nothing changes anymore. A file can also list words that were checked and are right: `"checked": [{ "baseForm": "猫", "pos": "NOUN" }]`. From an export, only the words it changes count. Words without a meaning in the language `native` keep waiting.
+
 ### Checking words with an AI
 
 With "Hold back new words after an import" (at the top of "Server settings" → "Import"), words that did not exist on the server before wait for an AI instead of going to DeepL (`backend/src/vocabulary/ai-words.ts`). This applies to every import, including automatic ones. The words already have their meaning from the dictionary and can be learned in the meantime.
@@ -340,6 +342,8 @@ With "Hold back new words after an import" (at the top of "Server settings" → 
 The answer has one JSON object per line: `{"id":1,"word":"犬","meanings":["Hund"]}`, `"ok":true` if the dictionary is right, `"remove":true` for what isn't a word, or `"fix"` for wrongly split words. The server only accepts words that are waiting and whose `id` and `word` match. Everything else on the server stays as it is. Words the AI left out keep waiting. A corrected split also applies to all places with the same letters and to later imports (`word_corrections`).
 
 "Check words that are already there" adds existing words of a show, season, episode, movie or book (or all of them) to the waiting words. Nothing changes for them until you apply an answer, and they wait without a time limit. The server remembers which words an AI has checked, per language of the meanings, and leaves them out next time. With "Only add missing meanings", only words without a meaning in your own language are added. If one gets a meaning in the meantime, it stops waiting and no answer changes it anymore.
+
+"Mark words as checked" is for words that were checked elsewhere, for example those a file with corrections doesn't name because they were right. It applies to the selected title, season or episode. DeepL then translates new words that have no meaning at all.
 
 If no answer for new words comes within 7 days of the last import, or with "Process them without an AI now", the words are processed as usual: DeepL translates those without a meaning.
 
@@ -700,6 +704,7 @@ rest:
 | `GET` | `/api/admin/words/ai/export?language=&offset=&limit=&media=&season=&unit=` | Waiting words with instructions for the AI as a text file (admins only) |
 | `POST` | `/api/admin/words/ai` | Let an AI check existing words too: `{ language, media, season, unit, onlyMissing }`, all words of the language without a selection (admins only) |
 | `POST` | `/api/admin/words/ai/import` | Answer from the AI: `{ answer, apply }`, without `apply` only a preview (admins only) |
+| `POST` | `/api/admin/words/ai/checked` | Mark waiting words as checked: `{ language, media, season, unit }` (admins only) |
 | `DELETE` | `/api/admin/words/ai?language=&chosen=` | Process new words without an AI, with `chosen=true` only take existing words out again (admins only) |
 | `GET` | `/api/admin/words/:id/scene?previous=` | Random video scene for the word, if possible not the subtitle line `previous` (admins only) |
 | `GET` | `/api/admin/words/processing?language=` | Processing status of all words and estimated DeepL usage (admins only) |
