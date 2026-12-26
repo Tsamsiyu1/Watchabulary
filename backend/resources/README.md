@@ -38,3 +38,14 @@ Lizenz: [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Diese D
 
 Neu bauen aus einem Klon von [KanjiVG/kanjivg](https://github.com/KanjiVG/kanjivg):
 `npm run build:kanjivg -w backend -- /pfad/zu/kanjivg`
+
+## german-verbs.csv
+
+Partizip, dritte Person, trennbare Vorsilbe und Befehl von 8376 deutschen Verben, für die Übersetzung japanischer Formen.
+
+Quelle: [german-verbs-dict](https://www.npmjs.com/package/german-verbs-dict) 3.4.0 von Ludan Stoecklé, aus dem
+[german-pos-dict](https://github.com/languagetool-org/german-pos-dict) (LanguageTool, Morphy von Wolfgang Lezius, korrekturen.de).
+Lizenz: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Diese Datei ist eine Bearbeitung
+(nur die genannten Formen, in neuer Rechtschreibung) und steht unter derselben Lizenz.
+
+Neu bauen aus dem entpackten Paket: `npm run build:german-verbs -w backend -- /pfad/zu/german-verbs-dict/dist/verbs.json`

@@ -1,4 +1,6 @@
 import { MEANING_LANGUAGES, pickMeanings, type NativeLanguage } from "../languages.js";
+import { COPULA, GRAMMATICAL, RESULT, STATIVE, type FormInput } from "./form-rules.js";
+import { germanFormMeanings } from "./german-form-meaning.js";
 import { pastParticiple, pastTense, presentParticiple } from "../lib/english/conjugate.js";
 
 /**
@@ -6,13 +8,6 @@ import { pastParticiple, pastTense, presentParticiple } from "../lib/english/con
  * von してくれません wird "won't do (for me)". Rein nach Regeln, von innen nach
  * außen, so wie die Endungen im Japanischen aneinanderhängen.
  */
-export interface FormInput {
-  surface: string;
-  baseForm: string;
-  pos: string;
-  /** Merkmale aus lib/japanese/grammar.ts, in der Reihenfolge des Textes */
-  grammar: readonly string[];
-}
 
 /** Verb und was dahinter steht (mit Leerzeichen). `can` steht für "be able to". */
 interface Phrase {
@@ -20,9 +15,6 @@ interface Phrase {
   rest: string;
   can?: boolean;
 }
-
-/** だ, です und ihre Kurzformen */
-const COPULA = new Set(["だ", "です", "っす", "じゃ"]);
 
 type Tense = "present" | "past";
 
@@ -40,15 +32,6 @@ function finite(p: Phrase, tense: Tense, negative: boolean, refuses = false): st
   if (negative) return `${past ? "didn't" : refuses ? "won't" : "don't"} ${p.verb}${p.rest}`;
   return past ? `${pastTense(p.verb)}${p.rest}` : `${p.verb}${p.rest}`;
 }
-
-/** 〜ている ist hier ein Zustand, den Englisch mit der einfachen Form ausdrückt: 知っている = know */
-const STATIVE = new Set(["知る", "しる", "分かる", "わかる", "解る", "判る", "持つ", "もつ", "似る", "違う", "ちがう", "思う", "おもう", "信じる", "信ずる", "愛する"]);
-/** 〜ている ist hier das Ergebnis einer Veränderung: 死んでいる = has died */
-const RESULT = new Set(
-  "死ぬ 来る くる 行く いく 落ちる 入る 出る なる 成る 帰る 着く 開く 閉まる 止まる 変わる 終わる 始まる 残る 消える 壊れる 割れる 決まる 起きる 倒れる 折れる 切れる 外れる 縮む 減る 増える 付く 汚れる 慣れる 疲れる 亡くなる 遅れる".split(" "),
-);
-/** Eher Grammatik als Vokabel, eine gebeugte Übersetzung ergäbe keinen Sinn */
-const GRAMMATICAL = new Set(["よう", "みたい", "そう", "ふう", "こんな", "そんな", "あんな", "どんな"]);
 
 /** Feste Wendungen, deren Bedeutung sich nicht aus den Teilen ergibt. */
 function fixedExpression({ surface, baseForm, grammar }: FormInput): string[] {
@@ -229,26 +212,6 @@ export function formMeanings(input: FormInput, meanings: readonly string[]): str
   return all.length ? all : [...meanings];
 }
 
-/** Was germanCopula ausdrücken kann. Andere Merkmale lassen die Bedeutung, wie sie ist. */
-const GERMAN_TAGS = new Set(["negative", "past", "polite", "copula", "conjecture", "hearsay", "conditional", "teForm"]);
-
-/**
- * だ auf Deutsch: Ohne das stünde bei じゃない "ist", also das Gegenteil. Andere Wörter bleiben auf Deutsch
- * bei der Grundform. Gibt die Bedeutungen unverändert zurück, wenn keine davon "sein" ist.
- */
-function germanCopula({ baseForm, pos, grammar }: FormInput, meanings: readonly string[]): string[] {
-  const has = (tag: string) => grammar.includes(tag);
-  const changes = ["negative", "past", "conjecture", "hearsay", "conditional"].some(has);
-  if (pos !== "VERB" || !COPULA.has(baseForm) || !changes || !grammar.every((tag) => GERMAN_TAGS.has(tag))) return [...meanings];
-  if (!meanings.some((meaning) => /^(sein|ist|sind|bin|bist)(?=$|[ ,;(])/.test(meaning))) return [...meanings];
-
-  const extras = [has("hearsay") && "anscheinend", has("conjecture") && "wohl", has("negative") && "nicht"].filter(Boolean);
-  return (has("past") ? ["war", "waren"] : ["ist", "sind"]).map((verb) => {
-    if (has("conditional")) return ["wenn …", ...extras, verb].join(" ");
-    return [verb, ...extras, ...(has("teForm") ? ["und …"] : [])].join(" ");
-  });
-}
-
 /** Zeigt pickMeanings hier englische Bedeutungen? */
 const isEnglish = (all: readonly { language: string }[], native: NativeLanguage): boolean =>
   all.some((m) => m.language === MEANING_LANGUAGES.en) && (native === "en" || !all.some((m) => m.language === MEANING_LANGUAGES[native]));
@@ -257,5 +220,5 @@ const isEnglish = (all: readonly { language: string }[], native: NativeLanguage)
 export function nativeFormMeanings(input: FormInput, all: readonly { language: string; meaning: string }[], native: NativeLanguage): string[] {
   const base = pickMeanings(all, native);
   if (isEnglish(all, native)) return formMeanings(input, base);
-  return native === "de" ? germanCopula(input, base) : base;
+  return native === "de" ? germanFormMeanings(input, base) : base;
 }

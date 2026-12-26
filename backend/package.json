@@ -1,6 +1,6 @@
 {
   "name": "@watchabulary/backend",
-  "version": "0.27.1",
+  "version": "0.28.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "import": "tsx src/cli/import-srt.ts",
     "import:srt": "tsx src/cli/import-srt.ts",
     "build:kanjivg": "tsx src/cli/build-kanjivg.ts",
+    "build:german-verbs": "tsx src/cli/build-german-verbs.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/cli/migrate.ts",
     "db:copy-to-postgres": "tsx src/cli/copy-to-postgres.ts",
