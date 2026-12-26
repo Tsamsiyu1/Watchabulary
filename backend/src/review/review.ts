@@ -24,8 +24,8 @@ import { formatGrammar } from "../lib/japanese/grammar.js";
 import { isStudied } from "../study/studied.js";
 import { inLearningLanguage, inOwnList, isVisible, occursVisibly } from "../users/access.js";
 import { getNativeLanguage, getNewCardOrder } from "../users/settings.js";
-import { FUNCTION_WORD_POS, isEnglish } from "../vocabulary/episode-vocabulary.js";
-import { formMeanings } from "../vocabulary/form-meaning.js";
+import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
+import { nativeFormMeanings } from "../vocabulary/form-meaning.js";
 import { jlptLevelsFor } from "../vocabulary/jlpt.js";
 import { cardStateOf, lemmaIsLearnable, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
 import { easiestSentences } from "./new-words.js";
@@ -789,10 +789,10 @@ async function describeCard(
   const base = pickMeanings(allMeanings, native);
   // Ohne Eintrag im Wörterbuch gilt die Bedeutung aus der Liste
   const onlyInList = base.length ? undefined : inLists.find((entry) => entry.meanings);
-  const inflected = form && lemma.language === "ja" && isEnglish(allMeanings, native);
+  const inflected = form && lemma.language === "ja";
   const meanings =
     onlyInList?.meanings ??
-    (inflected ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base);
+    (inflected ? nativeFormMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, allMeanings, native) : base);
 
   const card = stored ? reviveCard(stored) : scheduler.newCard({ now: options.now });
   const intervals = {} as Record<keyof typeof ratings, string>;

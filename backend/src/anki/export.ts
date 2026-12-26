@@ -8,8 +8,7 @@ import { formatGrammar } from "../lib/japanese/grammar.js";
 import { sourceLabel, type SourceUnit } from "../review/review.js";
 import { isVisible } from "../users/access.js";
 import { getNativeLanguage } from "../users/settings.js";
-import { isEnglish } from "../vocabulary/episode-vocabulary.js";
-import { formMeanings } from "../vocabulary/form-meaning.js";
+import { nativeFormMeanings } from "../vocabulary/form-meaning.js";
 import { levelName } from "../vocabulary/jlpt.js";
 import { targetIsLearnable } from "../vocabulary/learnable.js";
 import { ankiText, escapeHtml } from "./furigana.js";
@@ -99,8 +98,8 @@ export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number,
     const bold = example && { start: example.start, end: example.end };
     const all = meanings.get(lemma.id) ?? [];
     const base = pickMeanings(all, native);
-    // Die Regeln beugen nur englische Übersetzungen japanischer Formen
-    const inflected = form && language === "ja" && isEnglish(all, native);
+    // Die Regeln beugen nur japanische Formen
+    const inflected = form && language === "ja";
     const level = levels.get(lemma.id);
     const baseForm = ankiText(lemma.baseForm, { furigana: readingOf(lemma.baseForm, lemma.reading) });
     notes.push({
@@ -112,7 +111,7 @@ export async function ankiNotes(db: Db, tokenizer: TextAnalyzer, userId: number,
           ? // Im Satz ist die Lesung sicherer als beim Wort allein
             ankiText(word, { furigana: sentence && bold ? within(sentence, bold) : tokenizer.furigana(word) })
           : baseForm,
-        Meaning: (inflected ? formMeanings({ surface: word, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base).map(escapeHtml).join("<br>"),
+        Meaning: (inflected ? nativeFormMeanings({ surface: word, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, all, native) : base).map(escapeHtml).join("<br>"),
         "Base form": word === lemma.baseForm ? "" : baseForm,
         Grammar: form?.grammar.length ? escapeHtml(formatGrammar(form.grammar)) : "",
         Sentence: example ? ankiText(example.text, { bold }) : "",

@@ -1,3 +1,4 @@
+import { MEANING_LANGUAGES, pickMeanings, type NativeLanguage } from "../languages.js";
 import { pastParticiple, pastTense, presentParticiple } from "../lib/english/conjugate.js";
 
 /**
@@ -19,6 +20,9 @@ interface Phrase {
   rest: string;
   can?: boolean;
 }
+
+/** だ, です und ihre Kurzformen */
+const COPULA = new Set(["だ", "です", "っす", "じゃ"]);
 
 type Tense = "present" | "past";
 
@@ -201,7 +205,7 @@ export function formMeanings(input: FormInput, meanings: readonly string[]): str
       result = [finish({ verb: "be", rest: " there" }, negated), finish({ verb: "have", rest: "" }, negated)];
     } else result = meanings.map((m) => finish({ verb: "be", rest: ` ${m}` }, input));
   } else if (pos === "VERB") {
-    const isCopula = ["だ", "です", "っす", "じゃ"].includes(baseForm);
+    const isCopula = COPULA.has(baseForm);
     // な, に, で, じゃ: für sich allein nur Bindeglieder
     if (isCopula && grammar.every((tag) => ["copula", "attributive", "adverbial", "stem", "teForm"].includes(tag))) return [...meanings];
     result = meanings.flatMap((meaning) => {
@@ -223,4 +227,35 @@ export function formMeanings(input: FormInput, meanings: readonly string[]): str
 
   const all = [...new Set([...fixedExpression(input), ...result])];
   return all.length ? all : [...meanings];
+}
+
+/** Was germanCopula ausdrücken kann. Andere Merkmale lassen die Bedeutung, wie sie ist. */
+const GERMAN_TAGS = new Set(["negative", "past", "polite", "copula", "conjecture", "hearsay", "conditional", "teForm"]);
+
+/**
+ * だ auf Deutsch: Ohne das stünde bei じゃない "ist", also das Gegenteil. Andere Wörter bleiben auf Deutsch
+ * bei der Grundform. Gibt die Bedeutungen unverändert zurück, wenn keine davon "sein" ist.
+ */
+function germanCopula({ baseForm, pos, grammar }: FormInput, meanings: readonly string[]): string[] {
+  const has = (tag: string) => grammar.includes(tag);
+  const changes = ["negative", "past", "conjecture", "hearsay", "conditional"].some(has);
+  if (pos !== "VERB" || !COPULA.has(baseForm) || !changes || !grammar.every((tag) => GERMAN_TAGS.has(tag))) return [...meanings];
+  if (!meanings.some((meaning) => /^(sein|ist|sind|bin|bist)(?=$|[ ,;(])/.test(meaning))) return [...meanings];
+
+  const extras = [has("hearsay") && "anscheinend", has("conjecture") && "wohl", has("negative") && "nicht"].filter(Boolean);
+  return (has("past") ? ["war", "waren"] : ["ist", "sind"]).map((verb) => {
+    if (has("conditional")) return ["wenn …", ...extras, verb].join(" ");
+    return [verb, ...extras, ...(has("teForm") ? ["und …"] : [])].join(" ");
+  });
+}
+
+/** Zeigt pickMeanings hier englische Bedeutungen? */
+const isEnglish = (all: readonly { language: string }[], native: NativeLanguage): boolean =>
+  all.some((m) => m.language === MEANING_LANGUAGES.en) && (native === "en" || !all.some((m) => m.language === MEANING_LANGUAGES[native]));
+
+/** Bedeutungen einer japanischen Form in der eigenen Sprache, gebeugt, soweit die Regeln das können. */
+export function nativeFormMeanings(input: FormInput, all: readonly { language: string; meaning: string }[], native: NativeLanguage): string[] {
+  const base = pickMeanings(all, native);
+  if (isEnglish(all, native)) return formMeanings(input, base);
+  return native === "de" ? germanCopula(input, base) : base;
 }

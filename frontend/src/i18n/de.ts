@@ -992,6 +992,7 @@ const texts = {
   "Show more ({left} left)": "Mehr anzeigen (noch {left})",
   "To get suggestions, set up {link}.": "Für Vorschläge richte {link} ein.",
   "{bold} (reported by {user})": "{bold} (gemeldet von {user})",
+  "Reported in the form {form}. All forms of {word} are listed here together.": "Gemeldet in der Form {form}. Hier stehen alle Formen von {word} zusammen.",
   "All words": "Alle Wörter",
   "Needs attention": "Zu prüfen",
   Removed: "Entfernt",

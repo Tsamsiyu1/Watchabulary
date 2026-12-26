@@ -10,11 +10,11 @@ import {
   wordForms,
   type LearningMode,
 } from "../db/schema.js";
-import { DEFAULT_NATIVE_LANGUAGE, MEANING_LANGUAGES, pickMeanings, type LearningLanguage, type NativeLanguage } from "../languages.js";
+import { DEFAULT_NATIVE_LANGUAGE, pickMeanings, type LearningLanguage, type NativeLanguage } from "../languages.js";
 import { ENGLISH_FUNCTION_POS } from "../lib/english/word-list.js";
 import { formatGrammar } from "../lib/japanese/grammar.js";
 import { getNativeLanguage } from "../users/settings.js";
-import { formMeanings } from "./form-meaning.js";
+import { nativeFormMeanings } from "./form-meaning.js";
 import { jlptLevelsFor } from "./jlpt.js";
 import { stageOf, type Stage } from "./learnable.js";
 
@@ -176,17 +176,13 @@ export async function addMeanings(db: Db, mode: LearningMode, items: Described[]
   for (const item of items) {
     const all = meanings.get(item.lemmaId) ?? [];
     item.meanings = pickMeanings(all, native);
-    if (mode === "form" && all[0]?.wordLanguage === "ja" && isEnglish(all, native)) {
+    if (mode === "form" && all[0]?.wordLanguage === "ja") {
       const base = item.meanings;
-      item.meanings = formMeanings({ surface: item.text, baseForm: item.baseForm, pos: item.pos, grammar: item.tags }, base);
+      item.meanings = nativeFormMeanings({ surface: item.text, baseForm: item.baseForm, pos: item.pos, grammar: item.tags }, all, native);
       if (item.meanings.join() !== base.join()) item.baseMeanings = base;
     }
   }
 }
-
-/** Zeigt pickMeanings hier englische Bedeutungen? Nur die lassen sich beugen. */
-export const isEnglish = (all: readonly { language: string }[], native: NativeLanguage): boolean =>
-  all.some((m) => m.language === MEANING_LANGUAGES.en) && (native === "en" || !all.some((m) => m.language === MEANING_LANGUAGES[native]));
 
 /** Anzahl der Vokabeln einer Episode im jeweiligen Modus. */
 export async function countEpisodeVocabulary(db: Db, mediaUnitId: number, mode: LearningMode): Promise<number> {
