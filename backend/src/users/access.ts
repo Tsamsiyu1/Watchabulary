@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { Db } from "../db/index.js";
 import { DEFAULT_LEARNING_LANGUAGE } from "../languages.js";
-import { media, mediaUnits, serverSettings, subtitles, userLibraries, users, userTitles } from "../db/schema.js";
+import { libraries, media, mediaUnits, serverSettings, subtitles, userLibraries, users, userTitles } from "../db/schema.js";
 
 /**
  * Was ein Nutzer sehen und tun darf. Ein Titel ist sichtbar, wenn seine Bibliothek erlaubt ist und die Altersfreigabe passt.
@@ -11,8 +11,8 @@ import { media, mediaUnits, serverSettings, subtitles, userLibraries, users, use
  * Lernsprache des Nutzers ist.
  */
 export interface Access {
-  /** media.type der erlaubten Bibliotheken, null = alle, auch künftige */
-  libraries: string[] | null;
+  /** IDs der erlaubten Bibliotheken, null = alle, auch künftige */
+  libraries: number[] | null;
   maxAge: number | null;
   /** Mit maxAge: auch Titel ohne Altersfreigabe */
   allowUnrated: boolean;
@@ -26,7 +26,7 @@ export interface Access {
 export const MAX_AGE = 21;
 
 export const accessSchema = z.object({
-  libraries: z.array(z.string().min(1).max(100)).max(100).nullable(),
+  libraries: z.array(z.int().positive()).max(1000).nullable(),
   maxAge: z.int().min(0).max(MAX_AGE).nullable(),
   allowUnrated: z.boolean(),
   titles: z.array(z.object({ mediaId: z.int().positive(), allowed: z.boolean() })).max(10_000),
@@ -53,7 +53,7 @@ const visibleMedia = (userId: number, inLanguage: boolean): SQL => sql`(
   LEFT JOIN user_titles vt ON vt.user_id = vu.id AND vt.media_id = vm.id
   WHERE ${inLanguage ? sql`vm.language = ${learningLanguageOf("vu")} AND` : sql``} (vu.is_admin OR CASE
     WHEN vt.media_id IS NOT NULL THEN vt.allowed
-    ELSE (vu.all_libraries OR EXISTS (SELECT 1 FROM user_libraries vl WHERE vl.user_id = vu.id AND vl.type = vm.type))
+    ELSE (vu.all_libraries OR EXISTS (SELECT 1 FROM user_libraries vl WHERE vl.user_id = vu.id AND vl.library_id = vm.library_id))
       AND (vu.max_age IS NULL OR CASE WHEN vm.age_rating IS NULL THEN vu.allow_unrated ELSE vm.age_rating <= vu.max_age END)
   END)
 )`;
@@ -107,7 +107,7 @@ export async function hasPermission(db: Db, userId: number, permission: "watchVi
 
 /** Zugriff aller Nutzer und wie viele Titel sie damit sehen */
 export async function listAccess(db: Db): Promise<Map<number, Access & { visibleTitles: number }>> {
-  const libraries = await db.select().from(userLibraries).orderBy(userLibraries.type).all();
+  const allowed = await db.select().from(userLibraries).orderBy(userLibraries.libraryId).all();
   const titles = await db.select().from(userTitles).orderBy(userTitles.mediaId).all();
   const rows = await db
     .select({
@@ -124,7 +124,7 @@ export async function listAccess(db: Db): Promise<Map<number, Access & { visible
   for (const { id, allLibraries, ...own } of rows) {
     const [{ count }] = await db.rows<{ count: number }>(sql`SELECT count(*) AS count FROM media m WHERE ${isAllowed(id, sql`m.id`)}`);
     result.set(id, {
-      libraries: allLibraries ? null : libraries.filter((row) => row.userId === id).map((row) => row.type),
+      libraries: allLibraries ? null : allowed.filter((row) => row.userId === id).map((row) => row.libraryId),
       ...own,
       titles: titles.filter((row) => row.userId === id).map(({ mediaId, allowed }) => ({ mediaId, allowed })),
       visibleTitles: count,
@@ -133,7 +133,7 @@ export async function listAccess(db: Db): Promise<Map<number, Access & { visible
   return result;
 }
 
-/** Ersetzt den Zugriff eines Nutzers. Titel, die es nicht mehr gibt, fallen weg. */
+/** Ersetzt den Zugriff eines Nutzers. Bibliotheken und Titel, die es nicht mehr gibt, fallen weg. */
 export async function setAccess(db: Db, userId: number, access: Access): Promise<boolean> {
   return await db.transaction(async (tx) => {
     const found = await tx
@@ -151,14 +151,21 @@ export async function setAccess(db: Db, userId: number, access: Access): Promise
     if (!found) return false;
     await tx.delete(userLibraries).where(eq(userLibraries.userId, userId)).run();
     await tx.delete(userTitles).where(eq(userTitles.userId, userId)).run();
-    const types = [...new Set(access.libraries ?? [])];
-    if (types.length) await tx.insert(userLibraries).values(types.map((type) => ({ userId, type }))).run();
+    const allowed = await existingLibraries(tx, access.libraries);
+    if (allowed?.length) await tx.insert(userLibraries).values(allowed.map((libraryId) => ({ userId, libraryId }))).run();
     const titles = await existingTitles(tx, access.titles);
     for (let i = 0; i < titles.length; i += 500) {
       await tx.insert(userTitles).values(titles.slice(i, i + 500).map((title) => ({ ...title, userId }))).run();
     }
     return true;
   });
+}
+
+/** Jede Bibliothek einmal und nur solche, die es gibt */
+async function existingLibraries(db: Db, ids: Access["libraries"]): Promise<Access["libraries"]> {
+  if (!ids) return null;
+  const known = await db.select({ id: libraries.id }).from(libraries).orderBy(libraries.id).all();
+  return known.flatMap(({ id }) => (ids.includes(id) ? [id] : []));
 }
 
 /** Jeden Titel einmal und nur solche, die es gibt */
@@ -177,7 +184,7 @@ export async function getDefaultAccess(db: Db): Promise<Access> {
   const row = await db.select().from(serverSettings).where(eq(serverSettings.key, DEFAULT_ACCESS)).get();
   if (!row) return INITIAL_ACCESS;
   const access = accessSchema.parse(row.value);
-  return { ...access, titles: await existingTitles(db, access.titles) };
+  return { ...access, libraries: await existingLibraries(db, access.libraries), titles: await existingTitles(db, access.titles) };
 }
 
 export async function setDefaultAccess(db: Db, access: Access): Promise<void> {

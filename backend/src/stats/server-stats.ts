@@ -1,8 +1,9 @@
 import { count, countDistinct, desc, eq, sql } from "drizzle-orm";
 
 import type { Db } from "../db/index.js";
-import { media, mediaUnits, subtitles, users } from "../db/schema.js";
+import { BOOK_UNIT, libraries, media, mediaUnits, subtitles, users } from "../db/schema.js";
 import type { LearningLanguage } from "../languages.js";
+import type { LibraryRef } from "../media/libraries.js";
 import { FUNCTION_WORD_POS } from "../vocabulary/episode-vocabulary.js";
 import { levelsOf } from "../vocabulary/jlpt.js";
 import { lemmaHasMeaning, stageOf } from "../vocabulary/learnable.js";
@@ -31,8 +32,8 @@ export interface ServerStats {
   library: {
     /** Untertitelzeilen */
     lines: number;
-    /** Je media.type, die häufigste Art zuerst. `units` sind Folgen, bei Filmen der Film selbst. */
-    types: { type: string; titles: number; units: number }[];
+    /** Je Bibliothek mit Titeln, die größte zuerst. Filme haben weder Folgen noch Kapitel. */
+    libraries: (LibraryRef & { titles: number; episodes: number; chapters: number })[];
   };
   /** `inMedia` wie in der JLPT-Übersicht, `learned` von mindestens einem Nutzer */
   jlpt: LevelCoverage[];
@@ -104,12 +105,21 @@ export async function getServerStats(db: Db, { timeZone, now = new Date() }: { t
       return { level, listTotal: lists.find(is)?.total ?? 0, inMedia: row?.inMedia ?? 0, learned: row?.learned ?? 0 };
     });
 
-  const types = await db
-    .select({ type: media.type, titles: countDistinct(media.id), units: count(mediaUnits.id) })
-    .from(media)
+  const unitsOf = (type: string) => sql<number>`count(*) FILTER (WHERE ${mediaUnits.type} = ${type})`;
+  const inLibraries = await db
+    .select({
+      id: libraries.id,
+      name: libraries.name,
+      type: libraries.type,
+      titles: countDistinct(media.id),
+      episodes: unitsOf("episode"),
+      chapters: unitsOf(BOOK_UNIT),
+    })
+    .from(libraries)
+    .innerJoin(media, eq(media.libraryId, libraries.id))
     .leftJoin(mediaUnits, eq(mediaUnits.mediaId, media.id))
-    .groupBy(media.type)
-    .orderBy(desc(countDistinct(media.id)), media.type)
+    .groupBy(libraries.id)
+    .orderBy(desc(countDistinct(media.id)), libraries.id)
     .all();
 
   const dayOf = learningDayIn(timeZone);
@@ -125,7 +135,7 @@ export async function getServerStats(db: Db, { timeZone, now = new Date() }: { t
 
   return {
     vocabulary,
-    library: { lines: (await db.select({ count: count() }).from(subtitles).get())?.count ?? 0, types },
+    library: { lines: (await db.select({ count: count() }).from(subtitles).get())?.count ?? 0, libraries: inLibraries },
     jlpt: coverage("ja"),
     cefr: coverage("en"),
     learning: {

@@ -209,6 +209,19 @@ export type AgeRatingSource = (typeof ageRatingSources)[number];
 export const BOOK = "book";
 export const BOOK_UNIT = "chapter";
 
+/**
+ * Bibliotheken, in die der Admin die Titel einsortiert. Sie bestimmen, was zusammen steht und wer es sieht. Was ein
+ * Titel ist (Serie, Film, Buch), steht unabhängig davon in media.type.
+ */
+export const libraries = sqliteTable("libraries", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** Leer bei den mitgelieferten, solange sie niemand umbenannt hat. Dann übersetzt das Frontend den Namen zu `type`. */
+  name: text("name"),
+  /** media.type, für den die Bibliothek beim Import vorgeschlagen wird. Leer bei selbst angelegten. */
+  type: text("type").unique(),
+  createdAt: createdAt(),
+});
+
 export const media = sqliteTable(
   "media",
   {
@@ -216,6 +229,8 @@ export const media = sqliteTable(
     title: text("title").notNull(),
     /** z. B. "anime", "series", "movie", "book" */
     type: text("type").notNull(),
+    /** Ist immer gesetzt. NOT NULL ließe sich in SQLite nur mit einer neuen Tabelle nachrüsten. */
+    libraryId: integer("library_id").references(() => libraries.id),
     language: text("language", { enum: learningLanguages }).notNull().default(DEFAULT_LEARNING_LANGUAGE),
     /** Serie bzw. Film in Jellyfin (für Poster) */
     jellyfinItemId: text("jellyfin_item_id"),
@@ -238,16 +253,18 @@ export const media = sqliteTable(
   (table) => [uniqueIndex("media_title_type_language_idx").on(table.title, table.type, table.language)],
 );
 
-/** Bibliotheken (media.type), die ein Nutzer sieht. Gilt nur ohne users.all_libraries. */
+/** Bibliotheken, die ein Nutzer sieht. Gilt nur ohne users.all_libraries. */
 export const userLibraries = sqliteTable(
   "user_libraries",
   {
     userId: integer("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    type: text("type").notNull(),
+    libraryId: integer("library_id")
+      .notNull()
+      .references(() => libraries.id, { onDelete: "cascade" }),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.type] })],
+  (table) => [primaryKey({ columns: [table.userId, table.libraryId] })],
 );
 
 /** Einzelne Titel, die ein Nutzer immer oder nie sieht. Geht vor Bibliothek und Altersfreigabe. */

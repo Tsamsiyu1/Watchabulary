@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { api, bookOrbitCoverUrl, type BookImportResult, type BookOrbitBook } from "../api/client";
+import { api, bookOrbitCoverUrl, type AdminLibrary, type BookImportResult, type BookOrbitBook } from "../api/client";
 
 import type { LearningLanguage } from "../languages";
+import { useTargetLibrary } from "../libraries";
+import LibrarySelect from "./LibrarySelect.vue";
 import { t } from "../i18n";
 
 /** Bücher aus BookOrbit suchen und importieren */
-const props = defineProps<{ language: LearningLanguage }>();
+const props = defineProps<{ language: LearningLanguage; libraries: AdminLibrary[] }>();
 const emit = defineEmits<{ imported: [BookImportResult] }>();
 
+const library = useTargetLibrary(() => props.libraries, () => "book");
 const search = ref("");
 const books = ref<BookOrbitBook[]>([]);
 const total = ref(0);
@@ -53,7 +56,7 @@ async function importBook(book: BookOrbitBook) {
   const { [book.id]: _, ...others } = failed.value;
   failed.value = others;
   try {
-    const result = await api.bookOrbitImport(props.language, book.id, replace);
+    const result = await api.bookOrbitImport(props.language, book.id, { replace, libraryId: library.value });
     book.mediaId = result.mediaId;
     emit("imported", result);
   } catch (e) {
@@ -86,6 +89,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 <template>
   <section class="card jellyfin-import">
     <h2>{{ t("Import from BookOrbit") }}</h2>
+    <div class="import-target">
+      <LibrarySelect v-model="library" :libraries="libraries" :label="t('Library for new books')" />
+    </div>
     <input v-model="search" type="search" :placeholder="t('Search title or author')" :aria-label="t('Search BookOrbit')" @input="onSearchInput" />
     <ul v-if="books.length" class="jf-results">
       <li v-for="book in books" :key="book.id" class="book-result">

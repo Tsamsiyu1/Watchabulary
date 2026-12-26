@@ -14,6 +14,7 @@ import {
   users,
   wordForms,
 } from "../src/db/schema.js";
+import { libraryForImport } from "../src/media/libraries.js";
 import { getServerStats } from "../src/stats/server-stats.js";
 import { HISTORY_DAYS } from "../src/stats/stats.js";
 import { createTestDb } from "./helpers/db.js";
@@ -41,7 +42,7 @@ async function addWord(baseForm: string, { pos = "NOUN", meaning = true, removed
 
 /** Eine Folge, in deren Zeilen je eine der Formen steht */
 async function addUnit(title: string, type: string, number: number, formIds: number[] = []) {
-  await db.insert(media).values({ title, type }).onConflictDoNothing().run();
+  await db.insert(media).values({ title, type, libraryId: await libraryForImport(db, type) }).onConflictDoNothing().run();
   const mediaId = (await db.select().from(media).all()).find((m) => m.title === title)!.id;
   const [unit] = await db.insert(mediaUnits).values({ mediaId, number, type: "episode" }).returning({ id: mediaUnits.id }).all();
   for (const [i, formId] of formIds.entries()) {
@@ -67,7 +68,7 @@ describe("Server-Statistik", () => {
   it("ist auf einem leeren Server null, aber vollständig", async () => {
     const result = await stats();
     expect(result.vocabulary).toEqual({ words: 0, forms: 0, withoutMeaning: 0, learned: 0, learning: 0 });
-    expect(result.library).toEqual({ lines: 0, types: [] });
+    expect(result.library).toEqual({ lines: 0, libraries: [] });
     expect(result.jlpt.map((row) => row.level)).toEqual([5, 4, 3, 2, 1]);
     expect(result.learning).toMatchObject({ users: 2, activeLast7Days: 0, activeLast30Days: 0, totalReviews: 0 });
     expect(result.learning.history).toHaveLength(HISTORY_DAYS);
@@ -111,9 +112,9 @@ describe("Server-Statistik", () => {
     expect(result.vocabulary).toEqual({ words: 4, forms: 5, withoutMeaning: 1, learned: 1, learning: 1 });
     expect(result.library).toEqual({
       lines: 8,
-      types: [
-        { type: "anime", titles: 1, units: 2 },
-        { type: "movie", titles: 1, units: 1 },
+      libraries: [
+        { id: 1, name: null, type: "anime", titles: 1, episodes: 2, chapters: 0 },
+        { id: 3, name: null, type: "movie", titles: 1, episodes: 1, chapters: 0 },
       ],
     });
     expect(result.jlpt.slice(0, 2)).toEqual([

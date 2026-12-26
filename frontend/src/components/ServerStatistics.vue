@@ -3,8 +3,9 @@ import { computed, onMounted, ref } from "vue";
 
 import { countLabel, api, type ServerStats } from "../api/client";
 import { learningLanguages, levelName, levelTest } from "../languages";
+import { libraryName } from "../libraries";
 import DayChart, { type ChartDay } from "./DayChart.vue";
-import { formatNumber, formatPercent, t, type MessageKey } from "../i18n";
+import { formatNumber, formatPercent, t } from "../i18n";
 
 /** Zahlen über alle Nutzer. Die eigenen stehen unter „Statistics“ in der Kopfzeile (StatsView). */
 const ranges = [30, 90] as const;
@@ -16,19 +17,13 @@ const range = ref<(typeof ranges)[number]>(30);
 /** Abgerundet, damit 100 % erst dasteht, wenn nichts mehr fehlt. Mehrere Wörter können zum selben Eintrag gehören, daher die Grenze. */
 const percent = (part: number, whole: number) => (whole ? Math.min(100, Math.floor((part / whole) * 100)) : 0);
 
-/** Name der Art, Einheit darunter. Beim Film ist beides dasselbe. */
-const typeNames: Record<string, [name: MessageKey, unit?: "episode" | "chapter"]> = {
-  anime: ["Anime", "episode"],
-  series: ["Series", "episode"],
-  drama: ["Drama|Dramas", "episode"],
-  movie: ["Movie|Movies"],
-  book: ["Book|Books", "chapter"],
-};
 const library = computed(() =>
-  (stats.value?.library.types ?? []).map(({ type, titles, units }) => {
-    const [name, unit] = typeNames[type] ?? [null, "episode"];
-    return { type, name: name ? t(name, { n: titles }) : type, titles, units: unit ? countLabel(units, unit) : "" };
-  }),
+  (stats.value?.library.libraries ?? []).map((library) => ({
+    id: library.id,
+    name: libraryName(library),
+    titles: library.titles,
+    units: [library.episodes && countLabel(library.episodes, "episode"), library.chapters && countLabel(library.chapters, "chapter")].filter(Boolean).join(" · "),
+  })),
 );
 
 /** Je Lernsprache, wie viele Wörter der Stufen in den Medien vorkommen. Ohne ein einziges Wort bleibt die Sprache weg. */
@@ -142,10 +137,10 @@ onMounted(async () => {
       </section>
 
       <section class="card">
-        <h2>{{ t("Library") }}</h2>
+        <h2>{{ t("Libraries") }}</h2>
         <p v-if="!library.length" class="muted">{{ t("Nothing imported yet.") }}</p>
         <dl v-else class="library-counts">
-          <div v-for="entry in library" :key="entry.type">
+          <div v-for="entry in library" :key="entry.id">
             <dt>{{ entry.name }}</dt>
             <dd>{{ formatNumber(entry.titles) }}<span v-if="entry.units" class="muted"> · {{ entry.units }}</span></dd>
           </div>

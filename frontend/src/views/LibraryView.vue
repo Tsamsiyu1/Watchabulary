@@ -5,17 +5,18 @@ import { api, type LibraryMedia } from "../api/client";
 import EmptyLibrary from "../components/EmptyLibrary.vue";
 import MediaCard from "../components/MediaCard.vue";
 import { t } from "../i18n";
-import { emptyFilter, filterMedia, kindLabels, kindOf, libraryFilter as filter, mediaKinds } from "../library";
+import { libraryName } from "../libraries";
+import { emptyFilter, filterMedia, librariesOf, libraryFilter as filter } from "../library";
 import { learningMode } from "../settings";
 
 /** Alle Serien, Filme und Bücher, zum Suchen und Filtern. */
 const media = ref<LibraryMedia[] | null>(null);
 const error = ref<string | null>(null);
 
-const kinds = computed(() => mediaKinds.filter((kind) => media.value?.some((entry) => kindOf(entry) === kind)));
+const libraries = computed(() => librariesOf(media.value ?? []).filter((library) => library !== null));
 const found = computed(() => filterMedia(media.value ?? [], filter.value));
 const sections = computed(() =>
-  mediaKinds.map((kind) => ({ kind, entries: found.value.filter((entry) => kindOf(entry) === kind) })).filter(({ entries }) => entries.length),
+  librariesOf(found.value).map((library) => ({ library, entries: found.value.filter((entry) => entry.library?.id === library?.id) })),
 );
 
 async function load() {
@@ -23,7 +24,7 @@ async function load() {
     media.value = await api.listMedia();
     error.value = null;
     // Sonst ließe sich die Auswahl nicht mehr aufheben, etwa nach dem Wechsel der Lernsprache
-    if (filter.value.kind !== "all" && !kinds.value.includes(filter.value.kind)) filter.value.kind = "all";
+    if (!libraries.value.some(({ id }) => id === filter.value.library)) filter.value.library = "all";
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
@@ -46,10 +47,10 @@ watch(learningMode, load, { immediate: true });
     <template v-if="media?.length">
       <div class="library-filters">
         <input v-model="filter.search" type="search" :placeholder="t('Search title or author')" :aria-label="t('Search title or author')" />
-        <div v-if="kinds.length > 1" class="segmented" role="group" :aria-label="t('Show')">
-          <button type="button" :class="{ active: filter.kind === 'all' }" :aria-pressed="filter.kind === 'all'" @click="filter.kind = 'all'">{{ t("All") }}</button>
-          <button v-for="kind in kinds" :key="kind" type="button" :class="{ active: filter.kind === kind }" :aria-pressed="filter.kind === kind" @click="filter.kind = kind">
-            {{ t(kindLabels[kind]) }}
+        <div v-if="libraries.length > 1" class="segmented" role="group" :aria-label="t('Show')">
+          <button type="button" :class="{ active: filter.library === 'all' }" :aria-pressed="filter.library === 'all'" @click="filter.library = 'all'">{{ t("All") }}</button>
+          <button v-for="library in libraries" :key="library.id" type="button" :class="{ active: filter.library === library.id }" :aria-pressed="filter.library === library.id" @click="filter.library = library.id">
+            {{ libraryName(library) }}
           </button>
         </div>
         <select v-model="filter.studying" :aria-label="t('Filter')">
@@ -68,8 +69,8 @@ watch(learningMode, load, { immediate: true });
         <p>{{ t("No titles match.") }}</p>
         <button type="button" @click="filter = emptyFilter()">{{ t("Reset filters") }}</button>
       </div>
-      <template v-for="{ kind, entries } in sections" :key="kind">
-        <h2 class="section-title">{{ t(kindLabels[kind]) }}</h2>
+      <template v-for="{ library, entries } in sections" :key="library?.id">
+        <h2 class="section-title">{{ libraryName(library) }}</h2>
         <div class="poster-grid">
           <MediaCard v-for="entry in entries" :key="entry.id" :entry="entry" @changed="load" />
         </div>

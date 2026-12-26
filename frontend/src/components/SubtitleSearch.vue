@@ -23,6 +23,8 @@ const props = defineProps<{
   language: LearningLanguage;
   /** Schon importierte Episode, deren Untertitel ausgetauscht werden */
   mediaUnitId?: number;
+  /** Wohin ein neuer Titel kommt */
+  libraryId?: number;
 }>();
 const emit = defineEmits<{ imported: [ImportResult]; close: [] }>();
 
@@ -104,7 +106,7 @@ async function use(key: string, choice: { remoteSubtitleId: string } | { mediaSo
   importing.value = key;
   importError.value = null;
   try {
-    emit("imported", await api.jellyfinImport({ itemId: props.itemId, mediaUnitId: props.mediaUnitId, language: props.language, ...choice }));
+    emit("imported", await api.jellyfinImport({ itemId: props.itemId, mediaUnitId: props.mediaUnitId, libraryId: props.libraryId, language: props.language, ...choice }));
   } catch (e) {
     importError.value = messageOf(e);
   } finally {

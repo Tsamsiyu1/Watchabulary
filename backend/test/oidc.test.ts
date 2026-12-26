@@ -107,12 +107,12 @@ describe("OIDC-Anmeldung", () => {
 
   it("merkt sich, wann und womit sich jemand zuletzt angemeldet hat", async () => {
     await put({ allowRegistration: true });
-    await call("PUT", "/api/admin/default-access", admin, { libraries: ["anime"], maxAge: 12, allowUnrated: false, titles: [], watchVideos: false, exportMedia: true });
+    await call("PUT", "/api/admin/default-access", admin, { libraries: [1], maxAge: 12, allowUnrated: false, titles: [], watchVideos: false, exportMedia: true });
     await flow();
     const list = (await call("GET", "/api/admin/users", admin)).json() as { username: string; lastLoginAt: string }[];
     expect(list).toMatchObject([
       { username: "marcel", lastLoginMethod: "password", access: { libraries: null } },
-      { username: "anna", lastLoginMethod: "oidc", access: { libraries: ["anime"], maxAge: 12 } },
+      { username: "anna", lastLoginMethod: "oidc", access: { libraries: [1], maxAge: 12 } },
     ]);
     expect(Date.now() - Date.parse(list[1].lastLoginAt)).toBeLessThan(60_000);
   });

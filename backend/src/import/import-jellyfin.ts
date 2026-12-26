@@ -4,7 +4,7 @@ import type { LearningLanguage } from "../languages.js";
 import type { ImportWith } from "../lib/language-tools.js";
 import { linkMediaUnitToJellyfin, setJellyfinArtwork } from "../media/media.js";
 import type { SubtitleQuery } from "../subtitle-providers/provider.js";
-import { importSubtitles, type ImportSubtitlesResult } from "./import-subtitles.js";
+import { importSubtitles, type ImportSubtitlesInput, type ImportSubtitlesResult } from "./import-subtitles.js";
 
 export interface JellyfinImport {
   item: JellyfinItem;
@@ -12,7 +12,7 @@ export interface JellyfinImport {
   /** Inhalt der Untertiteldatei */
   content: string;
   language: LearningLanguage;
-  media: { title: string; type: string };
+  media: ImportSubtitlesInput["media"];
   replace?: boolean;
 }
 

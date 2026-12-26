@@ -25,6 +25,16 @@ const texts = {
   Movies: "Filme",
   Books: "Bücher",
 
+  // libraries.ts
+  Drama: "Drama",
+
+  // Import
+  "Library for new books": "Bibliothek für neue Bücher",
+  "Library for new series": "Bibliothek für neue Serien",
+  "Library for new movies": "Bibliothek für neue Filme",
+  "Goes to the existing title in “{library}”.": "Kommt zum vorhandenen Titel in „{library}“.",
+  "New episodes go to the existing title in “{library}”.": "Neue Folgen kommen zum vorhandenen Titel in „{library}“.",
+
   // auth.ts
   "Error {status}": "Fehler {status}",
   "Sign-in failed ({code}). Please try again or ask an admin.": "Die Anmeldung ist fehlgeschlagen ({code}). Versuch es noch einmal oder frag einen Admin.",
@@ -474,8 +484,6 @@ const texts = {
   "e.g. Sherlock": "z. B. Sherlock",
   "Movie (no season/episode)": "Film (ohne Staffel und Folge)",
   Season: "Staffel",
-  Type: "Art",
-  Drama: "Drama",
 
   // components/ImportSection.vue
   "Language of the import": "Sprache des Imports",
@@ -767,9 +775,6 @@ const texts = {
   "Learned by at least one user": "Von mindestens einer Person gelernt",
   "In your media": "In deinen Medien",
   "Lines of text": "Textzeilen",
-  "Drama|Dramas": "Drama|Dramen",
-  "Movie|Movies": "Film|Filme",
-  "Book|Books": "Buch|Bücher",
 
   // components/StrokeOrder.vue
   "Stroke order of {character}": "Strichfolge von {character}",
@@ -793,20 +798,39 @@ const texts = {
   "Study {name}": "{name} lernen",
   "Failed, try again": "Fehlgeschlagen, nochmal versuchen",
 
-  // components/SubtitleManager.vue
+  // components/LibraryManager.vue
+  "Moved {n} title to “{library}”.|Moved {n} titles to “{library}”.": "{n} Titel nach „{library}“ verschoben.|{n} Titel nach „{library}“ verschoben.",
+  "Library “{name}” created.": "Bibliothek „{name}“ angelegt.",
+  "Library renamed to “{name}”.": "Bibliothek in „{name}“ umbenannt.",
+  "Library “{name}” deleted.": "Bibliothek „{name}“ gelöscht.",
+  "Move titles": "Titel verschieben",
+  "New library": "Neue Bibliothek",
+  "Click a title to move it, change its subtitles or delete it. Who sees which library is set under {link}.": "Klick auf einen Titel, um ihn zu verschieben, seine Untertitel zu ändern oder ihn zu löschen. Wer welche Bibliothek sieht, stellst du unter {link} ein.",
+  "{n} title selected|{n} titles selected": "{n} Titel ausgewählt|{n} Titel ausgewählt",
+  "Move to": "Verschieben nach",
+  Move: "Verschieben",
+  "Select all": "Alle auswählen",
+  Rename: "Umbenennen",
+  "Rename {name}": "{name} umbenennen",
+  "Delete {name}": "{name} löschen",
+  "No titles yet. Choose this library when importing, or move titles here.": "Noch keine Titel. Wähle diese Bibliothek beim Import oder verschieb Titel hierher.",
+  "Users who may only see certain libraries do not see a new one until you allow it.": "Wer nur bestimmte Bibliotheken sehen darf, sieht eine neue erst, wenn du sie freigibst.",
+  "Its titles are kept. Which library should they move to? Only users who may see that one will see them.": "Die Titel darin bleiben erhalten. In welche Bibliothek sollen sie? Danach sieht sie nur, wer diese Bibliothek sehen darf.",
+  "This library is empty.": "Diese Bibliothek ist leer.",
+
+  // components/TitleEditor.vue
+  "Moved {title} to “{library}”.": "{title} nach „{library}“ verschoben.",
   "Subtitles changed for {name} ({lines}).": "Untertitel von {name} geändert ({lines}).",
   "Delete the subtitles of {name}? It disappears from the library for everyone. Learned words are kept.": "Die Untertitel von {name} löschen? Der Titel verschwindet für alle aus der Bibliothek. Gelernte Wörter bleiben erhalten.",
   "Deleted {name}.": "{name} gelöscht.",
   "Delete the book {title}? It disappears from the library for everyone. Learned words are kept.": "Das Buch {title} löschen? Es verschwindet für alle aus der Bibliothek. Gelernte Wörter bleiben erhalten.",
   "Deleted {title}.": "{title} gelöscht.",
-  "Imported subtitles": "Importierte Untertitel",
   "Change the subtitles of an episode or movie, or delete them. Learned words are kept either way.": "Ändere oder lösche die Untertitel einer Folge oder eines Films. Gelernte Wörter bleiben in beiden Fällen erhalten.",
   Change: "Ändern",
   Delete: "Löschen",
   "Add a Jellyfin API key under Connections to search for subtitles.": "Hinterlege unter „Verbindungen“ einen Jellyfin-API-Schlüssel, um Untertitel zu suchen.",
   "The search needs an episode imported from Jellyfin.": "Die Suche braucht eine Folge, die aus Jellyfin importiert wurde.",
   "Use a subtitle file …": "Untertiteldatei verwenden …",
-  "Imported books": "Importierte Bücher",
   "To replace a book, import it again. Learned words are kept.": "Um ein Buch zu ersetzen, importiere es noch einmal. Gelernte Wörter bleiben erhalten.",
 
   // components/SubtitleSearch.vue
@@ -916,6 +940,7 @@ const texts = {
   "Form: {word}": "Form: {word}",
 
   // components/WordCorrection.vue
+  Type: "Art",
   "Letters of the word": "Schreibweise des Worts",
   "Extent of the word": "Umfang des Worts",
   "Add what comes before": "Davorstehendes dazunehmen",
@@ -1252,7 +1277,6 @@ const texts = {
   "Anyone with a Jellyfin account on your server can always sign in.": "Wer ein Jellyfin-Konto auf deinem Server hat, kann sich immer anmelden.",
   "Access for new users": "Zugriff für neue Konten",
   "What an account can see when it is created, no matter how the user signs in. Existing ones are changed under “Accounts”.": "Was ein neues Konto sehen darf, egal wie es sich anmeldet. Bestehende Konten änderst du unter „Konten“.",
-  "Subtitles & books": "Untertitel & Bücher",
   Dictionary: "Wörterbuch",
   Users: "Konten",
   "Import##section": "Import",

@@ -8,6 +8,7 @@ import type { Dictionary } from "../lib/japanese/dictionary.js";
 import type { TextAnalyzer } from "../lib/analyzer.js";
 import type { LearningLanguage } from "../languages.js";
 import { isLineIn, isWrittenIn } from "../lib/text-language.js";
+import { libraryForImport } from "../media/libraries.js";
 import { syncUnit } from "../study/studies.js";
 import { chunks, WrongLanguageError, writeLines, type TextLine } from "./import-subtitles.js";
 
@@ -20,6 +21,8 @@ export interface ImportBookInput {
   cover?: BookCover | null;
   /** ID in BookOrbit, daran wird das Buch auch unter anderem Titel wiedererkannt */
   bookorbitId?: number | null;
+  /** Nur für neue Bücher, ein ersetztes bleibt, wo es ist */
+  libraryId?: number;
   /** Vorhandenes Buch ersetzen statt abzubrechen */
   replace?: boolean;
 }
@@ -71,7 +74,7 @@ export async function importBook(db: Db, tokenizer: TextAnalyzer, dictionary: Di
     const details = { author, bookorbitId: bookorbitId ?? existing?.bookorbitId ?? null, coverVersion: cover && versionOf(cover) };
     const mediaId = existing
       ? existing.id
-      : (await tx.insert(media).values({ title, type: BOOK, language, ...details }).returning({ id: media.id }).get())!.id;
+      : (await tx.insert(media).values({ title, type: BOOK, libraryId: await libraryForImport(tx, BOOK, input.libraryId), language, ...details }).returning({ id: media.id }).get())!.id;
     const studied = existing ? await studiedChapters(tx, mediaId) : [];
     if (existing) {
       await tx.update(media).set(details).where(eq(media.id, mediaId)).run();

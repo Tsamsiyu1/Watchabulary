@@ -34,6 +34,9 @@ let open: { mediaId: number; mediaUnitId: number };
 /** Freigegeben ab 18, nur hier kommt 犬 vor */
 let secret: { mediaId: number; mediaUnitId: number };
 
+/** So legt die Migration sie an */
+const [ANIME, SERIES, , BOOKS] = [1, 2, 3, 4];
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject({ method, url, headers: { origin: ORIGIN, cookie }, ...(payload ? { payload } : {}) });
@@ -78,13 +81,13 @@ describe("Welche Titel sichtbar sind", () => {
   });
 
   it("richtet sich nach Bibliothek und Altersfreigabe", async () => {
-    await allow({ libraries: ["anime", "book"] });
+    await allow({ libraries: [ANIME, BOOKS] });
     expect(await titles()).toEqual(["Buch", "Offen"]);
     await allow({ maxAge: 12 });
     expect(await titles()).toEqual(["Offen"]);
     await allow({ maxAge: 12, allowUnrated: true });
     expect(await titles()).toEqual(["Buch", "Offen"]);
-    await allow({ maxAge: 18, libraries: ["series"] });
+    await allow({ maxAge: 18, libraries: [SERIES] });
     expect(await titles()).toEqual(["Geheim"]);
     await allow({ libraries: [] });
     expect(await titles()).toEqual([]);
@@ -180,9 +183,9 @@ describe("Ein gesperrter Titel", () => {
       return { new: counts.new as number, source: card?.examples[0]?.source as string | undefined };
     };
     const all = await cards();
-    await allow({ libraries: ["series"] });
+    await allow({ libraries: [SERIES] });
     expect((await cards()).source).toMatch(/^Geheim/);
-    await allow({ libraries: ["anime"] });
+    await allow({ libraries: [ANIME] });
     const some = await cards();
     expect(some.source).toMatch(/^Offen/);
     expect(some.new).toBeLessThan(all.new);
@@ -219,7 +222,7 @@ describe("Ein gesperrter Titel", () => {
 
 describe("Neue Konten", () => {
   it("beginnen mit dem Standardzugriff, bestehende behalten ihren", async () => {
-    const access = { ...FULL, libraries: ["anime"], maxAge: 12, watchVideos: true, exportMedia: false };
+    const access = { ...FULL, libraries: [ANIME], maxAge: 12, watchVideos: true, exportMedia: false };
     expect((await call("PUT", "/api/admin/default-access", admin, access)).json()).toEqual(access);
     const registered = await signUp("neu");
     expect(await titles(registered)).toEqual(["Offen"]);

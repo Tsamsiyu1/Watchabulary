@@ -11,6 +11,7 @@ import { parseBook } from "../lib/books/parse.js";
 import { BookFileError } from "../lib/books/types.js";
 import type { ImportWith } from "../lib/language-tools.js";
 import { getLearningLanguage } from "../users/settings.js";
+import { LibraryError, requireLibrary } from "../media/libraries.js";
 import { getCover, mediaByBookOrbitId } from "../media/media.js";
 
 /** Bücher mit vielen Bildern sind groß, Text allein wären ein paar Megabyte */
@@ -20,7 +21,7 @@ const idSchema = z.coerce.number().int().positive();
 /** Sprache des Buchs, sonst die Lernsprache des Admins */
 const languageSchema = z.enum(learningLanguages).optional();
 const searchSchema = z.object({ search: z.string().default(""), page: z.coerce.number().int().min(0).max(100_000).default(0), language: languageSchema });
-const importSchema = z.object({ bookId: z.number().int().positive(), fileId: z.number().int().positive().optional(), replace: z.boolean().default(false), language: languageSchema });
+const importSchema = z.object({ bookId: z.number().int().positive(), fileId: z.number().int().positive().optional(), libraryId: z.number().int().positive().optional(), replace: z.boolean().default(false), language: languageSchema });
 
 /** Bücher aus Dateien und aus BookOrbit */
 export function registerBookRoutes(
@@ -40,6 +41,7 @@ export function registerBookRoutes(
       return await action();
     } catch (error) {
       if (error instanceof BookConflictError) return reply.code(409).send({ error: error.message, mediaId: error.mediaId });
+      if (error instanceof LibraryError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof BookFileError || error instanceof WrongLanguageError) return reply.code(422).send({ error: error.message });
       if (error instanceof BookOrbitError) return reply.code(502).send({ error: error.message });
       if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request" });
@@ -70,10 +72,11 @@ export function registerBookRoutes(
     };
     return await run(reply, async () => {
       const language = languageSchema.parse(field("language") || undefined) ?? (await getLearningLanguage(db, request.userId));
+      const libraryId = await requireLibrary(db, field("libraryId"));
       const book = parseBook(data, language);
       // Ohne Titel in der Datei hilft der Dateiname
       const title = field("title") || book.title || file.filename.replace(/\.[^.]*$/, "");
-      return reply.code(201).send(await save(language, { book, title, replace: field("replace") === "true" }));
+      return reply.code(201).send(await save(language, { book, title, libraryId, replace: field("replace") === "true" }));
     });
   });
 
@@ -104,7 +107,8 @@ export function registerBookRoutes(
 
   app.post("/api/bookorbit/import", { onRequest: requireAdmin }, (request, reply) =>
     run(reply, async () => {
-      const { bookId, fileId, replace, language = await getLearningLanguage(db, request.userId) } = importSchema.parse(request.body);
+      const { bookId, fileId, replace, language = await getLearningLanguage(db, request.userId), ...input } = importSchema.parse(request.body);
+      const libraryId = await requireLibrary(db, input.libraryId);
       const client = connected();
       const imported = (await mediaByBookOrbitId(db, [bookId], language)).get(bookId);
       const entry = await client.book(bookId);
@@ -115,7 +119,7 @@ export function registerBookRoutes(
       if (!file) return reply.code(422).send({ error: "This book has no EPUB or MOBI file in BookOrbit" });
       const book = parseBook(await client.download(file.id, MAX_BOOK_BYTES), language);
       const cover = book.cover ? null : toCover(await client.cover(bookId).catch(() => null));
-      const result = await save(language, { book, title: entry.title, author: entry.authors.join(", "), cover, bookorbitId: bookId, replace });
+      const result = await save(language, { book, title: entry.title, author: entry.authors.join(", "), cover, bookorbitId: bookId, libraryId, replace });
       return reply.code(201).send(result);
     }),
   );

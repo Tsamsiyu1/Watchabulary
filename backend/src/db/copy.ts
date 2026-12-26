@@ -11,6 +11,7 @@ export const copiedTables: SQLiteTable[] = [
   schema.sessions,
   schema.accounts,
   schema.verifications,
+  schema.libraries,
   schema.media,
   schema.mediaCovers,
   schema.userLibraries,
@@ -44,10 +45,13 @@ const BATCH = 1000;
 export async function copyDatabase(from: Db, to: Db, onTable: (table: string, rows: number) => void = () => {}) {
   await to.transaction(async (tx) => {
     for (const table of copiedTables) {
+      // Die mitgelieferten Bibliotheken legt schon die Migration an
+      if (table === schema.libraries) continue;
       if (await tx.select().from(table).limit(1).get()) {
         throw new Error(`The target database is not empty (table ${getTableName(table)})`);
       }
     }
+    await tx.delete(schema.libraries).run();
     // Eine Transaktion auch beim Lesen, damit alles vom selben Stand ist
     await from.transaction(async (source) => {
       for (const table of copiedTables) {

@@ -16,6 +16,7 @@ import { EnglishTokenizer } from "../lib/english/tokenize.js";
 import type { ImportWith, ToolsFor } from "../lib/language-tools.js";
 import type { Tokenizer } from "../lib/japanese/tokenize.js";
 import { decodeSubtitleFile } from "../lib/subtitles/decode.js";
+import { requireLibrary } from "../media/libraries.js";
 import { deleteMedia, deleteMediaUnit, getMedia, getMediaUnit, listMedia } from "../media/media.js";
 import { fromNodeHeaders } from "better-auth/node";
 
@@ -884,13 +885,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const language = toLearningLanguage(field("language") || (await getLearningLanguage(db, request.userId)));
     if (!language) return reply.code(400).send({ error: "Unknown language" });
 
+    const libraryId = await requireLibrary(db, field("libraryId"));
     const season = optionalNumber(field("season"));
     const number = optionalNumber(field("episode"));
 
     try {
       const result = await importWith(language, ({ tokenizer, dictionary }) => importSubtitles(db, tokenizer, dictionary, {
         content: decodeSubtitleFile(data, language),
-        media: { title, type },
+        media: { title, type, libraryId },
         unit: {
           type: number === null ? "movie" : "episode",
           season,
