@@ -4503,6 +4503,43 @@ label.button:focus-within {
   margin-top: 1.25rem;
 }
 
+.notice {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.notice .hint {
+  margin: 0;
+}
+
+/* Unter dem Text der Auswahl, nicht unter dem Kästchen */
+.notice > :not(.check) {
+  margin-left: 1.5rem;
+}
+
+.notice-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.stack label.notice-value {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.notice-value input,
+.notice-value select {
+  width: auto;
+}
+
+.notice-value input[type="number"] {
+  width: 6rem;
+}
+
 .reminder-actions {
   display: flex;
   flex-wrap: wrap;

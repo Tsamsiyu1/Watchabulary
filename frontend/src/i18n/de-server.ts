@@ -257,7 +257,7 @@ const server: Record<string, string> = {
   "This browser uses a push service that is not supported": "Dieser Browser nutzt einen Push-Dienst, der nicht unterstützt wird",
   "Reminders are off on this device": "Erinnerungen sind auf diesem Gerät aus",
   "The push service of your browser could not be reached. Please try again.": "Der Push-Dienst deines Browsers war nicht erreichbar. Versuch es bitte noch einmal.",
-  "This device no longer accepts notifications. Turn the reminder on again.": "Dieses Gerät nimmt keine Benachrichtigungen mehr an. Schalte die Erinnerung noch einmal ein.",
+  "This device no longer accepts notifications. Turn them on again.": "Dieses Gerät nimmt keine Benachrichtigungen mehr an. Schalte sie noch einmal ein.",
 
   // Grammatik japanischer Formen
   polite: "höflich",

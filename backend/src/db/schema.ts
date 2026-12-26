@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, nativeLanguages } from "../languages.js";
+import type { ReminderSettings, ReminderState } from "../reminders/settings.js";
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })
@@ -660,7 +661,7 @@ export const apiTokens = sqliteTable("api_tokens", {
   createdAt: createdAt(),
 });
 
-/** Geräte (Browser), auf denen ein Nutzer täglich an fällige Karten erinnert wird, siehe reminders/. */
+/** Geräte (Browser), die ein Nutzer für Benachrichtigungen eingerichtet hat, siehe reminders/. */
 export const pushDevices = sqliteTable(
   "push_devices",
   {
@@ -673,12 +674,12 @@ export const pushDevices = sqliteTable(
     /** Schlüssel des Browsers, mit denen die Nachricht verschlüsselt wird */
     p256dh: text("p256dh").notNull(),
     auth: text("auth").notNull(),
-    /** Uhrzeit der Erinnerung beim Nutzer, z. B. "18:00" */
-    remindAt: text("remind_at").notNull(),
+    /** Welche Benachrichtigungen kommen und wann */
+    settings: text("settings", { mode: "json" }).$type<ReminderSettings>().notNull(),
+    /** Was davon schon verschickt ist */
+    state: text("state", { mode: "json" }).$type<ReminderState>().notNull(),
     /** z. B. "Europe/Berlin" */
     timeZone: text("time_zone").notNull(),
-    /** Tag beim Nutzer (2027-01-04), für den die Erinnerung erledigt ist */
-    remindedOn: text("reminded_on"),
     createdAt: createdAt(),
   },
   (table) => [index("push_devices_user_idx").on(table.userId)],

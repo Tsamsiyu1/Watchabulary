@@ -702,10 +702,18 @@ const reviewQuery = ({ mediaUnitId, mediaId, season, jlpt, prepare, list }: Stud
   return params.toString();
 };
 
-/** Tägliche Erinnerung an fällige Karten auf einem Gerät */
+/** Welche Benachrichtigungen ein Gerät bekommt, Uhrzeiten wie "18:00" (backend/src/reminders/settings.ts) */
+export interface ReminderSettings {
+  daily: { on: boolean; time: string };
+  evening: { on: boolean; time: string };
+  threshold: { on: boolean; count: number };
+  episodes: { on: boolean };
+  snooze: { on: boolean; minutes: number };
+  quiet: { on: boolean; from: string; until: string };
+}
+
 export interface Reminder {
-  /** "18:00" */
-  time: string;
+  settings: ReminderSettings;
   /** z. B. "Europe/Berlin" */
   timeZone: string;
 }

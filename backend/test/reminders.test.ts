@@ -4,11 +4,12 @@ import { createECDH, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Db } from "../src/db/index.js";
-import { learningProgress, lemmaMeanings, lemmas, pushDevices, serverSettings, users } from "../src/db/schema.js";
+import { learningProgress, lemmaMeanings, lemmas, media, mediaUnits, pushDevices, reviewLogs, serverSettings, studies, users } from "../src/db/schema.js";
 import { Tokenizer } from "../src/lib/japanese/tokenize.js";
 import { isTimeZone, learningDayStart, localTime } from "../src/reminders/local-time.js";
 import { createPushSender, isPushEndpoint, type PushMessage, type PushResult, type PushSender } from "../src/reminders/push.js";
-import { getDevice, saveDevice, sendReminders } from "../src/reminders/reminders.js";
+import { getDevice, isQuiet, saveDevice, sendReminders, snoozeDevice } from "../src/reminders/reminders.js";
+import type { ReminderSettings } from "../src/reminders/settings.js";
 import { buildApp } from "../src/server/app.js";
 import { cookieOf, ORIGIN, testAuth } from "./helpers/auth.js";
 import { createTestDb } from "./helpers/db.js";
@@ -19,6 +20,19 @@ const browserKeys = () => ({
 });
 const phone = { endpoint: "https://fcm.googleapis.com/fcm/send/phone", ...browserKeys() };
 const berlin = "Europe/Berlin";
+
+/** Nur die tägliche Erinnerung um 18 Uhr, alles andere nach Wunsch */
+const settings = (change: Partial<ReminderSettings> = {}): ReminderSettings => ({
+  daily: { on: true, time: "18:00" },
+  evening: { on: false, time: "20:30" },
+  threshold: { on: false, count: 2 },
+  episodes: { on: false },
+  snooze: { on: true, minutes: 60 },
+  quiet: { on: true, from: "22:00", until: "08:00" },
+  ...change,
+});
+const dailyAt = (time: string) => settings({ daily: { on: true, time } });
+const noDaily = { daily: { on: false, time: "18:00" } };
 
 /** Merkt sich, was verschickt würde. */
 function fakePush() {
@@ -107,7 +121,7 @@ describe("Erinnerungen", () => {
   beforeEach(async () => {
     db = await createTestDb();
     [{ id: userId }] = await db.insert(users).values({ username: "marcel", learningMode: "lemma" }).returning({ id: users.id }).all();
-    await saveDevice(db, userId, phone, { time: "18:00", timeZone: berlin }, new Date("2027-01-04T10:00:00Z"));
+    await saveDevice(db, userId, phone, { settings: settings(), timeZone: berlin }, new Date("2027-01-04T10:00:00Z"));
   });
 
   it("erinnert zur eingestellten Uhrzeit, einmal am Tag", async () => {
@@ -117,9 +131,11 @@ describe("Erinnerungen", () => {
     expect(sent).toEqual([]);
     await sendReminders(db, push, { now: evening });
     await sendReminders(db, push, { now: minutesLater(1) });
-    expect(sent).toEqual([
-      { endpoint: phone.endpoint, message: { title: "Time to review", body: "1 card is waiting for you.", url: "/review", badge: 1 } },
-    ]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ endpoint: phone.endpoint, message: { tag: "reminder", url: "/review", badge: 1 } });
+    expect(sent[0].message.title).toContain("marcel");
+    expect(sent[0].message.body).toMatch(/^1 card is waiting for you\. .*食べる/);
+    expect(sent[0].message.actions).toEqual([{ action: "open", title: "Learn now" }, { action: "snooze", title: "Remind me later" }]);
     await sendReminders(db, push, { now: minutesLater(24 * 60) });
     expect(sent).toHaveLength(2);
   });
@@ -131,10 +147,10 @@ describe("Erinnerungen", () => {
     await sendReminders(db, push, { now: evening });
     await addDueCard("飲む");
     await sendReminders(db, push, { now: minutesLater(24 * 60) });
-    expect(sent.map(({ message }) => [message.title, message.body])).toEqual([
-      ["Zeit zum Wiederholen", "1 Karte wartet auf dich."],
-      ["Zeit zum Wiederholen", "2 Karten warten auf dich."],
-    ]);
+    expect(sent[0].message.body).toMatch(/^1 Karte wartet auf dich\./);
+    expect(sent[1].message.body).toMatch(/^2 Karten warten auf dich\./);
+    // Jeden Tag ein anderer Titel
+    expect(sent[0].message.title).not.toBe(sent[1].message.title);
   });
 
   it("bleibt still, wenn nichts ansteht", async () => {
@@ -154,7 +170,7 @@ describe("Erinnerungen", () => {
 
   it("versucht es nach einem Fehler noch einmal, ohne die anderen Geräte aufzuhalten", async () => {
     await addDueCard("食べる");
-    await saveDevice(db, userId, { ...phone, endpoint: `${phone.endpoint}-2` }, { time: "18:00", timeZone: berlin }, new Date("2027-01-04T10:00:00Z"));
+    await saveDevice(db, userId, { ...phone, endpoint: `${phone.endpoint}-2` }, { settings: settings(), timeZone: berlin }, new Date("2027-01-04T10:00:00Z"));
     const { push, sent, answerWith } = fakePush();
     let calls = 0;
     answerWith(() => {
@@ -179,18 +195,161 @@ describe("Erinnerungen", () => {
   it("beginnt erst morgen, wenn die Uhrzeit heute schon vorbei ist", async () => {
     await addDueCard("食べる");
     const { push, sent } = fakePush();
-    await saveDevice(db, userId, phone, { time: "17:30", timeZone: berlin }, evening);
+    await saveDevice(db, userId, phone, { settings: dailyAt("17:30"), timeZone: berlin }, evening);
     await sendReminders(db, push, { now: evening });
     expect(sent).toEqual([]);
     await sendReminders(db, push, { now: minutesLater(24 * 60 - 30) });
     expect(sent).toHaveLength(1);
   });
 
+  /** Wie saveDevice am Vormittag, noch vor allen Uhrzeiten */
+  const configure = (change: Partial<ReminderSettings>, now = new Date("2027-01-04T10:00:00Z")) =>
+    saveDevice(db, userId, phone, { settings: settings(change), timeZone: berlin }, now);
+
+  async function review(at: Date) {
+    const { id: progressId } = (await db.select().from(learningProgress).limit(1).get())!;
+    await db.insert(reviewLogs).values({ userId, progressId, rating: 3, state: 2, reviewedAt: at, log: {} }).run();
+  }
+
+  it("erinnert abends noch einmal, aber nur, wenn heute nichts gelernt wurde", async () => {
+    await addDueCard("食べる");
+    await configure({ evening: { on: true, time: "20:30" } });
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: evening });
+    await sendReminders(db, push, { now: minutesLater(150) });
+    await sendReminders(db, push, { now: minutesLater(151) });
+    expect(sent).toHaveLength(2);
+
+    await review(minutesLater(24 * 60 + 10));
+    await sendReminders(db, push, { now: minutesLater(24 * 60) });
+    await sendReminders(db, push, { now: minutesLater(24 * 60 + 150) });
+    expect(sent).toHaveLength(3);
+  });
+
+  it("schreibt abends, wie viele Tage in Folge gelernt wurde", async () => {
+    await addDueCard("食べる");
+    for (const day of [1, 2, 3]) await review(minutesLater(-day * 24 * 60));
+    await configure({ ...noDaily, evening: { on: true, time: "18:00" } });
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: evening });
+    expect(sent[0].message.body).toContain("3 days in a row");
+  });
+
+  it("meldet sich, sobald zu viele Wiederholungen fällig sind, und erst wieder, wenn es zwischendurch weniger waren", async () => {
+    await configure({ ...noDaily, threshold: { on: true, count: 2 } });
+    const { push, sent } = fakePush();
+    await addDueCard("食べる");
+    await addDueCard("飲む");
+    await sendReminders(db, push, { now: evening });
+    expect(sent).toEqual([]);
+    await addDueCard("見る");
+    await sendReminders(db, push, { now: minutesLater(1) });
+    await sendReminders(db, push, { now: minutesLater(2) });
+    expect(sent.map(({ message }) => message.body)).toEqual([expect.stringMatching(/^3 words are due/)]);
+
+    const waitUntil = (nextReviewAt: string) => db.update(learningProgress).set({ nextReviewAt: new Date(nextReviewAt) }).run();
+    await waitUntil("2027-02-01");
+    await sendReminders(db, push, { now: minutesLater(3) });
+    await waitUntil("2027-01-01");
+    await sendReminders(db, push, { now: minutesLater(4) });
+    expect(sent).toHaveLength(2);
+    // Liegen sie am nächsten Tag immer noch da, erinnert es noch einmal
+    await sendReminders(db, push, { now: minutesLater(24 * 60) });
+    expect(sent).toHaveLength(3);
+  });
+
+  it("meldet zu viele Wiederholungen weder nachts noch mitten im Lernen", async () => {
+    await configure({ ...noDaily, threshold: { on: true, count: 1 } });
+    await addDueCard("食べる");
+    await addDueCard("飲む");
+    const { push, sent } = fakePush();
+    await review(minutesLater(-10));
+    await sendReminders(db, push, { now: evening });
+    await sendReminders(db, push, { now: minutesLater(5 * 60) });
+    expect(sent).toEqual([]);
+    await sendReminders(db, push, { now: minutesLater(14 * 60) });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("schickt nicht zwei Erinnerungen auf einmal", async () => {
+    await configure({ threshold: { on: true, count: 1 } });
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: minutesLater(-1) });
+    await addDueCard("食べる");
+    await addDueCard("飲む");
+    await sendReminders(db, push, { now: evening });
+    await sendReminders(db, push, { now: minutesLater(1) });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("erinnert später noch einmal, wenn jemand darum bittet", async () => {
+    await addDueCard("食べる");
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: evening });
+    expect(await snoozeDevice(db, userId, phone.endpoint, evening)).toBe(true);
+    await sendReminders(db, push, { now: minutesLater(59) });
+    expect(sent).toHaveLength(1);
+    await sendReminders(db, push, { now: minutesLater(60) });
+    await sendReminders(db, push, { now: minutesLater(61) });
+    expect(sent).toHaveLength(2);
+    expect(await snoozeDevice(db, userId, "https://fcm.googleapis.com/fcm/send/other")).toBe(false);
+  });
+
+  it("lässt den Knopf weg, wenn er ausgeschaltet ist", async () => {
+    await addDueCard("食べる");
+    await configure({ snooze: { on: false, minutes: 60 } });
+    const { push, sent } = fakePush();
+    await sendReminders(db, push, { now: evening });
+    expect(sent[0].message.actions?.map(({ action }) => action)).toEqual(["open"]);
+  });
+
+  it("meldet neue Folgen gesammelt und nur aus Serien, die man lernt", async () => {
+    const addSeries = async (title: string) => (await db.insert(media).values({ title, type: "anime" }).returning({ id: media.id }).all())[0].id;
+    const addEpisode = (mediaId: number, number: number, createdAt = evening) =>
+      db.insert(mediaUnits).values({ mediaId, season: 1, number, type: "episode", title: `Folge ${number}`, createdAt }).run();
+    const [studied, other] = [await addSeries("Conan"), await addSeries("Naruto")];
+    await db.insert(studies).values({ userId, kind: "series", mediaId: studied, createdAt: evening }).run();
+    await addEpisode(studied, 1);
+    await configure({ ...noDaily, episodes: { on: true } });
+    const { push, sent } = fakePush();
+    await addEpisode(studied, 2);
+    await addEpisode(studied, 3);
+    await addEpisode(other, 1);
+    await sendReminders(db, push, { now: minutesLater(5) });
+    expect(sent).toEqual([]);
+    await sendReminders(db, push, { now: minutesLater(10) });
+    await sendReminders(db, push, { now: minutesLater(11) });
+    expect(sent.map(({ message }) => message)).toEqual([{ tag: "episodes", title: "2 new episodes", body: "Conan S1E2, Conan S1E3", url: `/series/${studied}` }]);
+
+    // Nachts wartet es bis zum Morgen
+    await addEpisode(studied, 4, minutesLater(5 * 60));
+    await sendReminders(db, push, { now: minutesLater(6 * 60) });
+    expect(sent).toHaveLength(1);
+    await sendReminders(db, push, { now: minutesLater(14 * 60) });
+    expect(sent[1].message).toMatchObject({ title: "New episode: Conan", body: "S1E4 “Folge 4” is ready for you, marcel." });
+
+    // Wer eine Serie erst später lernt, bekommt nicht alles von früher gemeldet
+    await db.insert(studies).values({ userId, kind: "series", mediaId: other, createdAt: evening }).run();
+    await sendReminders(db, push, { now: minutesLater(15 * 60) });
+    expect(sent).toHaveLength(2);
+  });
+
+  it.each([
+    ["22:00", "08:00", 23 * 60, true],
+    ["22:00", "08:00", 7 * 60 + 59, true],
+    ["22:00", "08:00", 8 * 60, false],
+    ["12:00", "14:00", 13 * 60, true],
+    ["12:00", "14:00", 15 * 60, false],
+  ])("Ruhezeit %s bis %s", (from, until, minutes, quiet) => {
+    expect(isQuiet({ on: true, from, until }, minutes)).toBe(quiet);
+    expect(isQuiet({ on: false, from, until }, minutes)).toBe(false);
+  });
+
   it("gehört dem, der das Gerät zuletzt eingerichtet hat", async () => {
     const [{ id: other }] = await db.insert(users).values({ username: "anna" }).returning({ id: users.id }).all();
-    await saveDevice(db, other, phone, { time: "09:00", timeZone: berlin });
+    await saveDevice(db, other, phone, { settings: dailyAt("09:00"), timeZone: berlin });
     expect(await getDevice(db, userId, phone.endpoint)).toBeUndefined();
-    expect((await getDevice(db, other, phone.endpoint))?.remindAt).toBe("09:00");
+    expect((await getDevice(db, other, phone.endpoint))?.settings.daily.time).toBe("09:00");
   });
 });
 
@@ -200,7 +359,7 @@ describe("API", () => {
   let cookie: string;
   const fake = fakePush();
   const { endpoint, ...keys } = phone;
-  const device = { endpoint, keys, time: "18:00", timeZone: berlin };
+  const device = { endpoint, keys, settings: settings(), timeZone: berlin };
 
   const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) =>
     app.inject({ method, url, payload, headers: { cookie, origin: ORIGIN } });
@@ -226,11 +385,13 @@ describe("API", () => {
     expect((await call("GET", "/api/push")).json()).toEqual({ publicKey: "public-key" });
     expect((await call("POST", "/api/push/device", { endpoint })).json()).toEqual({ reminder: null });
     expect((await call("POST", "/api/push/test", { endpoint })).statusCode).toBe(404);
+    expect((await call("POST", "/api/push/snooze", { endpoint })).statusCode).toBe(404);
 
     expect((await call("PUT", "/api/push/device", device)).statusCode).toBe(200);
-    expect((await call("POST", "/api/push/device", { endpoint })).json()).toEqual({ reminder: { time: "18:00", timeZone: berlin } });
+    expect((await call("POST", "/api/push/device", { endpoint })).json()).toEqual({ reminder: { settings: settings(), timeZone: berlin } });
     expect((await call("POST", "/api/push/test", { endpoint })).statusCode).toBe(204);
     expect(fake.sent).toHaveLength(1);
+    expect((await call("POST", "/api/push/snooze", { endpoint })).statusCode).toBe(204);
 
     expect((await call("DELETE", "/api/push/device", { endpoint })).statusCode).toBe(204);
     expect((await call("POST", "/api/push/device", { endpoint })).json()).toEqual({ reminder: null });
@@ -238,7 +399,8 @@ describe("API", () => {
 
   it.each([
     ["fremde Adresse", { endpoint: "https://192.168.1.1/" }],
-    ["Uhrzeit", { time: "25:00" }],
+    ["Uhrzeit", { settings: dailyAt("25:00") }],
+    ["Schwelle", { settings: settings({ threshold: { on: true, count: 0 } }) }],
     ["Zeitzone", { timeZone: "Mars/Olympus" }],
     ["Schlüssel", { keys: { p256dh: "abc", auth: "abc" } }],
   ])("lehnt Ungültiges ab: %s", async (_name, change) => {

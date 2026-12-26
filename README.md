@@ -16,7 +16,7 @@ backend/
     bookorbit/           Client for BookOrbit
     db/                  Drizzle schema and connection (SQLite or Postgres)
     import/              Import of subtitles and books
-    reminders/           Daily reminder of due cards (web push)
+    reminders/           Notifications about due cards and new episodes (web push)
     media/               Shows, movies, episodes, books
     server/              Fastify API (also serves the frontend)
     lib/books/           EPUB and MOBI parsers, chapters, sentences
@@ -58,7 +58,7 @@ Another interface language needs:
 
 1. an entry in `nativeLanguages` in both `languages.ts` files,
 2. a file like `de.ts` along with `de-server.ts`, and an entry in `loaders` and `locales` in `frontend/src/i18n/index.ts`,
-3. the reminder texts in `backend/src/reminders/reminders.ts`,
+3. the notification texts in `backend/src/reminders/messages.ts`,
 4. if possible, meanings in this language, otherwise the English ones are shown.
 
 ## Learning mode: forms or base forms
@@ -119,7 +119,18 @@ If you open the site in the browser on a phone or tablet, you are offered the in
 
 Phones and narrow windows (up to 720 px) have their own layout: navigation at the bottom instead of a header, larger text and buttons, and a card that fills the screen while you learn. Learning mode, server settings and signing out are found under "Account" there. The rules for this are collected at the end of `frontend/src/style.css`. `frontend/src/layout.ts` recognizes phones by the device, so the view also appears in landscape and with "Desktop site" switched on. Tablets keep the wide view.
 
-Under "Account" → "Phone app and reminders", you can switch on a daily reminder for each device. It arrives at the chosen time (the device's local time), but only if cards are due. On the iPhone, this only works once the app has been opened from the home screen (iOS 16.4 or later). "Send a test" sends a message right away. Signing out switches off the reminder on that device.
+Under "Account" → "Phone app and reminders", you choose for each device what it notifies you about. Each item can be switched on and off by itself:
+
+- **Daily reminder** at a time of your choice (the device's local time), if cards are due.
+- **Second reminder in the evening**, only if you haven't learned anything that day.
+- **Too many reviews**, as soon as more than the chosen number of words are due. It comes again once the number has been lower in between, or on the next day, and not while you are learning.
+- **New episodes** of series you are learning. Several episodes imported at once arrive as one message, about ten minutes after the last one.
+- **"Remind me later" button** in the notification, with the time until the next one.
+- **Quiet hours**, in which "Too many reviews" and "New episodes" wait.
+
+On the iPhone, this only works once the app has been opened from the home screen (iOS 16.4 or later). "Send a test" sends a message right away. Signing out switches off the notifications on that device.
+
+If notifications on Android show the icon of the browser, the app is only a shortcut or runs in the browser. Remove it from the home screen and choose "Add to Home screen" → "Install" in the Chrome menu. Only an installed app is shown by Android as the sender.
 
 The messages are encrypted and sent through the browser's push service. For this, the server must be able to reach `fcm.googleapis.com` (Chrome), `*.push.apple.com` (Safari), `*.push.services.mozilla.com` (Firefox) or `*.notify.windows.com` (Edge). There is nothing to set up: the server generates the required key itself and stores it in the database (`server_settings`, `vapidKeys`).
 
@@ -645,7 +656,8 @@ rest:
 | `GET` | `/api/v1/stats` | The account's current numbers, with an API token instead of signing in (see "Numbers for other programs") |
 | `GET`, `POST`, `DELETE` | `/api/token` | Your own API token: get its status, generate it or a new one (`timeZone`), switch it off |
 | `GET` | `/api/push` | Public key for push messages |
-| `POST`, `PUT`, `DELETE` | `/api/push/device` | Get, switch on (`endpoint`, `keys`, `time`, `timeZone`) or switch off the reminder on a device |
+| `POST`, `PUT`, `DELETE` | `/api/push/device` | Get, switch on (`endpoint`, `keys`, `settings`, `timeZone`) or switch off the notifications on a device |
+| `POST` | `/api/push/snooze` | "Remind me later" on a device (`endpoint`) |
 | `POST` | `/api/push/test` | Test message to a device (`endpoint`) |
 | `GET` | `/api/review/next?mediaUnitId=&mediaId=&season=&jlpt=&list=&prepare=&dayStart=` | Next card and counters (new, learning, review), optionally only for an episode, show or season (`season=none`: without a season) or JLPT level (`jlpt`: `1` to `5` or `all`). `prepare=true` with `mediaUnitId`: only the most useful words of the episode. `list`: only the words of a vocabulary list |
 | `GET` | `/api/review/:progressId/scene?previous=` | The next video scene for the card's word after the subtitle line `previous`, in turn |
