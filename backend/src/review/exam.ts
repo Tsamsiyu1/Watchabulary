@@ -6,8 +6,7 @@ import { learningProgress, lemmaMeanings, lemmas, wordForms, type ExamTaskType }
 import { pickMeanings } from "../languages.js";
 import { inLearningLanguage } from "../users/access.js";
 import { getExamTasks, getNativeLanguage } from "../users/settings.js";
-import { isEnglish } from "../vocabulary/episode-vocabulary.js";
-import { formMeanings } from "../vocabulary/form-meaning.js";
+import { nativeFormMeanings } from "../vocabulary/form-meaning.js";
 import { cardStateOf, lemmaOf, targetIsLearnable } from "../vocabulary/learnable.js";
 import { pickSentences, type SentencePair, type SentenceSource } from "./sentence-choice.js";
 import { answerCard, brushUpFilter, describeCards, EXAM_MIN_WORDS, examFilter, ratings, type ReviewCard, type ReviewExample, type ReviewScope } from "./review.js";
@@ -151,8 +150,8 @@ export async function findDecoys(db: Db, userId: number, mode: ReviewScope["mode
     const base = pickMeanings(all, native);
     if (!base.length) return [];
     // Gebeugt wie auf der Karte, sonst fiele die richtige Antwort auf
-    const inflected = form && lemma.language === "ja" && isEnglish(all, native);
-    const meanings = inflected ? formMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, base) : base;
+    const inflected = form && lemma.language === "ja";
+    const meanings = inflected ? nativeFormMeanings({ surface: form.surface, baseForm: lemma.baseForm, pos: lemma.pos, grammar: form.grammar }, all, native) : base;
     const text = form?.surface ?? lemma.baseForm;
     return [{ text, baseForm: lemma.baseForm, reading: text === lemma.baseForm ? lemma.reading : null, pos: lemma.pos, meanings, allMeanings: [...meanings, ...base] }];
   });

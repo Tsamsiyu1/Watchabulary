@@ -65,7 +65,7 @@ describe("Wörter im Satz der Lernkarte", () => {
     // Ohne deutsche Bedeutung die englische
     expect(german[2].meanings).toEqual(["fish"]);
     expect(german[3]).toMatchObject({ functionWord: true, meanings: ["indicates direct object of action"] });
-    expect(german[4]).toMatchObject({ baseForm: "食べる", reading: "たべる", meanings: ["essen"], baseMeanings: [] });
+    expect(german[4]).toMatchObject({ baseForm: "食べる", reading: "たべる", meanings: ["hat gegessen"], baseMeanings: ["essen"] });
     expect(german[4].grammar).toBeTruthy();
 
     await learn("en", "ja");

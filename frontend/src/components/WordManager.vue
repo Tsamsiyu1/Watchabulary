@@ -331,6 +331,9 @@ onMounted(async () => {
               <p v-if="report.example && report.example.occurrenceId !== word.example?.occurrenceId" class="muted" :lang="language">
                 {{ parts(report.example)[0] }}<mark>{{ parts(report.example)[1] }}</mark>{{ parts(report.example)[2] }}
               </p>
+              <p v-if="report.example && parts(report.example)[1] !== word.baseForm" class="muted">
+                {{ t("Reported in the form {form}. All forms of {word} are listed here together.", { form: parts(report.example)[1], word: word.baseForm }) }}
+              </p>
             </div>
           </div>
           <div class="user-actions">
