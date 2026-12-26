@@ -4540,10 +4540,6 @@ label.button:focus-within {
   width: 6rem;
 }
 
-.phone-settings summary {
-  cursor: pointer;
-}
-
 .reminder-actions {
   display: flex;
   flex-wrap: wrap;

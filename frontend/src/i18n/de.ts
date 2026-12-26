@@ -650,8 +650,6 @@ const texts = {
   "Notifications saved.": "Benachrichtigungen gespeichert.",
   "Test notification sent.": "Testbenachrichtigung gesendet.",
   "Notifications turned off.": "Benachrichtigungen ausgeschaltet.",
-  "Do notifications show the icon of the browser?": "Zeigen Benachrichtigungen das Symbol des Browsers?",
-  "Then Watchabulary is open in the browser or only a shortcut. Remove its icon from the home screen, open the page in Chrome and choose “Add to Home screen” → “Install” in the menu, not “Create shortcut”. Then open the app from there and allow notifications.": "Dann läuft Watchabulary im Browser oder ist nur eine Verknüpfung. Entferne das Symbol vom Startbildschirm, öffne die Seite in Chrome und wähle im Menü „Zum Startbildschirm hinzufügen“ → „Installieren“, nicht „Verknüpfung erstellen“. Öffne die App danach von dort und erlaube Benachrichtigungen.",
 
   // components/PlaybackSwitches.vue
   "Card options": "Kartenoptionen",

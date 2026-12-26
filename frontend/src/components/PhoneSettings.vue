@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRaw, watch } from "vue";
 
-import { isAndroid, isInstalled } from "../install";
+import { isInstalled } from "../install";
 import { defaultSettings, loadReminder, reminder, reminderProblem, saveReminder, testReminder, turnOffReminder } from "../reminder";
 import InstallSteps from "./InstallSteps.vue";
 import { t } from "../i18n";
@@ -105,12 +105,6 @@ run(loadReminder);
           </template>
         </div>
       </form>
-      <details v-if="isAndroid">
-        <summary>{{ t("Do notifications show the icon of the browser?") }}</summary>
-        <p class="muted">
-          {{ t("Then Watchabulary is open in the browser or only a shortcut. Remove its icon from the home screen, open the page in Chrome and choose “Add to Home screen” → “Install” in the menu, not “Create shortcut”. Then open the app from there and allow notifications.") }}
-        </p>
-      </details>
     </template>
   </section>
 </template>
