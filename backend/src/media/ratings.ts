@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { TmdbError, type TmdbClient } from "../artwork/tmdb.js";
 import type { Db } from "../db/index.js";
 import { BOOK, media, type AgeRatingSource } from "../db/schema.js";
+import { libraryRefs } from "./libraries.js";
 import { JellyfinError, type JellyfinClient, type JellyfinSession } from "../jellyfin/client.js";
 
 /** Freigaben ohne Zahl oder mit einer, die nicht das Alter ist */
@@ -74,9 +75,11 @@ export async function setAgeRating(db: Db, mediaId: number, ageRating: number | 
 
 /** Alle Titel für die Auswahl beim Zugriff und die Liste der Altersfreigaben */
 export async function listTitles(db: Db) {
-  return await db
-    .select({ id: media.id, title: media.title, type: media.type, language: media.language, ageRating: media.ageRating, ageRatingSource: media.ageRatingSource })
+  const libraries = await libraryRefs(db);
+  const rows = await db
+    .select({ id: media.id, title: media.title, libraryId: media.libraryId, language: media.language, ageRating: media.ageRating, ageRatingSource: media.ageRatingSource })
     .from(media)
     .orderBy(media.title)
     .all();
+  return rows.map(({ libraryId, ...row }) => ({ ...row, library: libraries.get(libraryId ?? 0) ?? null }));
 }

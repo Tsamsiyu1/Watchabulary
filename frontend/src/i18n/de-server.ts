@@ -23,6 +23,10 @@ const server: Record<string, string> = {
   "Unknown time zone": "Unbekannte Zeitzone",
   "No file uploaded": "Keine Datei hochgeladen",
   "No image": "Kein Bild",
+  "This library does not exist": "Diese Bibliothek gibt es nicht",
+  "There is already a library with this name": "Es gibt schon eine Bibliothek mit diesem Namen",
+  "The last library cannot be deleted": "Die letzte Bibliothek lässt sich nicht löschen",
+  "Choose another library for the titles in this one first": "Wähle zuerst eine andere Bibliothek für die Titel darin",
   "Title is missing": "Der Titel fehlt",
   "Invalid or missing API token": "Das API-Token fehlt oder ist ungültig",
 

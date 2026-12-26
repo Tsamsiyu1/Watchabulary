@@ -10,6 +10,7 @@ import type { DictionaryService } from "../dictionary/service.js";
 import { DEFAULT_LEARNING_LANGUAGE, learningLanguages, pickMeanings, toLearningLanguage, type LearningLanguage } from "../languages.js";
 import type { ToolsFor } from "../lib/language-tools.js";
 import { createUser, deleteUser, listUsers, resetPassword, setAdmin, UserAdminError } from "../users/admin.js";
+import { createLibrary, deleteLibrary, LibraryError, listLibraries, moveMedia, renameLibrary } from "../media/libraries.js";
 import { isRatingSourceError, listTitles, refreshAgeRating, refreshAgeRatings, setAgeRating, type RatingSources } from "../media/ratings.js";
 import { accessSchema, getDefaultAccess, MAX_AGE, setAccess, setDefaultAccess } from "../users/access.js";
 import { getLearningLanguage, getNativeLanguage } from "../users/settings.js";
@@ -52,6 +53,7 @@ const correctionSchema = z.object({
   baseForm: z.string().trim().min(1).max(100),
 });
 const removeWordsSchema = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), removed: z.boolean() });
+const librarySchema = z.object({ name: z.string().trim().min(1).max(100) });
 const newUserSchema = z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().default(false) });
 
 /**
@@ -83,6 +85,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
       return await action();
     } catch (error) {
       if (error instanceof UserAdminError) return reply.code(error.status).send({ error: error.message });
+      if (error instanceof LibraryError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof CorrectionError) return reply.code(409).send({ error: error.message });
       if (error instanceof WordFileError) return reply.code(422).send({ error: error.message });
       if (error instanceof SettingsError) return reply.code(400).send({ error: error.message });
@@ -382,6 +385,41 @@ export function registerAdminRoutes(app: FastifyInstance, deps: {
     run(reply, async () => {
       await setDefaultAccess(db, accessSchema.parse(request.body));
       return await getDefaultAccess(db);
+    }),
+  );
+
+  /** Alle Bibliotheken, auch leere, mit der Zahl ihrer Titel */
+  app.get("/api/admin/libraries", async () => await listLibraries(db));
+
+  app.post("/api/admin/libraries", (request, reply) =>
+    run(reply, async () => reply.code(201).send(await createLibrary(db, librarySchema.parse(request.body).name))),
+  );
+
+  app.put<{ Params: { id: string } }>("/api/admin/libraries/:id", (request, reply) =>
+    run(reply, async () => {
+      await renameLibrary(db, idSchema.parse(request.params.id), librarySchema.parse(request.body).name);
+      return reply.code(204).send();
+    }),
+  );
+
+  /** Titel in eine andere Bibliothek verschieben */
+  app.post<{ Params: { id: string } }>("/api/admin/libraries/:id/media", (request, reply) =>
+    run(reply, async () => {
+      const { mediaIds } = z.object({ mediaIds: z.array(z.int().positive()).min(1).max(10_000) }).parse(request.body);
+      const moved = await moveMedia(db, mediaIds, idSchema.parse(request.params.id));
+      // Für manche Nutzer sind die Titel damit neu sichtbar
+      await syncStudies(db);
+      return { moved };
+    }),
+  );
+
+  /** Titel darin müssen mit `moveTo` in eine andere */
+  app.delete<{ Params: { id: string } }>("/api/admin/libraries/:id", (request, reply) =>
+    run(reply, async () => {
+      const { moveTo } = z.object({ moveTo: idSchema.optional() }).parse(request.query);
+      await deleteLibrary(db, idSchema.parse(request.params.id), moveTo);
+      if (moveTo) await syncStudies(db);
+      return reply.code(204).send();
     }),
   );
 

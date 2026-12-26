@@ -15,6 +15,7 @@ import { isWrittenIn } from "../lib/text-language.js";
 import { SubtitleProviderError, type SubtitleProvider } from "../subtitle-providers/provider.js";
 import { hasPermission, isVisible } from "../users/access.js";
 import { getLearningLanguage } from "../users/settings.js";
+import { LibraryError, requireLibrary } from "../media/libraries.js";
 import { getMediaUnit, isLibraryImage, linkMediaUnitToJellyfin, unitsByJellyfinItem } from "../media/media.js";
 
 export interface JellyfinRouteDeps {
@@ -151,6 +152,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   };
 
   app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof LibraryError) return reply.code(error.status).send({ error: error.message });
     if (error instanceof WrongLanguageError) return reply.code(422).send({ error: error.message });
     if (error instanceof JellyfinError || error instanceof SubtitleProviderError) return reply.code(502).send({ error: error.message });
     return reply.send(error);
@@ -232,12 +234,13 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
   app.post<{
     Body: { itemId?: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string;
  /** Untertitel dieser Episode austauschen statt neu importieren */
- mediaUnitId?: number; type?: string; replace?: boolean; language?: string };
+ mediaUnitId?: number; type?: string; libraryId?: number; replace?: boolean; language?: string };
   }>("/api/jellyfin/import", { onRequest: requireAdmin }, async (request, reply) => {
     const jf = session(reply);
     if (!jf) return reply;
     const { itemId = "", subtitleIndex, remoteSubtitleId, mediaUnitId, type = "anime", replace = false } = request.body ?? {};
     if (!validId(itemId, reply)) return reply;
+    const libraryId = await requireLibrary(db, request.body?.libraryId);
     // Andere Untertitel für eine schon importierte Episode
     const unit = mediaUnitId === undefined ? null : (await getMediaUnit(db, Number(mediaUnitId)));
     if (mediaUnitId !== undefined && unit?.jellyfinItemId !== itemId) {
@@ -284,7 +287,7 @@ export async function registerJellyfinRoutes(app: FastifyInstance, deps: Jellyfi
         source,
         content,
         language,
-        media: { title: isMovie ? item.name : item.seriesName || item.name, type: isMovie ? "movie" : type },
+        media: { title: isMovie ? item.name : item.seriesName || item.name, type: isMovie ? "movie" : type, libraryId },
         replace,
       });
       await deps.rateNewTitle(result.mediaId);

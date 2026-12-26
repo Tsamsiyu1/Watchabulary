@@ -18,6 +18,7 @@ import type { TextAnalyzer, TextUnit } from "../lib/analyzer.js";
 import type { Dictionary, DictionaryEntry } from "../lib/japanese/dictionary.js";
 import { isLineIn, isWrittenIn } from "../lib/text-language.js";
 import { applyCorrections, loadCorrections } from "../vocabulary/apply-corrections.js";
+import { libraryForImport } from "../media/libraries.js";
 import { syncUnit } from "../study/studies.js";
 import { cleanSubtitleText } from "../lib/subtitles/clean.js";
 import { parseSubtitles, type SubtitleFormat } from "../lib/subtitles/parse.js";
@@ -28,7 +29,7 @@ export interface ImportSubtitlesInput {
   /** Wird sonst am Inhalt erkannt */
   format?: SubtitleFormat;
   /** Die Sprache gibt der Tokenizer vor */
-  media: { title: string; type: string };
+  media: { title: string; type: string; /** Nur für neue Titel, vorhandene bleiben, wo sie sind. Ohne Angabe die Bibliothek zu `type`. */ libraryId?: number };
   unit: { type: string; season?: number | null; number?: number | null; title?: string | null };
   /** Vorhandene Episode ersetzen statt abzubrechen */
   replace?: boolean;
@@ -326,7 +327,7 @@ export async function writeLines(
   });
 }
 
-async function upsertMedia(tx: Db, input: ImportSubtitlesInput["media"] & { language: LearningLanguage }): Promise<number> {
+async function upsertMedia(tx: Db, { libraryId, ...input }: ImportSubtitlesInput["media"] & { language: LearningLanguage }): Promise<number> {
   const found = await tx
     .select({ id: media.id })
     .from(media)
@@ -336,7 +337,7 @@ async function upsertMedia(tx: Db, input: ImportSubtitlesInput["media"] & { lang
 
   const [row] = await tx
     .insert(media)
-    .values(input)
+    .values({ ...input, libraryId: await libraryForImport(tx, input.type, libraryId) })
     .returning({ id: media.id })
     .all();
   return row.id;

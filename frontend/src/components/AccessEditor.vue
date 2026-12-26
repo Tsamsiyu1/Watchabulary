@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 
-import { allowedByRules, agesWith, isAllowed, libraryName, libraryTypes } from "../access";
-import { countLabel, type Access, type AdminTitle } from "../api/client";
+import { allowedByRules, agesWith, isAllowed } from "../access";
+import { countLabel, type Access, type AdminTitle, type LibraryRef } from "../api/client";
 import { languageName } from "../languages";
+import { libraryName } from "../libraries";
 import { t } from "../i18n";
 
 /** Was ein Nutzer oder ein neues Konto sehen und tun darf */
-const props = defineProps<{ access: Access; titles: AdminTitle[]; busy: boolean }>();
+const props = defineProps<{ access: Access; titles: AdminTitle[]; libraries: LibraryRef[]; busy: boolean }>();
 const emit = defineEmits<{ save: [access: Access] }>();
 
-const libraries = libraryTypes(props.titles, props.access);
 const form = reactive({
   all: props.access.libraries === null,
-  libraries: props.access.libraries ?? [...libraries],
+  libraries: props.access.libraries ?? props.libraries.map(({ id }) => id),
   maxAge: props.access.maxAge,
   allowUnrated: props.access.allowUnrated,
   watchVideos: props.access.watchVideos,
@@ -70,9 +70,9 @@ function choose(title: AdminTitle, event: Event) {
         {{ t("All libraries") }}
       </label>
       <div v-if="!form.all" class="access-libraries">
-        <label v-for="type in libraries" :key="type" class="check">
-          <input v-model="form.libraries" type="checkbox" :value="type" />
-          {{ libraryName(type) }}
+        <label v-for="library in libraries" :key="library.id" class="check">
+          <input v-model="form.libraries" type="checkbox" :value="library.id" />
+          {{ libraryName(library) }}
         </label>
       </div>
     </fieldset>
@@ -100,7 +100,7 @@ function choose(title: AdminTitle, event: Event) {
         <li v-for="title in found" :key="title.id" :class="{ hidden: !isAllowed(access, title) }">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ mixed ? `${languageName(title.language)} · ` : "" }}{{ libraryName(title.type) }} · {{ title.ageRating === null ? t("not rated") : t("age {age}", { age: title.ageRating }) }}</small>
+            <small class="muted">{{ mixed ? `${languageName(title.language)} · ` : "" }}{{ libraryName(title.library) }} · {{ title.ageRating === null ? t("not rated") : t("age {age}", { age: title.ageRating }) }}</small>
           </span>
           <select :value="choiceOf(title)" :aria-label="t('Access to {title}', { title: title.title })" @change="choose(title, $event)">
             <option value="rules">{{ allowedByRules(access, title) ? t("By rules: visible") : t("By rules: hidden") }}</option>

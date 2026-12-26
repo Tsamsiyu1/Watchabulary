@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 
-import { agesWith, libraryName } from "../access";
+import { agesWith } from "../access";
 import { api, countLabel, type AdminTitle } from "../api/client";
 import { languageName } from "../languages";
+import { libraryName } from "../libraries";
 import { t, type MessageKey } from "../i18n";
 
 /** Altersfreigaben der Titel. Sie kommen aus Jellyfin oder von TMDB und lassen sich von Hand ändern. */
@@ -76,7 +77,7 @@ onMounted(async () => {
         <li v-for="title in titles" :key="title.id">
           <span class="access-title">
             {{ title.title }}
-            <small class="muted">{{ [mixed && languageName(title.language), libraryName(title.type), title.ageRatingSource && t(sources[title.ageRatingSource])].filter(Boolean).join(" · ") }}</small>
+            <small class="muted">{{ [mixed && languageName(title.language), libraryName(title.library), title.ageRatingSource && t(sources[title.ageRatingSource])].filter(Boolean).join(" · ") }}</small>
           </span>
           <select
             :value="title.ageRatingSource === 'manual' ? String(title.ageRating) : 'auto'"

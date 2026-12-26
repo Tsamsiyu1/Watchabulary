@@ -55,6 +55,18 @@ export interface MediaUnit {
 /** Was gelernt werden soll: Serie oder Film, mit season nur eine Staffel (null = Folgen ohne Staffel), oder eine Folge */
 export type StudyTarget = { mediaId: number; season?: number | null; mediaUnitId?: undefined } | { mediaUnitId: number };
 
+/** Eine Bibliothek. `name` ist leer, solange eine mitgelieferte nicht umbenannt ist, siehe libraries.ts. */
+export interface LibraryRef {
+  id: number;
+  name: string | null;
+  /** Art von Titeln, für die sie vorgeschlagen wird, z. B. "anime", leer bei selbst angelegten */
+  type: string | null;
+}
+
+export interface AdminLibrary extends LibraryRef {
+  titles: number;
+}
+
 export interface Media {
   /** Ganz oder zum Teil unter dem, was gelernt wird */
   studying: "all" | "some" | null;
@@ -62,6 +74,7 @@ export interface Media {
   title: string;
   /** z. B. "anime", "series", "movie", "book" */
   type: string;
+  library: LibraryRef | null;
   language: LearningLanguage;
   /** Nur bei Büchern */
   author: string | null;
@@ -228,7 +241,7 @@ export interface LevelCoverage {
 /** Zahlen über alle Nutzer für den Adminbereich. Wörter sind Grundformen ohne Partikel und Ähnliches. */
 export interface ServerStats {
   vocabulary: { words: number; forms: number; withoutMeaning: number; learned: number; learning: number };
-  library: { lines: number; types: { type: string; titles: number; units: number }[] };
+  library: { lines: number; libraries: (LibraryRef & { titles: number; episodes: number; chapters: number })[] };
   /** `learned`: von mindestens einem Nutzer */
   jlpt: LevelCoverage[];
   cefr: LevelCoverage[];
@@ -620,8 +633,8 @@ export interface WordPage {
 
 /** Was ein Nutzer sehen darf. Einzelne Titel gehen vor Bibliothek und Altersfreigabe. */
 export interface Access {
-  /** Medienarten wie "anime", null = alle */
-  libraries: string[] | null;
+  /** IDs, null = alle */
+  libraries: number[] | null;
   maxAge: number | null;
   /** Mit maxAge: auch Titel ohne Altersfreigabe */
   allowUnrated: boolean;
@@ -635,7 +648,7 @@ export interface Access {
 export interface AdminTitle {
   id: number;
   title: string;
-  type: string;
+  library: LibraryRef | null;
   language: LearningLanguage;
   /** Alter in Jahren, null = unbekannt */
   ageRating: number | null;
@@ -1064,6 +1077,13 @@ export const api = {
   setUserAccess: (id: number, access: Access) => request<void>(`/api/admin/users/${id}/access`, json("PUT", access)),
   defaultAccess: () => request<Access>("/api/admin/default-access"),
   saveDefaultAccess: (access: Access) => request<Access>("/api/admin/default-access", json("PUT", access)),
+  listLibraries: () => request<AdminLibrary[]>("/api/admin/libraries"),
+  createLibrary: (name: string) => request<LibraryRef>("/api/admin/libraries", json("POST", { name })),
+  renameLibrary: (id: number, name: string) => request<void>(`/api/admin/libraries/${id}`, json("PUT", { name })),
+  /** Titel darin kommen nach moveTo */
+  deleteLibrary: (id: number, moveTo?: number) => request<void>(`/api/admin/libraries/${id}${moveTo ? `?moveTo=${moveTo}` : ""}`, { method: "DELETE" }),
+  moveToLibrary: (id: number, mediaIds: number[]) => request<{ moved: number }>(`/api/admin/libraries/${id}/media`, json("POST", { mediaIds })),
+
   listTitles: () => request<AdminTitle[]>("/api/admin/titles"),
   /** null = wieder automatisch */
   setAgeRating: (id: number, ageRating: number | null) =>
@@ -1080,7 +1100,7 @@ export const api = {
     request<JellyfinMediaSource[]>(`/api/jellyfin/items/${itemId}/sources${language ? `?language=${language}` : ""}`),
   jellyfinSubtitleSearch: (itemId: string, source: SubtitleSource, language: LearningLanguage) =>
     request<SubtitleSearchResult>(`/api/jellyfin/items/${itemId}/subtitle-search?source=${source}&language=${language}`),
-  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string; mediaUnitId?: number; replace?: boolean; language: LearningLanguage }) =>
+  jellyfinImport: (body: { itemId: string; mediaSourceId?: string; subtitleIndex?: number; remoteSubtitleId?: string; mediaUnitId?: number; replace?: boolean; language: LearningLanguage; libraryId?: number }) =>
     request<ImportResult>("/api/jellyfin/import", json("POST", body)),
 
   reviewCounts: (scope?: StudyScope) => request<ReviewCounts>(`/api/review/counts?${reviewQuery(scope)}`),
@@ -1195,8 +1215,8 @@ export const api = {
   /** Seite mit Büchern aus BookOrbit, die erste ist 0 */
   bookOrbitBooks: (language: LearningLanguage, search: string, page: number) =>
     request<{ total: number; books: BookOrbitBook[] }>(`/api/bookorbit/books?${new URLSearchParams({ language, search, page: String(page) })}`),
-  bookOrbitImport: (language: LearningLanguage, bookId: number, replace = false) =>
-    request<BookImportResult>("/api/bookorbit/import", json("POST", { language, bookId, replace })),
+  bookOrbitImport: (language: LearningLanguage, bookId: number, options: { replace: boolean; libraryId?: number }) =>
+    request<BookImportResult>("/api/bookorbit/import", json("POST", { language, bookId, ...options })),
 };
 
 /** 83456 ms → "1:23" bzw. "1:02:03" */

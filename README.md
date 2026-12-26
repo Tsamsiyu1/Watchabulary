@@ -159,7 +159,7 @@ With Jellyfin connected, you can add audio and images individually, unless an ad
 
 The dashboard (the home page) shows what is due today, your overall progress, how many words you already know in total, the JLPT overview and the 12 most recently added titles. A show moves to the front again when it gets a new episode.
 
-The library (`/library`) shows shows, movies and books as posters (as in Jellyfin), each with a percentage and a progress bar. You can search by title or author, filter by kind and by whether you study a title, and sort by title, date added or progress. The selection stays until you reload the app. Clicking a show opens its page with a background image, season posters and the episodes as thumbnails.
+The library (`/library`) shows shows, movies and books as posters (as in Jellyfin), each with a percentage and a progress bar. You can search by title or author, filter by [library](#libraries) and by whether you study a title, and sort by title, date added or progress. The selection stays until you reload the app. Clicking a show opens its page with a background image, season posters and the episodes as thumbnails.
 
 - Progress belongs to the word, not the episode: once you learn a word, you have learned it everywhere it occurs. A new episode therefore doesn't start at 0% if you already know its words.
 - **Learned** (blue) = marked by hand with "Learned" (it is then not asked), or so solid in the trainer that at least 90 days lie between two reviews (`LEARNED_AFTER_DAYS`). A wrong answer sets the word back. **Currently learning** (yellow) = already reviewed, but due again within the next three months. **In progress** (orange) = selected for learning, never reviewed. Ignored words don't count.
@@ -387,6 +387,16 @@ Later, Watchabulary fetches them directly through the Jellyfin API.
 Options: `--language ja|en` (default `ja`), `--type anime|series|movie`, `--unit-title "..."`, `--replace` (import the episode again), `--no-dictionary` (without a dictionary).
 The import runs in a transaction: if it fails, the database stays unchanged.
 
+## Libraries
+
+Titles are sorted into libraries. At first there are four: Anime, Series, Movies and Books. Under "Server settings" → "Libraries", admins create, rename and delete libraries and move titles between them, one at a time or several at once ("Move titles"). When a library is deleted, its titles move to another one.
+
+- Every import asks for the library: from Jellyfin (separately for series and movies), from a subtitle file, and for books. The command line uses the library that belongs to `--type`.
+- The choice applies to new titles. New episodes of an existing title, including automatic imports, always go where the title is.
+- Who sees which library is set per user (see [Access per user](#access-per-user)). Moving a title changes at once who sees it.
+
+A library (`media.library_id`) is independent of what a title is (`media.type`: `anime`, `series`, `movie`, `book`). `libraries.type` only says which type a library is suggested for when importing.
+
 ## Importing books
 
 Books are a media type of their own alongside shows and movies. Admins import them under "Server settings" → "Import", as a file or from BookOrbit. Title, author, cover and chapters come from the file.
@@ -396,7 +406,7 @@ Books are a media type of their own alongside shows and movies. Admins import th
 - EPUB and AZW3 work best. Old MOBI files (MOBI 6) have no furigana; the reading is in the middle of the sentence there (図書館としょかん) and interferes with word detection.
 - Chapters come from the table of contents, otherwise from the headings. Very short sections such as a title page become part of the next chapter. Sentences without Japanese script are dropped.
 - If a book is imported again, the app asks whether to replace it. Learned words are kept, and so is the selection of individual chapters (by number).
-- Books are deleted under "Server settings" → "Subtitles & books".
+- Books are deleted under "Server settings" → "Libraries".
 
 In the database, a book is a work (`media.type` = `book`), a chapter is an episode (`media_units.type` = `chapter`) and a sentence is a subtitle line. There are no times; `start_time` and `end_time` contain the number of the sentence.
 
@@ -487,7 +497,7 @@ Subtitles and words are shared by everyone, while progress and learning mode bel
 
 Under "Server settings" → "Users" → "Accounts", each account has a row. "Edit" shows the last sign-in, how the account signs in (password, OIDC, Jellyfin) and what it may see. Access can be restricted per account, and all restrictions apply at the same time:
 
-- **Libraries**: all or only certain ones (anime, shows, movies, books). This means the media types in Watchabulary, not the libraries in Jellyfin.
+- **Libraries**: all or only certain ones. This means the [libraries in Watchabulary](#libraries), not those in Jellyfin. An account with only certain libraries does not see one you add later until you allow it.
 - **Age rating**: only titles up to a certain age. Titles without a rating are then hidden unless you explicitly allow them.
 - **Individual titles**: "Always" or "Never" takes precedence over library and age rating. To allow only certain shows, switch off all libraries and set these shows to "Always".
 
@@ -546,7 +556,7 @@ When a new episode is added in Jellyfin to a show that is already in Watchabular
 - Deleted episodes don't come back. Shows from uploaded subtitles are only included once an episode of them has been imported from Jellyfin.
 - If a tenth or less of the DeepL quota is left, the episode is still imported, but its words without a dictionary entry wait until more is available.
 
-Under "Server settings" → "Subtitles", imported subtitles can be replaced (through the same search or a file) or deleted. Progress belongs to the words and is kept. The chosen subtitle is only imported into Watchabulary; nothing changes in the Jellyfin library.
+Under "Server settings" → "Libraries", click a title: its imported subtitles can be replaced (through the same search or a file) or deleted. Progress belongs to the words and is kept. The chosen subtitle is only imported into Watchabulary; nothing changes in the Jellyfin library.
 
 Imported episodes are linked to the video. You then get
 
@@ -643,7 +653,7 @@ rest:
 | `GET` | `/api/words/:id/places` | Sentences with a word (base form) from all media, at most 50 |
 | `GET` | `/api/words/:id/scene?previous=` | Random video scene with the word, if possible not `previous` again |
 | `GET` | `/api/features` | Which services are set up (`tmdb`, `jellyfin`) |
-| `POST` | `/api/import` | Upload subtitles (multipart: `file`, `title`, `season`, `episode`, `type`, `replace`) |
+| `POST` | `/api/import` | Upload subtitles (multipart: `file`, `title`, `season`, `episode`, `type`, `libraryId`, `replace`) |
 | `GET` | `/api/media-units/:id` | Episode |
 | `DELETE` | `/api/media-units/:id` | Delete an episode (admins only), and the show along with its last one |
 | `PUT` | `/api/media-units/:id/subtitles` | Replace an episode's subtitles with a file (multipart: `file`, admins only) |
@@ -689,7 +699,7 @@ rest:
 | `GET` | `/api/jellyfin/series/:id/episodes` | Episodes of a show (with `mediaUnitId`, if imported) |
 | `GET` | `/api/jellyfin/items/:id/sources` | Versions of an episode with subtitle track and Japanese audio track |
 | `GET` | `/api/jellyfin/items/:id/subtitle-search?source=` | Search for Japanese subtitles, `source`: `jellyfin`, `opensubtitles` or `jimaku` (admins only) |
-| `POST` | `/api/jellyfin/import` | Import subtitles from Jellyfin (`itemId`, `mediaSourceId`, `subtitleIndex` or `remoteSubtitleId`, `replace`; with `mediaUnitId`, the subtitles of this episode are replaced) |
+| `POST` | `/api/jellyfin/import` | Import subtitles from Jellyfin (`itemId`, `mediaSourceId`, `subtitleIndex` or `remoteSubtitleId`, `libraryId`, `replace`; with `mediaUnitId`, the subtitles of this episode are replaced) |
 | `PUT` | `/api/media-units/:id/jellyfin` | Link an episode to a Jellyfin video or unlink it |
 | `GET` | `/api/media-units/:id/lines` | All subtitle lines of an episode with readings |
 | `POST` | `/api/media-units/:id/playback` | Prepare a whole episode for watching, `quality` is the device's upper limit |
@@ -732,8 +742,11 @@ rest:
 | `GET` | `/api/admin/version` | Running version, in the Docker image also the commit (admins only) |
 | `GET`/`POST` | `/api/admin/users` | List / create users (admins only) |
 | `PATCH`/`DELETE` | `/api/admin/users/:id` | Change admin rights (`isAdmin`) / delete an account (admins only) |
-| `PUT` | `/api/admin/users/:id/access` | Change access: `{ libraries, maxAge, allowUnrated, titles: [{ mediaId, allowed }] }`, `libraries: null` = all (admins only) |
+| `PUT` | `/api/admin/users/:id/access` | Change access: `{ libraries, maxAge, allowUnrated, titles: [{ mediaId, allowed }] }`, `libraries` are IDs, `null` = all (admins only) |
 | `GET`/`PUT` | `/api/admin/default-access` | Access for new accounts, same structure (admins only) |
+| `GET`, `POST` | `/api/admin/libraries` | List libraries or create one: `{ name }` (admins only) |
+| `PUT`, `DELETE` | `/api/admin/libraries/:id?moveTo=` | Rename (`{ name }`) or delete a library. Its titles move to `moveTo` (admins only) |
+| `POST` | `/api/admin/libraries/:id/media` | Move titles into this library: `{ mediaIds }` (admins only) |
 | `GET` | `/api/admin/titles` | All titles with age rating (admins only) |
 | `PUT` | `/api/admin/titles/:id/age-rating` | Set the age rating: `{ ageRating }`, `null` = automatic (admins only) |
 | `POST` | `/api/admin/titles/age-ratings` | Load age ratings from Jellyfin and TMDB (admins only) |

@@ -46,9 +46,12 @@ async function emptyPostgres(): Promise<Db> {
 
 const usePostgres = process.env.MODE === "postgres" || Boolean(process.env.TEST_DATABASE_URL);
 
+/** Datenbank ohne Tabellen, zum Testen von Migrationen */
+export const createEmptyDb = async (): Promise<Db> => (usePostgres ? await emptyPostgres() : createDb(":memory:"));
+
 /** Leere Datenbank für einen Test: SQLite, mit `npm run test:postgres` Postgres. */
 export async function createTestDb(): Promise<Db> {
-  const db = usePostgres ? await emptyPostgres() : createDb(":memory:");
+  const db = await createEmptyDb();
   await runMigrations(db);
   return db;
 }

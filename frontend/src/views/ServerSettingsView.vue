@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
-import { api, type Access, type AdminTitle, type ServerSettings } from "../api/client";
+import { api, type Access, type AdminLibrary, type AdminTitle, type ServerSettings } from "../api/client";
 import { loadConfig } from "../auth";
 import type { LearningLanguage } from "../languages";
 import { adminLanguage, refreshLanguages } from "../settings";
@@ -12,19 +12,19 @@ import ConnectionSettings from "../components/ConnectionSettings.vue";
 import DictionarySection from "../components/DictionarySection.vue";
 import ImportSection from "../components/ImportSection.vue";
 import LanguageSettings from "../components/LanguageSettings.vue";
+import LibraryManager from "../components/LibraryManager.vue";
 import ServerStatistics from "../components/ServerStatistics.vue";
-import SubtitleManager from "../components/SubtitleManager.vue";
 import UserManager from "../components/UserManager.vue";
 import WordManager from "../components/WordManager.vue";
 import { userTabs, type UserTab } from "../users";
 import { t, type MessageKey } from "../i18n";
 
-type Section = "statistics" | "import" | "subtitles" | "words" | "languages" | "dictionary" | "users" | "ratings" | "connections";
+type Section = "statistics" | "import" | "libraries" | "words" | "languages" | "dictionary" | "users" | "ratings" | "connections";
 const props = withDefaults(defineProps<{ section: Section; tab?: ConnectionTab; userTab?: UserTab }>(), { tab: "media", userTab: "accounts" });
 const sections: { id: Section; label: MessageKey }[] = [
   { id: "statistics", label: "Statistics" },
   { id: "import", label: "Import##section" },
-  { id: "subtitles", label: "Subtitles & books" },
+  { id: "libraries", label: "Libraries" },
   { id: "words", label: "Words" },
   { id: "languages", label: "Languages" },
   { id: "dictionary", label: "Dictionary" },
@@ -46,6 +46,7 @@ const openWords = ref(0);
 
 /** Zugriff neuer Konten und die Titel zur Auswahl */
 const titles = ref<AdminTitle[]>([]);
+const libraries = ref<AdminLibrary[]>([]);
 const defaultAccess = ref<Access | null>(null);
 const isLocked = (key: string) => settings.value?.locked.includes(key) ?? false;
 
@@ -94,7 +95,7 @@ const saveDefaultAccess = (access: Access) =>
   }, t("Access for new users saved. Existing accounts keep theirs."));
 
 const loadAccess = async () => {
-  [titles.value, defaultAccess.value] = await Promise.all([api.listTitles(), api.defaultAccess()]);
+  [titles.value, libraries.value, defaultAccess.value] = await Promise.all([api.listTitles(), api.listLibraries(), api.defaultAccess()]);
 };
 
 // Meldungen gehören zum verlassenen Bereich
@@ -170,7 +171,7 @@ onMounted(() =>
 
       <ServerStatistics v-if="section === 'statistics'" />
       <ImportSection v-else-if="section === 'import'" />
-      <SubtitleManager v-else-if="section === 'subtitles'" />
+      <LibraryManager v-else-if="section === 'libraries'" />
       <WordManager v-else-if="section === 'words'" @open="openWords = $event" />
       <DictionarySection v-else-if="section === 'dictionary'" />
       <AgeRatings v-else-if="section === 'ratings'" />
@@ -197,7 +198,7 @@ onMounted(() =>
           <section class="card">
             <h2>{{ t("Access for new users") }}</h2>
             <p class="muted">{{ t("What an account can see when it is created, no matter how the user signs in. Existing ones are changed under “Accounts”.") }}</p>
-            <AccessEditor v-if="defaultAccess" :access="defaultAccess" :titles="titles" :busy="busy" @save="saveDefaultAccess" />
+            <AccessEditor v-if="defaultAccess" :access="defaultAccess" :titles="titles" :libraries="libraries" :busy="busy" @save="saveDefaultAccess" />
           </section>
         </div>
         <ConnectionSettings v-else :tab="tab" :settings="settings" :busy="busy" :save="save" />

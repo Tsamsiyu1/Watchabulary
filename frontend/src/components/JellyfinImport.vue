@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
-import { api, ApiError, jellyfinImageUrl, type ImportResult, type JellyfinItem } from "../api/client";
+import { api, ApiError, jellyfinImageUrl, type AdminLibrary, type ImportResult, type JellyfinItem, type Media } from "../api/client";
 import { languageName, type LearningLanguage } from "../languages";
+import { libraryName, useTargetLibrary } from "../libraries";
+import LibrarySelect from "./LibrarySelect.vue";
 import SubtitleSearch from "./SubtitleSearch.vue";
 import { t } from "../i18n";
 
-const props = defineProps<{ language: LearningLanguage }>();
+const props = defineProps<{ language: LearningLanguage; libraries: AdminLibrary[]; /** Vorhandene Serien und Filme in dieser Sprache */ known: Omit<Media, "progress">[] }>();
 const emit = defineEmits<{ imported: [ImportResult]; changed: [] }>();
 
 const search = ref("");
@@ -15,6 +17,14 @@ const series = ref<JellyfinItem | null>(null);
 const episodes = ref<JellyfinItem[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const seriesLibrary = useTargetLibrary(() => props.libraries, () => (props.language === "ja" ? "anime" : "series"));
+const movieLibrary = useTargetLibrary(() => props.libraries, () => "movie");
+const targetOf = (item: JellyfinItem) => (item.type === "Movie" ? movieLibrary.value : seriesLibrary.value);
+/** Der Titel in Watchabulary, falls von der offenen Serie schon etwas importiert ist. Neue Folgen kommen dazu. */
+const existing = computed(() => {
+  const units = new Set(episodes.value.map((episode) => episode.mediaUnitId));
+  return props.known.find((entry) => entry.units.some((unit) => units.has(unit.id)));
+});
 /** Item-ID → Status beim Importieren ("running", Fehlermeldung oder "ok") */
 const progress = ref<Record<string, string>>({});
 /** Folgen und Filme ohne Text-Untertitel in der Sprache, dafür gibt es die Suche im Netz */
@@ -69,7 +79,7 @@ async function importItem(item: JellyfinItem, replace = false): Promise<ImportRe
       .sort((a, b) => Number(b.track.inLanguage === true) - Number(a.track.inLanguage === true));
     for (const { mediaSourceId, track } of candidates) {
       try {
-        const result = await api.jellyfinImport({ itemId: item.id, mediaSourceId, subtitleIndex: track.index, replace, language: props.language });
+        const result = await api.jellyfinImport({ itemId: item.id, mediaSourceId, subtitleIndex: track.index, replace, language: props.language, libraryId: targetOf(item) });
         progress.value = { ...progress.value, [item.id]: "ok" };
         missing.value = { ...missing.value, [item.id]: false };
         item.mediaUnitId = result.mediaUnitId;
@@ -134,6 +144,10 @@ watch(
     <h2>{{ t("Import from Jellyfin") }}</h2>
 
     <template v-if="!series">
+      <div class="import-target">
+        <LibrarySelect v-model="seriesLibrary" :libraries="libraries" :label="t('Library for new series')" />
+        <LibrarySelect v-model="movieLibrary" :libraries="libraries" :label="t('Library for new movies')" />
+      </div>
       <input v-model="search" type="search" :placeholder="t('Search series or movie')" @input="onSearchInput" />
       <p v-if="loading" class="muted">{{ t("Loading …") }}</p>
       <ul class="jf-results">
@@ -153,6 +167,7 @@ watch(
           <SubtitleSearch
             v-if="searchFor === item.id"
             :item-id="item.id"
+            :library-id="targetOf(item)"
             :language="language"
             @imported="onSubtitleImported(item, $event)"
             @close="searchFor = null"
@@ -165,6 +180,10 @@ watch(
     <template v-else>
       <button type="button" class="link back-link" @click="series = null">← {{ t("Search") }}</button>
       <h3>{{ series.name }}</h3>
+      <p v-if="existing" class="muted hint">{{ t("New episodes go to the existing title in “{library}”.", { library: libraryName(existing.library) }) }}</p>
+      <div v-else class="import-target">
+        <LibrarySelect v-model="seriesLibrary" :libraries="libraries" :label="t('Library')" />
+      </div>
       <button type="button" class="primary" :disabled="loading" @click="importAll">{{ t("Import all new episodes") }}</button>
       <ul class="jf-episodes">
         <li v-for="episode in episodes" :key="episode.id">
@@ -182,6 +201,7 @@ watch(
           <SubtitleSearch
             v-if="searchFor === episode.id"
             :item-id="episode.id"
+            :library-id="targetOf(episode)"
             :language="language"
             @imported="onSubtitleImported(episode, $event)"
             @close="searchFor = null"

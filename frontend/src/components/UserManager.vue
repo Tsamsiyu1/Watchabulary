@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from "vue";
 
 import { describeAccess } from "../access";
-import { api, countLabel, type Access, type AdminTitle, type AdminUser, type LoginMethod } from "../api/client";
+import { api, countLabel, type Access, type AdminLibrary, type AdminTitle, type AdminUser, type LoginMethod } from "../api/client";
 import { currentUser } from "../auth";
 import AccessEditor from "./AccessEditor.vue";
 import ModalDialog from "./ModalDialog.vue";
@@ -15,6 +15,7 @@ const props = defineProps<{ oidcName: string }>();
 const users = ref<AdminUser[]>([]);
 /** Für die Auswahl einzelner Titel beim Zugriff */
 const titles = ref<AdminTitle[]>([]);
+const libraries = ref<AdminLibrary[]>([]);
 const loading = ref(true);
 const busy = ref(false);
 const message = ref<string | null>(null);
@@ -115,7 +116,7 @@ async function remove(user: AdminUser) {
 
 onMounted(async () => {
   try {
-    [titles.value] = await Promise.all([api.listTitles(), load()]);
+    [titles.value, libraries.value] = await Promise.all([api.listTitles(), api.listLibraries(), load()]);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -199,7 +200,7 @@ onMounted(async () => {
         <dd>{{ countLabel(edited.words, "word") }}</dd>
         <dt>{{ t("Access") }}</dt>
         <dd v-if="edited.isAdmin">{{ t("Everything, as an admin") }}</dd>
-        <dd v-else>{{ t("{access} ({visible} of {n} title)|{access} ({visible} of {n} titles)", { access: describeAccess(edited.access), visible: edited.access.visibleTitles, n: titles.length }) }}</dd>
+        <dd v-else>{{ t("{access} ({visible} of {n} title)|{access} ({visible} of {n} titles)", { access: describeAccess(edited.access, libraries), visible: edited.access.visibleTitles, n: titles.length }) }}</dd>
       </dl>
 
       <p v-if="isSelf" class="muted">
@@ -208,7 +209,7 @@ onMounted(async () => {
       <template v-else>
         <template v-if="!edited.isAdmin">
           <h3>{{ t("Access") }}</h3>
-          <AccessEditor :access="edited.access" :titles="titles" :busy="busy" @save="saveAccess(edited, $event)" />
+          <AccessEditor :access="edited.access" :titles="titles" :libraries="libraries" :busy="busy" @save="saveAccess(edited, $event)" />
         </template>
 
         <h3>{{ t("New password") }}</h3>

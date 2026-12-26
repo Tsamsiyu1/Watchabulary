@@ -4,6 +4,7 @@ import type { Db } from "../db/index.js";
 import { mediaArtwork, unitArtwork, type MediaArtwork, type UnitArtwork } from "../artwork/artwork.js";
 import { media, mediaCovers, mediaUnits, subtitles } from "../db/schema.js";
 import type { LearningLanguage } from "../languages.js";
+import { libraryRefs, type LibraryRef } from "./libraries.js";
 import { isVisible } from "../users/access.js";
 
 /*
@@ -30,6 +31,7 @@ export interface MediaSummary {
   id: number;
   title: string;
   type: string;
+  library: LibraryRef | null;
   language: LearningLanguage;
   /** Nur bei Büchern */
   author: string | null;
@@ -46,17 +48,19 @@ export interface MediaSummary {
 export async function listMedia(db: Db, userId?: number): Promise<(MediaSummary & { addedAt: Date })[]> {
   const mediaRows = await db.select().from(media).where(visibleTo(userId, media.id)).orderBy(asc(media.title)).all();
   const unitRows = await listUnits(db);
+  const libraries = await libraryRefs(db);
 
   const newest = await db.select({ mediaId: mediaUnits.mediaId, addedAt: max(mediaUnits.createdAt) }).from(mediaUnits).groupBy(mediaUnits.mediaId).all();
   const addedAt = new Map(newest.map((row) => [row.mediaId, row.addedAt]));
 
-  return mediaRows.map((m) => ({ ...toSummary(m, unitRows.filter((u) => u.mediaId === m.id)), addedAt: addedAt.get(m.id) ?? m.createdAt }));
+  return mediaRows.map((m) => ({ ...toSummary(m, unitRows.filter((u) => u.mediaId === m.id), libraries), addedAt: addedAt.get(m.id) ?? m.createdAt }));
 }
 
-const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): MediaSummary => ({
+const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[], libraries: Map<number, LibraryRef>): MediaSummary => ({
   id: m.id,
   title: m.title,
   type: m.type,
+  library: libraries.get(m.libraryId ?? 0) ?? null,
   language: m.language,
   author: m.author,
   artwork: mediaArtwork(m),
@@ -70,7 +74,7 @@ const toSummary = (m: typeof media.$inferSelect, units: MediaUnitSummary[]): Med
 export async function getMedia(db: Db, id: number, userId?: number): Promise<MediaSummary | null> {
   const row = await db.select().from(media).where(and(eq(media.id, id), visibleTo(userId, media.id))).get();
   if (!row) return null;
-  return toSummary(row, (await listUnits(db)).filter((u) => u.mediaId === id));
+  return toSummary(row, (await listUnits(db)).filter((u) => u.mediaId === id), await libraryRefs(db));
 }
 
 export async function getMediaUnit(db: Db, id: number, userId?: number): Promise<(MediaUnitSummary & { mediaTitle: string; mediaType: string; mediaLanguage: LearningLanguage }) | null> {

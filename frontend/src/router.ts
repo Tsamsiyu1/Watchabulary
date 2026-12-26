@@ -51,7 +51,7 @@ export const router = createRouter({
     { path: "/stats", name: "stats", component: StatsView },
     { path: "/account", name: "account", component: AccountView },
     {
-      path: "/settings/:section(statistics|import|subtitles|words|languages|dictionary|ratings)",
+      path: "/settings/:section(statistics|import|libraries|words|languages|dictionary|ratings)",
       name: "settings",
       component: ServerSettingsView,
       props: true,
@@ -64,6 +64,8 @@ export const router = createRouter({
       props: ({ params }) => ({ section: "users", userTab: params.tab || "accounts" }),
       meta: { admin: true },
     },
+    // So hieß der Bereich bis Version 0.26
+    { path: "/settings/subtitles", redirect: "/settings/libraries" },
     { path: "/settings/registration", redirect: "/settings/users/new" },
     {
       path: "/settings/connections/:tab(media|subtitles|translation|sign-in)?",

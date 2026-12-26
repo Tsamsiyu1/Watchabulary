@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
-import { api, ApiError, type ImportResult } from "../api/client";
+import { api, ApiError, type AdminLibrary, type ImportResult, type Media } from "../api/client";
 
 import { languageName, type LearningLanguage } from "../languages";
+import { libraryName, useTargetLibrary } from "../libraries";
+import { kindOf } from "../library";
+import LibrarySelect from "./LibrarySelect.vue";
 import { t } from "../i18n";
 
-const props = defineProps<{ language: LearningLanguage; knownTitles: string[] }>();
+const props = defineProps<{ language: LearningLanguage; libraries: AdminLibrary[]; /** Vorhandene Serien und Filme in dieser Sprache */ known: Omit<Media, "progress">[] }>();
 const emit = defineEmits<{ imported: [ImportResult] }>();
 
 const file = ref<File | null>(null);
 const title = ref("");
-const type = ref(props.language === "ja" ? "anime" : "series");
 const season = ref<number | null>(1);
 const episode = ref<number | null>(1);
 const isMovie = ref(false);
+/** Die Folge kommt zu einem vorhandenen Titel und damit in dessen Bibliothek */
+const existing = computed(() => props.known.find((entry) => entry.title === title.value.trim() && (kindOf(entry) === "movies") === isMovie.value));
+const type = computed(() => existing.value?.type ?? (isMovie.value ? "movie" : props.language === "ja" ? "anime" : "series"));
+const library = useTargetLibrary(() => props.libraries, () => type.value);
 const busy = ref(false);
 const error = ref<string | null>(null);
 const conflictUnitId = ref<number | null>(null);
@@ -39,7 +45,8 @@ async function submit(replace = false) {
   const form = new FormData();
   form.append("language", props.language);
   form.append("title", title.value.trim());
-  form.append("type", isMovie.value ? "movie" : type.value);
+  form.append("type", type.value);
+  if (library.value) form.append("libraryId", String(library.value));
   if (!isMovie.value) {
     if (season.value !== null) form.append("season", String(season.value));
     if (episode.value !== null) form.append("episode", String(episode.value));
@@ -77,7 +84,7 @@ async function submit(replace = false) {
         {{ t("Title") }}
         <input v-model="title" list="known-titles" :placeholder="language === 'ja' ? t('e.g. Detective Conan') : t('e.g. Sherlock')" required />
         <datalist id="known-titles">
-          <option v-for="known in props.knownTitles" :key="known" :value="known" />
+          <option v-for="entry in known" :key="entry.id" :value="entry.title" />
         </datalist>
       </label>
 
@@ -95,15 +102,9 @@ async function submit(replace = false) {
           {{ t("Episode") }}
           <input v-model.number="episode" type="number" min="0" />
         </label>
-        <label class="span-2">
-          {{ t("Type") }}
-          <select v-model="type">
-            <option value="anime">{{ t("Anime") }}</option>
-            <option value="series">{{ t("Series") }}</option>
-            <option value="drama">{{ t("Drama") }}</option>
-          </select>
-        </label>
       </template>
+      <p v-if="existing" class="muted hint span-2">{{ t("Goes to the existing title in “{library}”.", { library: libraryName(existing.library) }) }}</p>
+      <LibrarySelect v-else v-model="library" class="span-2" :libraries="libraries" :label="t('Library')" />
     </div>
 
     <p v-if="error" class="error">

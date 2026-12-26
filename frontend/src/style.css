@@ -293,6 +293,17 @@ button.link {
   width: auto;
 }
 
+/* Mit vielen Bibliotheken lässt sich die Leiste zur Seite schieben */
+.library-filters .segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.library-filters .segmented button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .empty {
   text-align: center;
   padding: 2.5rem 1rem;
@@ -2670,26 +2681,62 @@ kbd {
   text-decoration: underline;
 }
 
-.subtitle-manager details {
-  border-top: 1px solid var(--line);
+/* Bleibt beim Auswählen weiter unten sichtbar, unter der Kopfzeile */
+.library-move {
+  position: sticky;
+  top: 4.5rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
-.subtitle-manager summary {
-  padding: 0.75rem 0;
-  cursor: pointer;
+/* Dort steht die Kopfzeile nicht fest */
+:where(html.phone) .library-move {
+  top: 0.5rem;
 }
 
-.subtitle-manager summary .muted {
-  margin-left: 0.5rem;
-  font-size: 0.85rem;
+/* Hauptknöpfe sind sonst so breit wie ihr Formular */
+.library-manager .user-bar .primary,
+.library-move .primary {
+  margin-top: 0;
+  width: auto;
+  padding: 0.45rem 0.85rem;
 }
 
-.subtitle-manager .user-list {
-  padding-left: 1rem;
+.library-manager .user-bar .user-actions {
+  justify-content: flex-end;
 }
 
-.subtitle-manager > .muted {
+.library-manager input[type="search"] {
+  margin-top: 0.75rem;
+}
+
+.library-move label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.library-move select {
+  width: auto;
+}
+
+.import-target {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
   margin-bottom: 0.75rem;
+}
+
+.import-target label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 .subtitle-change .file-drop {
