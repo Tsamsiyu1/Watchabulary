@@ -218,6 +218,13 @@
       "when": 1798194487337,
       "tag": "0030_setup_done",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798281649944,
+      "tag": "0031_reminder_settings",
+      "breakpoints": true
     }
   ]
 }

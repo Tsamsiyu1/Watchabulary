@@ -148,6 +148,13 @@
       "when": 1798194487337,
       "tag": "0020_setup_done",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798281649944,
+      "tag": "0021_reminder_settings",
+      "breakpoints": true
     }
   ]
 }

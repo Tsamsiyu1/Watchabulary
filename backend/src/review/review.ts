@@ -284,6 +284,35 @@ export async function getReviewCounts(db: Db, userId: number, scope: ReviewScope
   };
 }
 
+/** Die am längsten fällige Wiederholung und ein Titel, in dem das Wort vorkommt, null = es steht keine an */
+export async function getLongestDueWord(db: Db, userId: number, scope: ReviewScope): Promise<{ word: string; source: string | null } | null> {
+  const target = scope.mode === "form" ? learningProgress.formId : learningProgress.lemmaId;
+  const row = await db
+    .select({ formId: learningProgress.formId, lemmaId: learningProgress.lemmaId })
+    .from(learningProgress)
+    .where(and(scopeFilter(db, userId, scope), eq(cardStateOf(learningProgress.card), 2), lte(learningProgress.nextReviewAt, scope.now ?? new Date())))
+    .orderBy(asc(learningProgress.nextReviewAt), asc(target))
+    .limit(1)
+    .get();
+  if (!row) return null;
+  const word =
+    scope.mode === "form"
+      ? await db.select({ text: wordForms.surface }).from(wordForms).where(eq(wordForms.id, row.formId!)).get()
+      : await db.select({ text: lemmas.baseForm }).from(lemmas).where(eq(lemmas.id, row.lemmaId!)).get();
+  const place = await db
+    .select({ title: media.title })
+    .from(occurrences)
+    .innerJoin(wordForms, eq(occurrences.formId, wordForms.id))
+    .innerJoin(subtitles, eq(occurrences.subtitleId, subtitles.id))
+    .innerJoin(mediaUnits, eq(subtitles.mediaUnitId, mediaUnits.id))
+    .innerJoin(media, eq(mediaUnits.mediaId, media.id))
+    .where(and(scope.mode === "form" ? eq(wordForms.id, row.formId!) : eq(wordForms.lemmaId, row.lemmaId!), isStudied(userId), isVisible(userId)))
+    .orderBy(asc(occurrences.id))
+    .limit(1)
+    .get();
+  return { word: word!.text, source: place?.title ?? null };
+}
+
 export interface ReviewExample {
   mediaUnitId: number;
   /** "episode", "movie" oder "chapter" */

@@ -55,7 +55,9 @@ function remember(value: string) {
 
 export const dismissOffer = () => remember(String(Date.now()));
 
-const isMobile = isApple ? navigator.maxTouchPoints > 1 : /Android/.test(navigator.userAgent);
+export const isAndroid = /Android/.test(navigator.userAgent);
+
+const isMobile = isApple ? navigator.maxTouchPoints > 1 : isAndroid;
 
 /** Beim Öffnen auf Handy oder Tablet anbieten, die App zu installieren. Chrome gibt den Knopf dazu erst nach kurzer Nutzung frei. */
 export const offerInstall = computed(() => {

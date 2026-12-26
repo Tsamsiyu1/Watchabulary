@@ -36,12 +36,16 @@ export interface PushTarget {
 }
 
 export interface PushMessage {
+  /** Eine neue Nachricht ersetzt die vorige derselben Art */
+  tag: "reminder" | "episodes";
   title: string;
   body: string;
   /** Seite, die ein Tipp auf die Nachricht öffnet */
   url: string;
   /** Zahl am App-Symbol */
   badge?: number;
+  /** Knöpfe unter der Nachricht, siehe frontend/public/sw.js. Android zeigt höchstens zwei. */
+  actions?: { action: "open" | "snooze"; title: string }[];
 }
 
 /** "gone": Der Browser nimmt keine Nachrichten mehr an, das Gerät kann weg */
@@ -81,8 +85,10 @@ export function createPushSender(db: Db): PushSender {
         await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(message), {
           vapidDetails: { subject: VAPID_SUBJECT, publicKey, privateKey },
           TTL: TTL_SECONDS,
-          // Eine neue Erinnerung ersetzt eine, die das Gerät noch nicht abgeholt hat
-          topic: "reminder",
+          // Ersetzt eine der gleichen Art, die das Gerät noch nicht abgeholt hat
+          topic: message.tag,
+          // Sonst hält Android sie im Ruhezustand zurück, bis das Handy wieder benutzt wird
+          urgency: "high",
           timeout: 10_000,
         });
         return "sent";

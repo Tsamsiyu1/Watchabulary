@@ -9,7 +9,8 @@ import { config } from "../src/config.js";
 import { copiedTables, copyDatabase } from "../src/db/copy.js";
 import { createDb, runMigrations, type Db } from "../src/db/index.js";
 import * as schema from "../src/db/schema.js";
-import { learningProgress, lemmas, reviewLogs, serverSettings, users, wordForms } from "../src/db/schema.js";
+import { learningProgress, lemmas, pushDevices, reviewLogs, serverSettings, users, wordForms } from "../src/db/schema.js";
+import { reminderSettingsSchema } from "../src/reminders/settings.js";
 import { createTestDb } from "./helpers/db.js";
 
 const tables = Object.values(schema).filter((value) => is(value, SQLiteTable)) as SQLiteTable[];
@@ -97,6 +98,26 @@ describe("Ersteinrichtung", () => {
       { username: "alt", setupDone: true },
       { username: "neu", setupDone: false },
     ]);
+  });
+});
+
+describe("Benachrichtigungen", () => {
+  it("behalten die Uhrzeit der bisherigen täglichen Erinnerung", async () => {
+    await db.insert(users).values({ username: "a" }).run();
+    // Zurück zum Stand vor der Migration
+    for (const column of ["settings", "state"]) await db.run(sql.raw(`ALTER TABLE push_devices DROP COLUMN ${column}`));
+    await db.run(sql.raw("ALTER TABLE push_devices ADD COLUMN remind_at text"));
+    await db.run(sql.raw("ALTER TABLE push_devices ADD COLUMN reminded_on text"));
+    for (const [endpoint, on] of [["a", "'2027-01-04'"], ["b", "NULL"]]) {
+      await db.run(sql.raw(`INSERT INTO push_devices (user_id, endpoint, p256dh, auth, time_zone, created_at, remind_at, reminded_on) SELECT id, '${endpoint}', 'k', 'k', 'Europe/Berlin', 0, '07:15', ${on} FROM users`));
+    }
+    const file = db.kind === "sqlite" ? "0031_reminder_settings.sql" : "0021_reminder_settings.sql";
+    for (const statement of readFileSync(join(config.migrations[db.kind], file), "utf8").split("--> statement-breakpoint")) await db.run(sql.raw(statement));
+
+    const [first, second] = await db.select().from(pushDevices).orderBy(pushDevices.id).all();
+    expect(first.settings.daily).toEqual({ on: true, time: "07:15" });
+    expect(() => reminderSettingsSchema.parse(first.settings)).not.toThrow();
+    expect([first.state, second.state]).toEqual([{ dailyOn: "2027-01-04" }, {}]);
   });
 });
 

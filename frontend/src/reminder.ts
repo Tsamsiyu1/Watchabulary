@@ -1,11 +1,21 @@
 import { ref } from "vue";
 
-import { api, type Reminder } from "./api/client";
+import { api, type Reminder, type ReminderSettings } from "./api/client";
 import { isApple, isInstalled } from "./install";
 import { t } from "./i18n";
 
-/** Erinnerung auf diesem Gerät, null = aus */
+/** Benachrichtigungen auf diesem Gerät, null = aus */
 export const reminder = ref<Reminder | null>(null);
+
+/** Vorschlag für ein Gerät, auf dem noch nichts eingeschaltet ist */
+export const defaultSettings = (): ReminderSettings => ({
+  daily: { on: true, time: "18:00" },
+  evening: { on: true, time: "20:30" },
+  threshold: { on: true, count: 20 },
+  episodes: { on: true },
+  snooze: { on: true, minutes: 60 },
+  quiet: { on: true, from: "22:00", until: "08:00" },
+});
 
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
@@ -26,7 +36,7 @@ async function currentSubscription() {
   return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
-/** Stand vom Server holen. Ist das Gerät in eine andere Zeitzone gereist, gilt die Uhrzeit ab jetzt dort. */
+/** Stand vom Server holen. Ist das Gerät in eine andere Zeitzone gereist, gelten die Uhrzeiten ab jetzt dort. */
 export async function loadReminder() {
   const subscription = await currentSubscription();
   let current = subscription && (await api.getReminder(subscription.endpoint)).reminder;
@@ -36,8 +46,8 @@ export async function loadReminder() {
   reminder.value = current;
 }
 
-/** Einschalten oder die Uhrzeit ändern. Muss direkt auf einen Klick folgen, sonst fragt der Browser nicht um Erlaubnis. */
-export async function saveReminder(time: string) {
+/** Einschalten oder die Auswahl ändern. Muss direkt auf einen Klick folgen, sonst fragt der Browser nicht um Erlaubnis. */
+export async function saveReminder(settings: ReminderSettings) {
   if ((await Notification.requestPermission()) !== "granted") {
     throw new Error(t("Notifications are blocked. Allow them for Watchabulary in the settings of your browser or phone."));
   }
@@ -49,7 +59,7 @@ export async function saveReminder(time: string) {
     const registration = await navigator.serviceWorker.ready;
     subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
   }
-  reminder.value = (await api.saveReminder(subscription, { time, timeZone: timeZone() })).reminder;
+  reminder.value = (await api.saveReminder(subscription, { settings, timeZone: timeZone() })).reminder;
 }
 
 export async function turnOffReminder() {
